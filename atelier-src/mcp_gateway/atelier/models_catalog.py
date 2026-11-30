@@ -157,6 +157,10 @@ def list_available_models(settings: AtelierSettings, *, en_direct: bool = False)
         add(mid, None)
     for mid, libelle in modeles_des_fournisseurs(settings, en_direct=en_direct):
         add(mid, libelle)
+    from mcp_gateway.atelier import abonnement
+
+    for mid, libelle in abonnement.modeles(settings):
+        add(mid, f"Compte Claude · {libelle}")
 
     models = [
         {
