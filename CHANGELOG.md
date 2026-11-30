@@ -13,6 +13,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La raison de fin du CLI est gardée** (registre D-09, lot 1 de
+  [`docs/vision/auto-amelioration.md`](docs/vision/auto-amelioration.md) §5) : chaque lancement porte un
+  champ `fin` (sous-type et `terminal_reason` du `result`, code de sortie, outils dont l'autorisation a
+  été refusée avec leur nombre, jamais leurs arguments). Enregistré tel que le CLI le dit, sans
+  l'interpréter : les indicateurs liront ces faits. Vide pour un lancement antérieur ou un tour sans
+  `result`. Le délai d'attente d'une permission (D-58) reste à garder.
 - **Le mode shell d'Onyxia reste un geste de la personne** : `onyxia_projet.filtrer_appel` refuse tout
   argument `mode` autre que `jupyter` (ou absent), pour tous les outils et tous les profils. Le mode
   `shell` de `session_start` (sspcloud_mcp) ouvre un `kubectl exec` dans un pod sans Jupyter,
