@@ -14,6 +14,7 @@
  * jamais « provider » ni « endpoint ».
  */
 
+import { createAbonnementActions, rendreAbonnement } from "./abonnement.js";
 import { createGithubActions, rendreGithub } from "./github.js";
 import { createSecretsActions, rendreSecrets } from "./secrets.js";
 
@@ -322,6 +323,7 @@ export function rendreReglages(corps, state, actions) {
   if (!r.charge) {
     if (!r.erreur) section.appendChild(el("p", "empty-hint", "Lecture des fournisseurs…"));
     corps.appendChild(section);
+    if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
     if (actions.github) rendreGithub(corps, state, actions.github);
     if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
     return corps;
@@ -332,6 +334,7 @@ export function rendreReglages(corps, state, actions) {
   for (const f of r.fournisseurs || []) liste.appendChild(carte(f, r, actions));
   section.appendChild(liste);
   corps.appendChild(section);
+  if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
   if (actions.github) rendreGithub(corps, state, actions.github);
   if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
   return corps;
@@ -389,13 +392,17 @@ export function createReglagesActions({ state, api, render }) {
     await lire(false);
   }
 
+  const abonnement = createAbonnementActions({ state, api, render });
   const github = createGithubActions({ state, api, render });
   const secrets = createSecretsActions({ state, api, render });
 
   return {
+    abonnement,
     github,
     secrets,
     charger: () => {
+      r();
+      abonnement.charger();
       github.charger();
       secrets.charger();
       return lire(false);

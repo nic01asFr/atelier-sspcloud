@@ -62,3 +62,11 @@ test("les gestes existent et la clé saisie ne reste pas en mémoire après l'en
   assert.equal(state.reglages.cleSaisie, "");
   assert.equal(JSON.stringify(state.reglages).includes("autre-cle"), false);
 });
+
+test("le compte Claude : seule une page d'Anthropic en https est ouvrable", async () => {
+  const { adresseSure } = await import("../mcp_gateway/atelier/web/js/views/abonnement.js");
+  assert.equal(adresseSure("https://claude.ai/oauth/authorize?x=1"), "https://claude.ai/oauth/authorize?x=1");
+  for (const mauvaise of ["http://claude.ai/x", "https://claude.ai.evil.fr/x", "javascript:alert(1)", "https://evil.fr/claude.ai", "", null]) {
+    assert.equal(adresseSure(mauvaise), "", String(mauvaise));
+  }
+});

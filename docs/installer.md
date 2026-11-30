@@ -107,11 +107,12 @@ Un abonnement Claude se choisit comme source de modèles, conversation par
 conversation, à côté de SSPCloud et d'Albert. Le CLI parle alors lui-même à
 Anthropic : ni relais, ni clé de SSPCloud. Il lit sa connexion dans un dossier
 à part, `~/work/.claude-abonnement`, pour qu'aucun réglage de l'autre source
-(adresse du relais, `apiKeyHelper`) ne la masque. Une fois, dans le terminal du pod :
-
-```bash
-CLAUDE_CONFIG_DIR=~/work/.claude-abonnement claude login
-```
+(adresse du relais, `apiKeyHelper`) ne la masque. La connexion se fait depuis l'Atelier : **Réglages › Compte Claude › Se connecter**.
+L'Atelier demande une adresse à Anthropic ; vous l'ouvrez dans votre navigateur,
+vous acceptez, puis vous collez ici le code que la page affiche. Le code ne sert
+qu'une fois et n'est gardé nulle part ; seule la personne connectée à l'interface
+peut le faire (ni la clé du propriétaire, ni un agent). « Déconnecter » efface les
+identifiants. (Au terminal, c'est `CLAUDE_CONFIG_DIR=~/work/.claude-abonnement claude login`.)
 
 Les modèles `claude-abonnement-sonnet`, `-opus` et `-haiku` apparaissent alors
 dans le sélecteur. Ce mode n'hérite pas des crochets ni des réglages globaux
