@@ -225,6 +225,12 @@ class Lancement:
     # Ce que l'Atelier a conclu : la proposition déposée, ou pourquoi aucune.
     proposition: str = ""
     conclusion: dict[str, Any] = field(default_factory=dict)
+    # Comment le dernier tour a fini, tel que le CLI le dit et sans interprétation :
+    # `sous_type` et `terminal_reason` de son `result`, `code_sortie`, et les outils
+    # dont l'autorisation a été refusée (`refus`, leurs noms et leur nombre : jamais
+    # leurs arguments, qui peuvent porter un secret). Vide quand le tour n'a pas
+    # produit de `result` (processus mort, durée dépassée).
+    fin: dict[str, Any] = field(default_factory=dict)
     # La question qui le fait dormir (état `en_attente`).
     attend: str = ""
     # Ce que le relais a déjà dit à son lanceur (`relais_au_lanceur`) : une fois chacun.
@@ -240,6 +246,38 @@ class Lancement:
     def depuis(cls, brut: dict[str, Any]) -> "Lancement":
         champs = set(cls.__dataclass_fields__)
         return cls(**{k: v for k, v in brut.items() if k in champs})
+
+
+def fin_du_tour(resultat: Any) -> dict[str, Any]:
+    """Ce que le CLI a dit en finissant le tour : `sous_type`, `terminal_reason`, `code_sortie`, `refus`.
+
+    Enregistrer sans interpréter : les indicateurs (`auto-amelioration.md`, étape 1)
+    liront ces faits ; une fin qui « dit vrai » commence par exister (D-09).
+    Les champs absents restent absents plutôt que vides.
+    """
+    fin: dict[str, Any] = {}
+    refus: dict[str, int] = {}
+    for e in getattr(resultat, "events", None) or []:
+        if e.kind == "fin" or (e.kind == "erreur" and e.raw_type == "result"):
+            if e.sous_type:
+                fin["sous_type"] = e.sous_type
+            if e.raison_fin:
+                fin["terminal_reason"] = e.raison_fin
+        elif e.kind == "permission_demandee" and e.raw_type == "permission_denials":
+            try:
+                refuses = json.loads(e.text)
+            except ValueError:
+                continue
+            for r in refuses if isinstance(refuses, list) else []:
+                nom = str(r.get("tool_name") or "") if isinstance(r, dict) else ""
+                if nom:
+                    refus[nom[:80]] = refus.get(nom[:80], 0) + 1
+    code = getattr(resultat, "exit_code", None)
+    if isinstance(code, int):
+        fin["code_sortie"] = code
+    if refus:
+        fin["refus"] = [{"outil": nom, "n": n} for nom, n in sorted(refus.items())[:20]]
+    return fin
 
 
 def _git(dossier: Path, *args: str, env: dict[str, str] | None = None, delai: float = 30.0) -> tuple[int, str]:
@@ -918,6 +956,7 @@ class Lanceur:
         minuterie.daemon = True
         minuterie.start()
         etat, texte, erreur, attend = FINI, "", "", ""
+        fin: dict[str, Any] = {}
         try:
             resultat = self.store.send(
                 lancement.conversation,
@@ -930,6 +969,7 @@ class Lanceur:
                 **({"on_event": on_event} if on_event is not None else {}),
             )
             texte = resultat.text or ""
+            fin = fin_du_tour(resultat)
             fiche = self.store.get(lancement.conversation)
             cause = getattr(fiche, "cause", "") if fiche else ""
             etat_fiche = getattr(fiche, "state", "") if fiche else ""
@@ -972,6 +1012,7 @@ class Lanceur:
             lancement.etat = etat
             lancement.texte = texte[-4000:]
             lancement.erreur = erreur[:500]
+            lancement.fin = fin
             lancement.attend = attend if etat == ATTEND else ""
             lancement.fini_le = "" if etat == ATTEND else _maintenant()
             self._ecrire(lancement)

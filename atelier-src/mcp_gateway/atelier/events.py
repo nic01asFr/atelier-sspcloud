@@ -111,6 +111,13 @@ class AtelierEvent:
     # refusé : une page lue par `take_snapshot` qui contient le mot
     # « permission » s'affichait « permission refusée » (essais du 26/09).
     erreur: bool = False
+    # La raison de fin que le CLI donne dans son `result` (`terminal_reason`),
+    # telle quelle : l'Atelier l'enregistre, il ne l'interprète pas (lot 1 de
+    # `auto-amelioration.md`, D-09 : sans elle « fini » ne dit que « le processus
+    # s'est arrêté »). Vide quand le CLI ne la donne pas.
+    raison_fin: str = ""
+    # Le `subtype` du `result` (`success`, `error_max_turns`…), pour les mêmes raisons.
+    sous_type: str = ""
 
     def as_sse(self) -> str:
         payload = sans_substituts(asdict(self))
@@ -200,6 +207,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     )
     elif t == "result":
         subtype = obj.get("subtype") or ""
+        raison_fin = str(obj.get("terminal_reason") or "")
         # Un tour qui épuise ses tours d'outils sort avec le code 0 et un
         # `result` d'apparence normale : il se lisait comme une fin ordinaire,
         # alors que le modèle s'est arrêté au milieu de son travail sans rien
@@ -212,6 +220,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     session_id=session_id,
                     cause="plafond de tours atteint : la réponse est incomplète",
                     raw_type=t,
+                    raison_fin=raison_fin, sous_type=str(subtype),
                 )
             )
         elif obj.get("is_error") or subtype == "error_during_execution":
@@ -228,6 +237,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     session_id=session_id,
                     cause=cause,
                     raw_type=t,
+                    raison_fin=raison_fin, sous_type=str(subtype),
                 )
             )
         else:
@@ -250,7 +260,9 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                         raw_type="result_text",
                     )
                 )
-            events.append(AtelierEvent(kind="fin", session_id=session_id, cause=str(subtype), raw_type=t))
+            events.append(
+                AtelierEvent(kind="fin", session_id=session_id, cause=str(subtype), raw_type=t, raison_fin=raison_fin, sous_type=str(subtype))
+            )
     elif t == "user":
         # Le CLI renvoie les résultats d'outils dans des messages « user ».
         # Faute de cette branche, aucun « outil_fin » n'était émis : à l'écran
