@@ -101,6 +101,10 @@ class FournisseurBody(BaseModel):
     outils_natifs: list[str] | None = None
 
 
+class AbonnementCodeBody(BaseModel):
+    code: str = ""
+
+
 class GithubBody(BaseModel):
     jeton: str = ""
 
@@ -916,6 +920,47 @@ def build_app(
             _noter_fournisseur("fournisseur_retirer", identifiant, "refus", motif=str(exc)[:200])
             raise HTTPException(400, str(exc)) from None
         _noter_fournisseur("fournisseur_retirer", identifiant, "fait")
+        return rendu
+
+    # ── Le compte Claude (abonnement) : se connecter depuis l'interface ──────────
+    #
+    # `claude auth login` donne une adresse à ouvrir, puis attend le code de la page d'Anthropic.
+    # Lire l'état est ouvert ; connecter et déconnecter sont réservés à la personne. Le code ne
+    # passe ni par le journal ni par une réponse : on journalise seulement que la connexion a eu lieu.
+
+    @router.get("/abonnement")
+    def abonnement_etat(_owner: str = Depends(require_owner)) -> dict[str, Any]:
+        from mcp_gateway.atelier import abonnement, abonnement_connexion
+
+        return {**abonnement_connexion.etat(settings), "modeles": [m for m, _ in abonnement.modeles(settings)]}
+
+    @router.post("/abonnement/connexion")
+    def abonnement_demarrer(_personne: str = Depends(require_personne)) -> dict[str, Any]:
+        from mcp_gateway.atelier import abonnement_connexion as c
+
+        try:
+            return c.demarrer(settings)
+        except c.ErreurConnexion as exc:
+            raise HTTPException(502, str(exc)) from None
+
+    @router.post("/abonnement/code")
+    def abonnement_code(body: AbonnementCodeBody, _personne: str = Depends(require_personne)) -> dict[str, Any]:
+        from mcp_gateway.atelier import abonnement_connexion as c
+
+        try:
+            rendu = c.terminer(settings, body.code)
+        except c.ErreurConnexion as exc:
+            _noter_personne("abonnement", "abonnement_connecter", "claude", "refus")
+            raise HTTPException(400, str(exc)) from None
+        _noter_personne("abonnement", "abonnement_connecter", "claude", "fait")
+        return rendu
+
+    @router.delete("/abonnement")
+    def abonnement_deconnecter(_personne: str = Depends(require_personne)) -> dict[str, Any]:
+        from mcp_gateway.atelier import abonnement_connexion as c
+
+        rendu = c.deconnecter(settings)
+        _noter_personne("abonnement", "abonnement_deconnecter", "claude", "fait")
         return rendu
 
     # ── Le compte GitHub : se connecter, voir ses dépôts ─────────────────────────

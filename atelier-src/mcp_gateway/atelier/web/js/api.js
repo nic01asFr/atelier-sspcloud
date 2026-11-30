@@ -1587,6 +1587,35 @@ export async function retirerFournisseur(identifiant) {
 }
 
 
+// ── Compte Claude / abonnement (onglet Réglages) ─────────────────────────────
+
+/** `{connecte, compte, connexion_en_cours, modeles}`. Jamais un jeton. */
+export async function lireAbonnement() {
+  const res = await fetch("/v1/abonnement", { headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Lance la connexion : `{url}`, l'adresse d'Anthropic à ouvrir. */
+export async function demarrerAbonnement() {
+  const res = await fetch("/v1/abonnement/connexion", { method: "POST", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Donne le code de la page d'Anthropic : il part une fois et n'est gardé nulle part. */
+export async function validerCodeAbonnement(code) {
+  const res = await fetch("/v1/abonnement/code", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ code }) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+export async function deconnecterAbonnement() {
+  const res = await fetch("/v1/abonnement", { method: "DELETE", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 // ── GitHub (onglet Réglages) ─────────────────────────────────────────────────
 
 /** L'état de la connexion : `{connecte, login, nom, type, depuis}`. Jamais le jeton. */

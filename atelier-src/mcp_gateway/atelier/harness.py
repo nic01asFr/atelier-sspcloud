@@ -41,6 +41,7 @@ from mcp_gateway.atelier.decisions import (
     reponse_autorisee,
     reponse_refusee,
 )
+from mcp_gateway.atelier import abonnement
 from mcp_gateway.atelier.events import AtelierEvent, parse_stream_json_line
 from mcp_gateway.atelier.mcp_sync import materialize_mcp_config
 
@@ -631,6 +632,8 @@ class ClaudeHarness(Harness):
         """
         from mcp_gateway.atelier.relais_llm import base_url_des_tours
 
+        if abonnement.est_abonnement(model):
+            return {}  # le CLI parle lui-même à Anthropic : rien à lui imposer
         impose = {
             "ANTHROPIC_BASE_URL": base_url_des_tours(self.settings),
             "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(fenetre_du_modele(model)),
@@ -664,10 +667,19 @@ class ClaudeHarness(Harness):
         # et la levée du contrôle de fenêtre n'a plus d'objet.
         for ancien in OBSOLETES:
             env.pop(ancien, None)
-        env.update(self._env_impose(model))
-        key_path = self.settings.llm_key_path
-        if key_path.is_file() and not env.get("ANTHROPIC_API_KEY"):
-            env["ANTHROPIC_API_KEY"] = key_path.read_text(encoding="utf-8").strip()
+        if abonnement.est_abonnement(model):
+            # Le compte Claude : ni relais, ni clé de SSPCloud, ni réglages de
+            # l'autre source. Le CLI lit sa connexion dans son dossier à part.
+            for nom in abonnement.VARIABLES_A_RETIRER:
+                env.pop(nom, None)
+            dossier = abonnement.dossier_de_configuration(self.settings)
+            dossier.mkdir(parents=True, exist_ok=True)
+            env["CLAUDE_CONFIG_DIR"] = str(dossier)
+        else:
+            env.update(self._env_impose(model))
+            key_path = self.settings.llm_key_path
+            if key_path.is_file() and not env.get("ANTHROPIC_API_KEY"):
+                env["ANTHROPIC_API_KEY"] = key_path.read_text(encoding="utf-8").strip()
         try:
             sync_claude_home(self.settings)
         except OSError:
@@ -1058,7 +1070,7 @@ class ClaudeHarness(Harness):
         else:
             cmd.extend(["--session-id", cli_id])
         if model:
-            cmd.extend(["--model", model])
+            cmd.extend(["--model", abonnement.alias_du_modele(model)])
         # Pas de --append-system-prompt : mesuré sur ce pod, le drapeau est
         # accepté sans erreur mais la consigne n'atteint pas le modèle servi
         # par la passerelle LLM. Le contexte du projet passe par le CLAUDE.md
