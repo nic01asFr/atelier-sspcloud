@@ -55,3 +55,55 @@ def test_un_lancement_d_avant_se_relit_sans_ce_champ() -> None:
     ancien = {"id": "lc-1", "origine": "personne", "acteur": "x", "projet": "p", "etat": "fini"}
     assert Lancement.depuis(ancien).fin == {}
     assert Lancement.depuis({**ancien, "fin": {"terminal_reason": "completed"}}).fin == {"terminal_reason": "completed"}
+
+
+def test_les_mesures_du_result_sont_gardees_quand_le_cli_les_donne() -> None:
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "terminal_reason": "completed",
+        "duration_ms": 3246,
+        "duration_api_ms": 2697,
+        "num_turns": 1,
+        "total_cost_usd": 0.13857,
+        "usage": {"input_tokens": 27514, "output_tokens": 40, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+        "modelUsage": {"qwen3-6-35b-moe": {"inputTokens": 27514}},
+        "api_error_status": None,
+    }
+    fin = fin_du_tour(_resultat(result))
+    assert fin["duree_ms"] == 3246 and fin["duree_api_ms"] == 2697 and fin["tours"] == 1
+    assert fin["cout_usd"] == 0.13857
+    assert fin["jetons"] == {"entree": 27514, "sortie": 40, "cache_lu": 0, "cache_cree": 0}
+    assert fin["modeles"] == ["qwen3-6-35b-moe"]
+    assert "erreur_api" not in fin
+
+
+def test_un_cache_lu_a_zero_est_garde_comme_un_zero_pas_comme_une_absence() -> None:
+    """Le défaut D-41 (préfixe jamais en cache) se lit « cache_lu: 0 » : une absence ne dirait rien."""
+    fin = fin_du_tour(_resultat({"type": "result", "subtype": "success", "usage": {"cache_read_input_tokens": 0}}))
+    assert fin["jetons"] == {"cache_lu": 0}
+
+
+def test_des_mesures_mal_formees_ne_cassent_rien_et_ne_sont_pas_inventees() -> None:
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "duration_ms": "long",
+        "num_turns": True,
+        "total_cost_usd": "gratuit",
+        "usage": "beaucoup",
+        "modelUsage": [],
+    }
+    fin = fin_du_tour(_resultat(result))
+    assert fin == {"sous_type": "success", "code_sortie": 0}
+
+
+def test_une_erreur_de_l_api_est_gardee_en_texte_court() -> None:
+    fin = fin_du_tour(_resultat({"type": "result", "subtype": "error_during_execution", "is_error": True, "api_error_status": 529}))
+    assert fin["erreur_api"] == "529"
+
+
+def test_les_mesures_ne_gardent_aucun_contenu() -> None:
+    """Ni le texte de la réponse ni les arguments d'outils : seulement des nombres et des noms de modèles."""
+    result = {"type": "result", "subtype": "success", "result": "SECRET", "usage": {"input_tokens": 5}}
+    assert "SECRET" not in json.dumps(fin_du_tour(_resultat(result)))
