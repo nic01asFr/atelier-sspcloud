@@ -2172,7 +2172,7 @@ def build_app(
         repris = harness.decisions.repondre(request_id, reponse) if vivante else False
         relance = False
         if not repris:
-            harness.decisions.clore(request_id)
+            harness.decisions.clore(request_id, issue="accordee" if choix == "allow" else "refusee")
             # Plus personne n'attendait : le tour s'était endormi (veille) ou le
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation

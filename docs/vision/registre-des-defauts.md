@@ -500,7 +500,9 @@ l'événement et agit, l'agent n'a rien de plus à retenir. Chaque entrée dit o
 - **D-58 (M) — Mesure impossible des décisions de permission** : les fichiers répondus
   disparaissent de `decisions/` et le journal ne garde ni l'outil, ni le projet, ni le délai de
   réponse. 86 demandes sont restées sans réponse (âge médian 14 jours), 16 en veille.
-  **Statut : vérifié.**
+  **Statut : vérifié.** *(Mesure ajoutée le 01/12/2026, lot 2 : chaque question réglée laisse une
+  ligne `permission.reglee` au journal unique avec son délai. À constater en réel après déploiement ;
+  les 86 demandes déjà sans réponse n'ont pas d'historique.)*
 
 - **D-59 (m) — Les processus orphelins ne sont pas ramassés.** PID 1 est l'application Python,
   qui ne fait pas `waitpid` sur les orphelins : 50 zombies une heure après le démarrage (six par

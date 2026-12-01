@@ -892,7 +892,7 @@ class OutilsAtelier:
 
         repris = registre.repondre(request_id, reponse) if vivante else False
         if not repris:
-            registre.clore(request_id)
+            registre.clore(request_id, issue="accordee" if choix == "allow" else "refusee")
         return {
             "demande": request_id,
             "decision": choix,
