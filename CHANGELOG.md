@@ -13,6 +13,13 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le délai d'attente d'une permission se mesure** (registre D-58, lot 2 de
+  [`docs/vision/auto-amelioration.md`](docs/vision/auto-amelioration.md) §5) : quand une question de
+  permission est réglée, une ligne `permission.reglee` va au journal unique avec l'outil, le projet, le
+  genre, si elle était en veille, l'issue (`accordee`, `refusee`, `abandonnee`) et le délai depuis la
+  question (`cout.secondes`). Une question en veille répondue des jours plus tard garde son vrai délai :
+  la date vient de sa trace. Jamais les arguments de l'outil. La décision elle-même n'est pas touchée :
+  le crochet `RegistreDesDecisions.au_reglement` n'est qu'un témoin, et une erreur de mesure ne remonte jamais.
 - **La raison de fin du CLI est gardée** (registre D-09, lot 1 de
   [`docs/vision/auto-amelioration.md`](docs/vision/auto-amelioration.md) §5) : chaque lancement porte un
   champ `fin` (sous-type et `terminal_reason` du `result`, code de sortie, outils dont l'autorisation a

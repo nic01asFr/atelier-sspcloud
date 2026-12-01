@@ -15,7 +15,7 @@ from typing import Any
 
 from mcp_gateway.atelier.commandes.a_valider import FileAValider, dossier_a_valider
 from mcp_gateway.atelier.commandes.catalogue import Catalogue, DeclarationOutil
-from mcp_gateway.atelier.commandes.journal import Journal, dossier_du_journal, secrets_du_fichier_d_environnement
+from mcp_gateway.atelier.commandes.journal import Evenement, Journal, dossier_du_journal, secrets_du_fichier_d_environnement
 
 log = logging.getLogger("atelier.commandes")
 
@@ -121,7 +121,50 @@ def construire(app: Any) -> Catalogue:
     app.state.commandes = catalogue
     app.state.a_valider = file
     app.state.journal_unique = journal
+    _brancher_la_mesure_des_decisions(app, journal)
     return catalogue
+
+
+def _brancher_la_mesure_des_decisions(app: Any, journal: Any) -> None:
+    """Une ligne au journal unique quand une question de permission est réglée (D-58).
+
+    Le délai entre la question et sa réponse, l'outil, le projet et l'issue : de quoi mesurer
+    « une permission jamais sans réponse » (`auto-amelioration.md`, étape 1). Jamais les
+    arguments de l'outil : ils peuvent porter un secret. Ne change rien à la décision.
+    """
+    harness = getattr(app.state, "harness", None)
+    registre = getattr(harness, "decisions", None)
+    if registre is None or journal is None:
+        return
+
+    def noter(demande: Any, issue: str, delai_s: float) -> None:
+        store = getattr(app.state, "store", None)
+        fiche = store.get(demande.session_id) if store is not None else None
+        journal.ecrire(
+            Evenement(
+                source="capacite",
+                acteur="atelier",
+                objet={"type": "permission", "id": demande.request_id},
+                action={
+                    "commande": "permission.reglee",
+                    "classe": "lecture",
+                    "origine": "decisions",
+                    "avant": None,
+                    "apres": {
+                        "issue": issue,
+                        "outil": str(demande.outil)[:80],
+                        "projet": str(getattr(fiche, "slug", "") or "")[:80] or None,
+                        "genre": demande.genre,
+                        "en_veille": bool(demande.veille),
+                        "raison_type": str(demande.raison_type)[:40] or None,
+                    },
+                },
+                resultat=issue,
+                cout={"jetons": 0, "secondes": round(delai_s, 1)},
+            )
+        )
+
+    registre.au_reglement = noter
 
 
 def enregistrer(app: Any) -> Catalogue:

@@ -38,7 +38,7 @@ import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 # L'outil par lequel l'agent pose une question à l'utilisateur. Il arrive par
@@ -54,6 +54,12 @@ OUTIL_QUESTION = "AskUserQuestion"
 
 def _maintenant() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _issue_de(reponse: dict[str, Any] | None) -> str:
+    """`accordee` / `refusee` d'après la réponse faite au CLI ; `abandonnee` quand il n'y en a pas."""
+    comportement = str((reponse or {}).get("behavior") or "")
+    return {"allow": "accordee", "deny": "refusee"}.get(comportement, "abandonnee")
 
 
 @dataclass
@@ -473,6 +479,11 @@ class RegistreDesDecisions:
         self._regles: dict[str, list[Regle]] = {}
         self._reponses: dict[str, dict[str, Any]] = {}
         self._signaux: dict[str, threading.Event] = {}
+        # Appelé quand une question est réglée : `(demande, issue, delai_s)`. Posé par
+        # l'application, qui y écrit au journal unique (D-58 : sans cela le délai
+        # d'attente d'une permission ne se mesure pas — les fichiers répondus disparaissent).
+        # Ne change rien à la décision : une erreur ici ne remonte jamais.
+        self.au_reglement: Callable[[Demande, str, float], None] | None = None
 
     # -- la trace ---------------------------------------------------------
 
@@ -643,13 +654,34 @@ class RegistreDesDecisions:
         with self._verrou:
             return self._reponses.get(request_id)
 
-    def clore(self, request_id: str) -> None:
-        """La question est réglée : plus d'attente vive, plus de trace."""
+    def clore(self, request_id: str, issue: str = "") -> None:
+        """La question est réglée : plus d'attente vive, plus de trace.
+
+        `issue` dit comment : `accordee`, `refusee`, ou `abandonnee` (le tour s'est arrêté
+        sans réponse). Vide, elle se lit dans la réponse déposée ; sans réponse, c'est
+        `abandonnee`. Elle ne sert qu'à la mesure : la décision, elle, est déjà prise.
+        """
         with self._verrou:
-            self._vives.pop(request_id, None)
-            self._reponses.pop(request_id, None)
+            demande = self._vives.pop(request_id, None)
+            reponse = self._reponses.pop(request_id, None)
             self._signaux.pop(request_id, None)
+        if demande is None:
+            demande = self.demande_tracee(request_id)  # une question en veille : sa trace
         self._effacer(request_id)
+        self._noter_le_reglement(demande, issue or _issue_de(reponse))
+
+    def _noter_le_reglement(self, demande: Demande | None, issue: str) -> None:
+        if demande is None or self.au_reglement is None:
+            return
+        try:
+            posee = datetime.fromisoformat(demande.posee_le)
+            delai = max(0.0, (datetime.now(timezone.utc) - posee).total_seconds())
+        except (TypeError, ValueError):
+            return  # une date illisible : mieux vaut ne rien noter que noter faux
+        try:
+            self.au_reglement(demande, issue, delai)
+        except Exception:  # noqa: BLE001 — mesurer ne doit jamais empêcher de décider
+            pass
 
     def relacher(self, request_id: str) -> Demande | None:
         """Cesse d'attendre, mais garde la question.
