@@ -17,8 +17,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   [`docs/vision/auto-amelioration.md`](docs/vision/auto-amelioration.md) §5) : chaque lancement porte un
   champ `fin` (sous-type et `terminal_reason` du `result`, code de sortie, outils dont l'autorisation a
   été refusée avec leur nombre, jamais leurs arguments). Enregistré tel que le CLI le dit, sans
-  l'interpréter : les indicateurs liront ces faits. Vide pour un lancement antérieur ou un tour sans
-  `result`. Le délai d'attente d'une permission (D-58) reste à garder.
+  l'interpréter : les indicateurs liront ces faits. S'y ajoutent les mesures du `result` quand le CLI
+  les donne : durée, tours, coût rapporté (sa base de calcul est « inconnue » sur le pod : un ordre de
+  grandeur), jetons dont le cache lu (un `cache_lu` à 0 est gardé comme un zéro : c'est le défaut D-41),
+  modèles servis. Aucun contenu n'est gardé, seulement des nombres et des noms de modèles. Vide pour
+  un lancement antérieur ou un tour sans `result`. Le délai d'attente d'une permission (D-58) reste à
+  garder.
 - **Le mode shell d'Onyxia reste un geste de la personne** : `onyxia_projet.filtrer_appel` refuse tout
   argument `mode` autre que `jupyter` (ou absent), pour tous les outils et tous les profils. Le mode
   `shell` de `session_start` (sspcloud_mcp) ouvre un `kubectl exec` dans un pod sans Jupyter,

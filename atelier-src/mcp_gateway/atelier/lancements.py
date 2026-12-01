@@ -249,7 +249,8 @@ class Lancement:
 
 
 def fin_du_tour(resultat: Any) -> dict[str, Any]:
-    """Ce que le CLI a dit en finissant le tour : `sous_type`, `terminal_reason`, `code_sortie`, `refus`.
+    """Ce que le CLI a dit en finissant le tour : `sous_type`, `terminal_reason`, `code_sortie`, `refus`,
+    et ses mesures (`duree_ms`, `tours`, `cout_usd`, `jetons`, `modeles`) quand il les donne.
 
     Enregistrer sans interpréter : les indicateurs (`auto-amelioration.md`, étape 1)
     liront ces faits ; une fin qui « dit vrai » commence par exister (D-09).
@@ -263,6 +264,7 @@ def fin_du_tour(resultat: Any) -> dict[str, Any]:
                 fin["sous_type"] = e.sous_type
             if e.raison_fin:
                 fin["terminal_reason"] = e.raison_fin
+            fin.update(e.bilan)
         elif e.kind == "permission_demandee" and e.raw_type == "permission_denials":
             try:
                 refuses = json.loads(e.text)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 _SUBSTITUT_MIN = chr(0xD800)
@@ -118,6 +118,10 @@ class AtelierEvent:
     raison_fin: str = ""
     # Le `subtype` du `result` (`success`, `error_max_turns`…), pour les mêmes raisons.
     sous_type: str = ""
+    # Les mesures du `result` (durée, tours, coût rapporté, jetons dont le cache lu,
+    # modèles servis), telles que le CLI les donne et seulement quand il les donne
+    # (lot 1 bis : « coût par tour » et « cache » de l'étape 1 sont des indicateurs).
+    bilan: dict[str, Any] = field(default_factory=dict)
 
     def as_sse(self) -> str:
         payload = sans_substituts(asdict(self))
@@ -141,6 +145,44 @@ def sortie_outil(block: dict[str, Any]) -> str:
         if isinstance(c, dict) and c.get("type") == "text" and c.get("text")
     ]
     return chr(10).join(morceaux)
+
+
+def _nombre(valeur: Any) -> bool:
+    return isinstance(valeur, (int, float)) and not isinstance(valeur, bool)
+
+
+def bilan_du_result(obj: dict[str, Any]) -> dict[str, Any]:
+    """Les mesures d'un `result` du CLI : ce qui est là, tel quel ; rien d'inventé ni de déduit.
+
+    Le coût (`total_cost_usd`) est celui que le CLI rapporte : sur le pod, sa base de calcul est
+    « inconnue » (`costBasis`) — un ordre de grandeur, pas une facture.
+    """
+    bilan: dict[str, Any] = {}
+    for source, cle in (("duration_ms", "duree_ms"), ("duration_api_ms", "duree_api_ms"), ("num_turns", "tours")):
+        if _nombre(obj.get(source)):
+            bilan[cle] = obj[source]
+    if _nombre(obj.get("total_cost_usd")):
+        bilan["cout_usd"] = round(float(obj["total_cost_usd"]), 6)
+    usage = obj.get("usage")
+    if isinstance(usage, dict):
+        jetons = {
+            cle: usage[source]
+            for source, cle in (
+                ("input_tokens", "entree"),
+                ("output_tokens", "sortie"),
+                ("cache_read_input_tokens", "cache_lu"),
+                ("cache_creation_input_tokens", "cache_cree"),
+            )
+            if _nombre(usage.get(source))
+        }
+        if jetons:
+            bilan["jetons"] = jetons
+    modeles = obj.get("modelUsage")
+    if isinstance(modeles, dict) and modeles:
+        bilan["modeles"] = sorted(str(m)[:80] for m in modeles)[:5]
+    if obj.get("api_error_status") not in (None, ""):
+        bilan["erreur_api"] = str(obj["api_error_status"])[:80]
+    return bilan
 
 
 def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
@@ -208,6 +250,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
     elif t == "result":
         subtype = obj.get("subtype") or ""
         raison_fin = str(obj.get("terminal_reason") or "")
+        bilan = bilan_du_result(obj)
         # Un tour qui épuise ses tours d'outils sort avec le code 0 et un
         # `result` d'apparence normale : il se lisait comme une fin ordinaire,
         # alors que le modèle s'est arrêté au milieu de son travail sans rien
@@ -220,7 +263,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     session_id=session_id,
                     cause="plafond de tours atteint : la réponse est incomplète",
                     raw_type=t,
-                    raison_fin=raison_fin, sous_type=str(subtype),
+                    raison_fin=raison_fin, sous_type=str(subtype), bilan=bilan,
                 )
             )
         elif obj.get("is_error") or subtype == "error_during_execution":
@@ -237,7 +280,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     session_id=session_id,
                     cause=cause,
                     raw_type=t,
-                    raison_fin=raison_fin, sous_type=str(subtype),
+                    raison_fin=raison_fin, sous_type=str(subtype), bilan=bilan,
                 )
             )
         else:
@@ -261,7 +304,7 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
                     )
                 )
             events.append(
-                AtelierEvent(kind="fin", session_id=session_id, cause=str(subtype), raw_type=t, raison_fin=raison_fin, sous_type=str(subtype))
+                AtelierEvent(kind="fin", session_id=session_id, cause=str(subtype), raw_type=t, raison_fin=raison_fin, sous_type=str(subtype), bilan=bilan)
             )
     elif t == "user":
         # Le CLI renvoie les résultats d'outils dans des messages « user ».
