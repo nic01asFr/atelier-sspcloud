@@ -61,7 +61,7 @@ de la personne), **réservée** (la personne seule, jamais la clé d'un agent).
 - **Liens** : lit `projet.json` (1.1) ; filtre les outils des agents code (5.5). **[déduit]**
 - **Extension** : `Deploiement.gpu`, `regles_code(borne)`. Le mode shell reste un geste de la personne (`filtrer_appel`).
 
-### 1.4 Artefacts
+### 1.4 Créations (les « artefacts » du code)
 - **Rôle** : ce qu'un agent produit pour être vu (page, service) est servi derrière l'Atelier.
 - **Structure** : `A/artifacts.py`, `A/artefacts_servis.py`, `A/apps/manifeste.py` (`artefact.json` : type statique ou service, commande, `edition`, `secrets` en références, `acces` = `proprietaire` seulement). Commandes `atelier_artefacts / _creer / _demarrer / _arreter / _journal / _verifier`, `atelier_montrer`. Vue `W/js/views/applications.js`. **[lu]**
 - **Réglable** : en éditant `artefact.json` ; démarrer et arrêter dans l'interface. **[déduit]**
@@ -91,7 +91,7 @@ de la personne), **réservée** (la personne seule, jamais la clé d'un agent).
 ### 1.7 Bureaux intégrés
 - **Rôle** : montrer Blender, QGIS, n8n dans le panneau.
 - **Structure** : `A/apps/bureaux.py` ; clé `atelier.vues` d'une entrée du pool {nom, genre bureau|application, amont, vnc, accueil, titre, jeton}. Routes `/v1/bureaux…`, relais `/_services/<connecteur>/<vue>/`. **[lu]**
-- **Réglable** : **seulement par déclaration dans le pool via un script Python**. Aucune interface. **[lu]**
+- **Réglable** : par la clé `atelier.vues` de l'entrée du pool, **posée seulement par la personne** (`fonctionnalites.md` §7.3) ; `panneau.md` parle d'un script de déclaration. Aucune interface de déclaration trouvée **[non vérifié]**.
 - **Prévu** : « à poser sur le pod » ; vérifié en local, **non vérifié sur le pod**. **[lu]**
 - **Défauts** : trames WebSocket non caviardées ; `atelier_connecteur_ajouter` devrait refuser `atelier.vues` venu d'un agent ; règles réseau 6080 et 8080.
 - **Liens** : appelle les applications (1.5) et les connecteurs (2.1).
@@ -247,14 +247,14 @@ de la personne), **réservée** (la personne seule, jamais la clé d'un agent).
 
 ### 3.6 Voix (STT, TTS)
 - **Rôle** : dicter, écouter, parler à l'Assistant.
-- **Existant** : un service sur le pod, **hors dépôt, lancé à la main** (`start.sh`, port 18920, faster-whisper `small` et Kokoro, tout en local), jeton `~/work/.secrets/voice_token` posé dans l'environnement des sessions. **Aucun code de voix dans le dépôt.** `A/voice/` sur le pod : abandonné. **[lu]**
+- **Existant** : `fonctionnalites.md` §15 dit « pas intégrée ». Un service sur le pod, **hors dépôt de l'Atelier, lancé à la main** (`start.sh`, port 18920, faster-whisper `small` et Kokoro, tout en local), jeton `~/work/.secrets/voice_token` posé dans l'environnement des sessions. **Aucun code de voix dans le dépôt.** `A/voice/` sur le pod : abandonné. **[lu]**
 - **Prévu** : `V/voix.md` V0 à V6 ; décisions V-1 à V-9 « à soumettre » ; A-8 (aucun audio conservé, aucun accord à l'oral). **[lu]**
 - **Défauts** : **le jeton est visible de tous les agents** (lot 3 quinquies). Mesuré le 26/09 : STT environ 1,1 s par énoncé, TTS 0,4 à 0,8 s par phrase. **[lu]**
 - **Liens** : composeur (V2), panneau (visio). **Extension** : routes `/v1/voix/…` à l'origine de l'Atelier.
 
 ### 3.7 Canaux externes (Tchap / Matrix, Telegram, webhook, Colaig)
 - **Rôle** : joindre ses agents depuis une messagerie.
-- **Code : aucun.** Aucune occurrence de Tchap, Matrix, Telegram, Colaig ou webhook dans le `.py` ou le `.js`. **[lu]**
+- **Code : aucun**, ni dans l'Atelier ni dans le dépôt de wikichat (lu le 02/12 au commit épinglé). Aucune occurrence de Tchap, Matrix, Telegram, Colaig ou webhook de canal ; seul `POST /api/triggers/webhook/:id` existe, côté wikichat, pour déclencher un trigger. **[lu]**
 - **Prévu** : `V/cible.md` §5 quinquies et sexies ; lots 3 ter, 3 sexies (adaptateur de canal commun, appairage, webhook signé), 3 septies (types d'agents). **À trancher** : une brique `atelier-canaux`, ou Colaig v3 rattaché comme service. Dépend des lots 1, 2 bis, 3 bis, 3 ter. Statut réel : non démarré. **[lu]**
 - **Liens** : page Agents, « À valider », journal. **Extension** : le contrat de canal de Colaig v3 (seule base écrite).
 

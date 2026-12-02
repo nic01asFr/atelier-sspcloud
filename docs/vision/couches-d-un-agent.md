@@ -11,8 +11,8 @@
 > préréglages et les rôles nommés. Quand un nom ou une structure y figure, **celui-là fait foi**.
 >
 > Marques : **[lu]** (code ou document, chemin cité), **[déduit]**, **[à vérifier sur le pod]**.
-> `A/` = `atelier-src/mcp_gateway/atelier/`. Le dépôt de **wikichat n'est pas ici** : il est épinglé dans
-> l'image. Ce qu'il pose (hooks de session, injection de la mémoire) n'est connu que par les documents.
+> `A/` = `atelier-src/mcp_gateway/atelier/`. Le dépôt de **wikichat n'est pas ici** : il est épinglé dans l'image, et **a été lu
+> le 02/12 au commit épinglé** (`818e940`). Ses chemins sont notés `W/` dans ce document ; ses données sont sous `~/.wikichat/`.
 
 ## 1. Le principe, en quatre phrases
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | **Gestion de Claude Code** (`A/harness.py`, `claude_home.py`, `modes_permission.py`, `sessions.py`) | le cycle d'un tour, ses arguments, les permissions et leurs modes, le modèle et l'effort, les hooks, la reprise (`--resume`), la chaîne des `CLAUDE.md`, les commandes, skills et sous-agents du CLI | `--settings`, `--permission-mode`, `--model`, `--effort`, `--resume`, `~/.claude/settings.json`, `CLAUDE.md` |
 | **Passerelle** (`A/mcp_endpoint.py`, `commandes/profils.py`, `mcp_sync.py`, `MG/`) | les connecteurs et leur pool, ce que chaque profil d'outils donne, les compositions et leurs pauses `elicit`, les secrets par référence, les commandes `atelier_*` | `--mcp-config` avec `--strict-mcp-config`, en-têtes `X-Atelier-*` |
-| **Wikichat** (dépôt séparé) | la **mémoire**, la **coordination** (canaux, fils, courrier), le **Pilote** (agents planifiés et leurs déclencheurs), le registre des conversations | le serveur MCP `wikichat`, les hooks de session (`SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) |
+| **Wikichat** (dépôt séparé, **lu au commit épinglé `818e940`**) | **53 outils MCP**, la **mémoire** (fiches de conversation, mémoire de la personne, connaissance, sous `~/.wikichat/`), la **coordination** (canaux, fils, courrier), le **Pilote** (triggers cron qui lancent des sessions, routines, file d'approbation), le registre de projets | le serveur MCP `wikichat` (profils `code` : 26 outils, `assistant` : 10), le script de hooks unique `scripts/wikichat-hook.mjs` (`SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`, guetteur) |
 | **Atelier** (le reste) | la personne et ses projets, le panneau, les créations, « À valider », le journal, les préférences | rien de natif : il **compile** des choix simples vers les trois briques |
 
 ## 2 bis. Code, Assistant, Agent : un regroupement d'usage des acteurs qui existent déjà
@@ -252,11 +252,13 @@ Pour que le profil se compile sans surprise, un contrat par brique, testable des
 |---|---|---|
 | Gestion de Claude Code | un champ de la fiche donne un argument ou une variable, **et entre dans l'empreinte** ; rien n'est appliqué qui ne soit lisible dans la fiche | vrai pour le modèle, le mode, l'effort, les connecteurs ; **pas pour un profil** |
 | Passerelle | un profil donne **exactement** une liste d'outils, vérifiée par un **jeton par conversation** et non par un en-tête que l'agent peut omettre | **faux** : la clé propriétaire est lisible par les agents (limite écrite dans `commandes/profils.py`) |
-| Wikichat | une identité, un niveau de mémoire, un budget de Pilote, lus **dans le jeton** | **non établi** : le code est hors dépôt ; la porte REST n'authentifie pas (`outils-profils-…` § 3.F) |
+| Wikichat | une identité, un niveau de mémoire, un budget de Pilote, lus **dans le jeton** | **lu le 02/12** : l'identité se règle par `?agent=` ou un jeton lié à un nom ; la porte REST et SSE **n'authentifie pas** (garde `Host` seulement) ; sans profil, **53 outils** ; D-86 |
 
-Le contrat de wikichat est le moins connu : le **dépôt n'est pas ici**, son injection de la mémoire dans un tour
-n'est pas lue dans l'Atelier, et ses hooks sont posés « à son démarrage ». Définir ce contrat suppose de lire
-son dépôt (`nic01asFr/Wikichat`), ce que cette lecture n'a pas fait.
+**Le contrat de wikichat est maintenant lu** (dépôt cloné au commit épinglé `818e940`). L'injection dans un tour se fait par son
+script de hooks unique (2 500 caractères au démarrage, 2 000 par message, 3 000 à l'arrêt), qui identifie la session par
+`WIKICHAT_AGENT`, puis la conversation connue, puis `<slug>-<ATELIER_SESSION[:6]>`. Il envoie une requête HTTP locale **sans jeton**.
+Le contrat est bidirectionnel (voir `rapprochement-avec-l-existant.md` § 4 bis). **Trois constats de sécurité sont consignés en D-86** :
+ce sont les premiers à traiter avant de donner à un agent de nouvelles capacités.
 
 ## 9. Lots, dans l'ordre
 
@@ -280,14 +282,15 @@ Q1 et Q2 peuvent partir **sans aucune décision** : ils ne changent rien au comp
    personne puisse en ajouter sans passer par le dépôt ? (Les profils personnels de la passerelle existent déjà en base.)
 2. **Changer de profil en cours de conversation** : seulement vers plus étroit (libre), ou aussi vers plus large
    (« À valider ») ?
-3. **Le contrat de wikichat** : voulez-vous que j'ouvre son dépôt pour le définir, avant Q3 ?
+3. **Les constats D-86** (un agent peut déclencher un trigger désactivé ; le Pilote accepte un `permission_mode` brut sur une porte sans authentification) : à traiter **avant** Q3 et Q8 ? C'est un changement dans le dépôt de wikichat, que cette session ne peut pas pousser.
 4. **Les sous-agents** (`relecteur`, `verificateur`) : à livrer avec le kit, ou après l'essai d'héritage MCP, non mesuré ?
 5. **Q1 d'abord ?** C'est le plus petit pas, et il vous donne une vue en phrases pour juger tout le reste.
 6. **Les libellés des modes du composeur** (« Plan · ne modifie rien », « Demande · chaque geste », « Édite · demande le reste », « Sans garde-fou », posés par l'audit G14) suffisent-ils à une personne qui n'a jamais codé, ou faut-il une phrase de plus ?
 
 ## 11. Ce que ce document ne dit pas
 
-- Il ne lit pas le dépôt de wikichat : tout ce qui le concerne vient des documents de l'Atelier.
+- Le dépôt de wikichat a été lu **par un agent d'exploration, au commit épinglé** ; j'ai vérifié moi-même `fireTrigger` et la création
+  du Pilote, pas le reste. Ses affirmations sur les docs de wikichat (délai de 20 s, mesures de latence des hooks) ne sont pas revérifiées.
 - L'arbitrage exact des `allow` et `deny` entre `--settings`, projet et global, et le poids des `CLAUDE.md`
   dans le contexte du modèle, restent **à vérifier sur le pod**.
 - L'effet de `--strict-mcp-config` sur les sous-agents est « non mesuré » (`kit-atelier.md`).

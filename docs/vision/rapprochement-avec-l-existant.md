@@ -67,6 +67,31 @@ Ce qui est confirmé par mes captures et **n'est pas dans l'audit** : la phrase 
 (`reglages.js` ligne 146 et `fournisseurs_gestion.py` ligne 265), le chargement de 79 requêtes, et l'absence de test de
 parcours. L'audit mesurait d'autres temps (ouverture d'une conversation, 25 ms).
 
+## 4 bis. Ce que la lecture de `fonctionnalites.md` et du dépôt de wikichat a changé
+
+**`docs/fonctionnalites.md`, lu en entier.** Statuts officiels : *en service*, *intégré*, *pas fait* (« proposition » n'en est pas un).
+Elle recense **53 commandes** `atelier_*` en quatre classes. Sur mes douze affirmations : confirmées (partage des artefacts non fait,
+vue Agents mêlée, Web Push sans hors-ligne, Onyxia sans vue) ; **nuancées** (voix : « pas intégrée », sans trancher sur le code ; bureaux : la clé
+`atelier.vues` se pose dans l'entrée du pool par la personne, le « script Python » vient de `panneau.md`) ; non traitées par ce document (langue,
+canaux, lot 6 des applications, mode simple). **Un écart de documentation** : elle liste **sept** vues et ne cite « Réglages » qu'au détour du
+jeton GitHub, alors que le code et les captures montrent **huit** onglets.
+Ce que j'avais **omis** et que je dois réutiliser : la **carte d'action** de l'Assistant (titre, résumé, preuve, « Voir », « Annuler », « non
+vérifié », aperçu puis « Oui ») ; `atelier_rappel` ; les codes de passage et leurs portées ; « Épingler au projet » ; « Échanges » ; les boutons
+Autoriser / Refuser des notifications. **Vocabulaire officiel** : on dit « création » (pas « artefact »), « application » pour une création
+serveur, « Prendre la main », « Navigateur de l'agent », « Tâches automatiques », « En cours et récents ».
+
+**Le dépôt de wikichat, au commit épinglé par l'image (`818e940`), lu.** JavaScript, 58 fichiers sous `src/`.
+- Il **possède** : 53 outils MCP (`src/tools.mjs`), la mémoire (fiches de conversation, mémoire de la personne, connaissance, sous `~/.wikichat/`),
+  la messagerie (canaux, fils, courrier), le Pilote (triggers cron qui lancent des sessions, routines, file d'approbation), le registre de projets.
+- Ses **hooks** sont un script unique `scripts/wikichat-hook.mjs` (SessionStart, UserPromptSubmit, Stop, SessionEnd, plus un guetteur) ; il
+  injecte de lui-même 2 500, 2 000 et 3 000 caractères au plus, bien sous la limite de 10 000 de Claude Code.
+- Ses **profils** : `code` (26 outils, projet imposé), `assistant` (noyau de 10) ; sans profil, les 53 outils.
+- **Aucun** code de Matrix, Tchap, Telegram, WebRTC, visio ni voix dans son dépôt non plus.
+- Le contrat avec l'Atelier est **bidirectionnel** : wikichat appelle `POST /v1/lancements` et `/v1/memoire/*` avec la clé du lanceur ; l'Atelier
+  appelle `/api/cartographie`, `/api/conversations`, `/api/fils`, `/api/memoire/*`.
+- **Constats de sécurité** consignés en D-86 : `fire_trigger` n'exige pas que le trigger soit activé, le Pilote accepte un `permission_mode` brut sur
+  une porte sans authentification, et seule une connexion sans profil (la passerelle) voit tous les outils. **Lus, non reproduits.**
+
 ## 5. Comment travailler maintenant
 
 1. **Avant de proposer un nom, une structure ou un lot**, chercher dans ces documents : `acteurs-et-acces.md`,
