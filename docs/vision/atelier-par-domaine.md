@@ -301,6 +301,9 @@ ouvrir ou fermer une capacité, déplacer un garde-fou. Elle ne crée pas un cin
 5. **Les mots.** En surface, le lexique S2 ; en interne, `famille`, `gabarit`, `connecteur`. Les quatre choix
    (Parcours, Affichage, Autonomie, Canaux) sont les seuls mots nouveaux.
 6. **Un domaine complet a quatre pieds** : une vue, une commande, une route, un test. Voir le tableau ci-dessous.
+7. **Toujours partir de l'usage.** Pour chaque domaine, on doit pouvoir dire : qui s'en sert, dans quelle
+   situation, ce qu'il voit et fait, en quels mots, avec quel défaut sûr (§ 4.8). Un domaine dont on ne peut pas
+   le dire est d'abord un défaut de conception, pas un défaut d'interface.
 
 ### 4.3 Où chaque domaine n'a pas encore ses quatre pieds
 
@@ -328,6 +331,43 @@ ouvrir ou fermer une capacité, déplacer un garde-fou. Elle ne crée pas un cin
 
 Les cinq se **recoupent en quatre endroits seulement** : `projet.json`, le descripteur du panneau, la file
 « À valider » et le journal. Ce sont les points à tenir stables ; tout le reste peut évoluer autour.
+
+### 4.4 bis L'usage de chaque domaine, en une ligne
+
+Pour chaque domaine : ce que la personne fait **aujourd'hui** (d'après les fiches), et ce qu'on **vise** (proposition).
+
+| Domaine | Aujourd'hui | À viser |
+|---|---|---|
+| 1.1 Projets | donne un nom (ou écrit un premier message : un projet « sans nom » est créé) ; le gabarit se choisit par commande | choisir **ce qu'elle veut faire** à la création, sans nom obligatoire |
+| 1.2 GitHub | colle un jeton dans Réglages, voit ses dépôts, en ouvre un comme projet | « Ouvrir mon dépôt » depuis l'accueil, le jeton expliqué en une étape |
+| 1.3 Onyxia et GPU | **rien à l'écran** ; passe par l'Assistant ou un fichier | une case « ce projet tourne sur SSPCloud » et son état (démarré, arrêté, GPU) |
+| 1.4 Artefacts | voit ce que l'agent crée dans le panneau ; le partage n'existe pas | « Mes créations », avec un bouton *Partager* (J8) |
+| 1.5 Applications | ouvre, démarre, arrête, copie l'adresse | *Ouvrir* et *Arrêter* seulement ; un champ sécurisé pour les secrets (lot 6) |
+| 1.6 Panneau | voit des onglets ; l'agent montre une vue | la vue s'ouvre quand l'agent dit « regardez », avec un geste pour la garder ou la fermer (J-f) |
+| 1.7 Bureaux | les ouvre depuis le « + » ; **ne peut pas en déclarer** | « Ouvrir QGIS » comme une application ; un bouton *Ajouter un bureau* |
+| 1.8 Navigateur de l'agent | regarde en direct, « Prendre la main » | s'ouvre seul quand l'agent navigue ; *Reprendre la main* toujours visible |
+| 1.9 VS Code, terminal | suit un lien pour ouvrir la conversation | *Continuer dans VS Code*, sans explication |
+| 2.1 Connecteurs | choisit par projet ou par conversation ; le mot est technique | des **services nommés par leur usage**, avec les défauts du parcours |
+| 2.2 Profils d'outils | ne les voit pas, ils sont fixés | **Lecture seule · Normal · Étendu**, rien d'autre |
+| 2.3 Compositions | fabrique dans la vue Agents ; **ne peut pas créer de question** | « Mes recettes », avec des questions guidées |
+| 2.4 Agents | remplit un formulaire (consigne, horaire, budget, outils) ; l'agent naît désactivé | partir d'**un modèle** (« une veille quotidienne ») ; activer reste son geste |
+| 2.5 Lancements | demande à l'Assistant ; aperçu puis « Oui » | une carte *Confier à un agent* : ce qu'il fait, ce qu'il ne touche pas |
+| 2.6 Automatismes, gardiens | voit une liste de ce qui agit seul ; coupe ou réactive | « Tout va bien », ou « 2 choses à regarder » ; les seuils restent cachés |
+| 2.7 « À valider » | une file de cartes, accepter ou refuser | une file courte ; **chaque carte dit ce qui arrivera** |
+| 2.8 Notifications | une cloche, des cases par type, des heures calmes | **Discret · Normal · Tout** |
+| 2.9 Mémoire | voit, corrige, oublie | « Ce que je sais de vous », en phrases |
+| 2.10 Journal | filtre une liste technique | « Ce qui s'est passé aujourd'hui », lisible |
+| 2.11 Secrets | un champ sécurisé, la valeur ne revient jamais | « Confier un mot de passe », sans noms de variables |
+| 3.1 Coque | huit onglets, un thème | quatre onglets et « Plus » |
+| 3.2 Réglages | une longue page de quatre sections | regroupés par intention : modèles, comptes, sécurité, notifications |
+| 3.3 Assistant | converse ; accueil en option | l'Assistant **comme accueil** : « Que voulez-vous faire ? » |
+| 3.4 Fil et composeur | deux listes énigmatiques, connecteurs, mode | un champ et **un résumé cliquable** |
+| 3.5 Mobile (PWA) | installe, active les notifications ; **pas de champ de saisie à l'arrivée** | « Installer sur mon téléphone » au bon moment ; saisie dès l'arrivée |
+| 3.6 Voix | **rien** | un micro dans le composeur ; « Parler » en mains libres ; lecture au choix |
+| 3.7 Canaux | **rien** | « Lier ma messagerie » par un code ; l'état et la confiance en mots |
+| 3.8 Visio | **rien** | « Parler avec l'Assistant » : la voix, le panneau et des sous-titres |
+| 3.9 Première utilisation | se connecte avec une « clé propriétaire » | une première minute guidée en trois cartes |
+| 3.10 Accessibilité, vitesse | clavier et lecteurs d'écran partiels ; 79 requêtes au chargement | tout au clavier, des contrastes mesurés, un chargement léger |
 
 ### 4.5 Les incohérences à lever avant d'ajouter quoi que ce soit
 

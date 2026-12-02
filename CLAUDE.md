@@ -35,6 +35,14 @@ que tu le proposes.
    d'une fonctionnalité.
 6. Dis ce que tu n'as **pas** vérifié. « Testé » veut dire exécuté, pas relu.
 
+## Toujours partir de l'usage
+
+Avant d'écrire du code, dis en une phrase : **qui s'en sert, dans quelle situation, ce qu'il voit et fait, avec
+quels mots, et quel défaut sûr il a.** Dans la description de ta PR, mets une ligne **« Ce que la personne
+voit »** (ou « rien : invisible pour la personne »). Un changement qu'une personne ne peut ni comprendre ni
+défaire n'est pas terminé. Ce qu'elle ne peut pas évaluer (consignes, hooks, empreintes) se génère, ne se
+demande pas ; ce qu'elle décide se dit en un mot simple, avec la conséquence avant l'acte.
+
 ## Ce que tu ne fais jamais
 
 - Écrire, afficher ou recopier un secret, une clé, un jeton, une valeur de `claude-env.sh`. Dans un
