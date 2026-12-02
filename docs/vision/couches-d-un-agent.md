@@ -6,6 +6,10 @@
 > et ses voisins) et sur `outils-profils-et-auto-evolution.md`, `kit-atelier.md`, `cadrage-des-agents.md` et
 > `plan-de-finition.md` §0 bis. Elle complète [`atelier-par-domaine.md`](atelier-par-domaine.md).
 >
+> **À lire avec [`rapprochement-avec-l-existant.md`](rapprochement-avec-l-existant.md)** : ce document a été écrit avant
+> d'avoir relu `acteurs-et-acces.md`, `cible.md` §1.4 et `outils-profils-…` §4, qui posent déjà les acteurs, les cas, les
+> préréglages et les rôles nommés. Quand un nom ou une structure y figure, **celui-là fait foi**.
+>
 > Marques : **[lu]** (code ou document, chemin cité), **[déduit]**, **[à vérifier sur le pod]**.
 > `A/` = `atelier-src/mcp_gateway/atelier/`. Le dépôt de **wikichat n'est pas ici** : il est épinglé dans
 > l'image. Ce qu'il pose (hooks de session, injection de la mémoire) n'est connu que par les documents.
@@ -33,58 +37,31 @@
 | **Wikichat** (dépôt séparé) | la **mémoire**, la **coordination** (canaux, fils, courrier), le **Pilote** (agents planifiés et leurs déclencheurs), le registre des conversations | le serveur MCP `wikichat`, les hooks de session (`SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) |
 | **Atelier** (le reste) | la personne et ses projets, le panneau, les créations, « À valider », le journal, les préférences | rien de natif : il **compile** des choix simples vers les trois briques |
 
-## 2 bis. Les trois types sur lesquels tout s'appuie : Code, Assistant, Agent
+## 2 bis. Code, Assistant, Agent : un regroupement d'usage des acteurs qui existent déjà
 
-Tout ce qui parle dans l'Atelier est **une session de Claude Code, lancée par le même harnais** (`A/harness.py`,
-`run_turn`). Ce qui les distingue n'est pas le moteur, c'est **qui prend l'initiative, qui répond aux
-questions, et ce que chacun a le droit de faire**. Trois types, dans trois onglets de l'interface :
+« Code », « Assistant » et « Agent » sont les trois entrées que la personne voit (trois onglets). Ils **ne redéfinissent
+pas** les acteurs : ils les regroupent. **La source de vérité est [`acteurs-et-acces.md`](acteurs-et-acces.md)** (dix
+acteurs, accès par service, caractéristiques de chaque rôle, relevé du 16/10), complétée par [`cible.md`](cible.md) §1.4
+(les cas A à F) et `cadrage-des-agents.md` §2.1 (les espaces par type).
 
-| Type | La personne le fait en disant… | Qui initie, qui répond | Où elle le voit |
+| Ce que la personne voit | Acteur(s) documenté(s) (`acteurs-et-acces.md` §1) | Cas (`cible.md` §1.4) | En une phrase |
 |---|---|---|---|
-| **Code** | « Je travaille sur ce projet avec un agent » | **elle** parle et **répond** aux permissions, en direct | l'onglet *Code* (projets et conversations), le panneau, VS Code, le terminal |
-| **Assistant** | « Je demande à l'Atelier de faire ou d'organiser » | **elle** parle ; l'Assistant **pilote l'Atelier** et délègue | l'onglet *Assistant* (ou l'accueil) ; la voix et la visio lui sont destinées |
-| **Agent** | « Je confie un travail qui tourne sans moi » | **l'Atelier** lance ; elle **valide après coup** | l'onglet *Agents*, « À valider », les notifications |
+| **Code** | n° 3 *agent de projet* (`kind=code`, profil `code`) ; n° 7 sous-agent natif | A, B | interactif : la personne parle et répond |
+| **Assistant** | n° 2 (`kind=assistant`, profil `assistant`) | C | orchestrateur : il pilote l'Atelier et délègue |
+| **Agent** | n° 4 *agent lancé*, n° 5 *agent déclaré (Pilote)*, n° 6 *réparateur* ; le n° 8 *gardien* est du code sans modèle, dans la même vue | D, E, F | autonome et borné : la personne valide après coup |
 
-Autrement dit : **Code est interactif, Assistant est orchestrateur, Agent est autonome et borné.**
+**Les droits, les outils et les accès de chaque rôle ne sont pas recopiés ici** : `acteurs-et-acces.md` §3 et §4 font foi.
+Les chiffres divergent d'un document à l'autre (l'Assistant a « 41 outils déclarés » dans `outils-profils-…` §2 et « 52 outils
+(43 + 7) » dans `acteurs-et-acces.md` §8) : **on relit à la source**.
 
-### Les droits, les outils et la configuration de chacun
+Ce que la lecture du code d'aujourd'hui confirme, sans rien redéfinir **[lu]** : le profil se déduit du type de conversation
+(`profil_effectif`) ; une permission non accordée à un agent lancé est refusée, sauf s'il est supervisé (la demande revient
+alors au lanceur) ; l'activation d'un agent planifié est réservée à la personne ; l'Assistant peut refuser dans « À valider »
+mais pas accepter ; un agent sur branche ne pousse ni ne fusionne.
 
-D'après le code. **[lu]** sauf mention. « Non établi » veut dire que cette lecture ne l'a pas trouvé.
-
-| | **Code** | **Assistant** | **Agent lancé** | **Agent planifié** | **Gardien** |
-|---|---|---|---|---|---|
-| **Type dans la fiche** | `kind=code` | `kind=assistant` | conversation de projet + un `lancement` | un trigger du Pilote de wikichat | exécuteur séparé, **sans modèle** |
-| **Dossier** | le projet | `wikichat-memory/assistant/sessions/<id>/` | le projet, ou une **copie** sur branche `agent/…` | un projet système ou un projet | le dépôt de l'Atelier (réparations sur `gardien/…`) |
-| **Profil d'outils** | `code` : 10 outils `atelier_*` (créations, montrer, ouvrir le navigateur, demander au lanceur, rappel, fiche), **bornés au projet** | `assistant` : 41 déclarés + méta-outils de la passerelle | celui de la conversation, **plus étroit** si `outils` est donné | liste fermée (défaut `Read`, `Glob`, `Grep`) | aucun outil de modèle |
-| **Outils natifs** | tous sauf `WebSearch` | **19 refusés**, écriture limitée à `notes/` | tous, mais `deny` de `git push`, `merge`, `rebase`, `reset --hard`, `gh pr merge` | ceux de sa liste | — |
-| **Connecteurs** | `atelier`, `chrome`, `github`, `wikichat`, `filesystem`, + les choisis ; Onyxia **seulement si** le projet déclare un `deploiement` | `atelier`, `chrome`, `wikichat`, **Onyxia complet** | copiés du projet | non établi | — |
-| **Mode de permission** | conversation → projet → service (`acceptEdits`) | profil `assistant` | **hérite** du projet ; `bypass` seulement avec une définition persistée et un projet qui l'accorde | par définition | **jamais** de bypass |
-| **Permission non accordée** | **elle attend la personne** (veille après 3 600 s, jamais refusée d'office) | idem | **refusée**, sauf si le lancement est **supervisé** : la demande revient alors au lanceur | non établi | — |
-| **Peut lancer d'autres agents ?** | non directement (il **demande** au lanceur) | **oui** (`atelier_lancer_agent`, après aperçu et accord) | non | non | une réparation, sous plafond |
-| **Peut accepter dans « À valider » ?** | non | **refuser oui, accepter jamais** | non | non | non |
-| **Peut pousser ou fusionner ?** | selon les gardes du projet | non | **non** (trois ceintures) | non | **non** |
-| **Consignes** | socle + `CLAUDE.md` du projet + contexte **généré** | `CLAUDE.md` et `atelier/*.md` **générés**, jamais saisis | la consigne du lancement (premier message) | sa consigne | — |
-| **Mémoire** | wikichat (briefing et courrier au démarrage et à chaque message) | wikichat, plus « Ma mémoire » | wikichat, identité propre | wikichat | — |
-| **Budget** | le service | le service (modèle et effort fixés par la décision A-1) | durée (15 min, 30 au plus), 100 par jour, 24 par origine, 3 simultanés | tours 1 à 100, 1 à 24 par jour, pause ≥ 60 s | plafonds et « homme mort » |
-| **Naît** | à la demande de la personne | à la demande de la personne | sur **aperçu puis accord** | **désactivé** ; l'activer est réservé à la personne | déclaré dans `gardiens.json` |
-
-### Ce que cela fonde
-
-1. **Les trois profils de base existent déjà** : `code` et `assistant` sont dans le code ; **Agent** est une
-   famille (lancé, planifié, gardien) dont les variantes plus étroites sont les profils nommés de
-   `outils-profils-et-auto-evolution.md` §4 (`lecteur`, `mainteneur`, `local`…). Un nouveau profil est
-   **toujours une restriction d'un de ces trois**.
-2. **Les droits montent de gauche à droite en autonomie et descendent en pouvoir.** L'Assistant a le plus
-   d'outils mais n'écrit presque nulle part et ne peut pas accepter ; l'agent a le moins de pouvoir et ne
-   peut rien engager seul ; Code a la main sur son projet, sous le regard de la personne.
-3. **Chaque type a sa manière de demander.** Code et Assistant attendent la personne ; un agent lancé dépose
-   dans « À valider » et la prévient (notification). C'est cette différence, pas une option, qui décide si
-   la personne doit être présente.
-4. **Les passages entre types sont des gestes d'usage** : Assistant → Agent (« confier »), Code → Agent
-   (« demander au lanceur »), Agent → Code (ouvrir la conversation du résultat), tout type → VS Code ou
-   téléphone (même conversation, `--resume`). **Une personne ne devrait jamais avoir à choisir un « type »** :
-   elle choisit une **intention**, et l'Atelier lui donne le bon type (§ 7 bis).
-5. **La voix et la visio sont d'abord celles de l'Assistant.** Un agent lancé ne converse pas : il rend un résultat.
+**Le passage d'un type à l'autre est un geste d'usage** : Assistant → Agent (« confier »), Code → Agent (« demander au
+lanceur »), Agent → Code (ouvrir la conversation du résultat), tout type → VS Code ou téléphone (même conversation, `--resume`).
+Une personne ne choisit pas un « type » : elle choisit une **intention**, qui désigne un cas et un gabarit existants (§ 7 bis).
 
 ## 3. Ce qu'un tour reçoit réellement
 
@@ -142,49 +119,32 @@ les `allow` et `deny` ; l'ordre de poids des `CLAUDE.md` dans le contexte du mod
 | **Les connecteurs** | `.mcp.json` du dossier et le fichier effectif | même source, résolution de variables différente |
 | **Les gardes d'un agent sur branche** | `deny` du CLI, `core.hooksPath` et `pushInsteadOf` de git, vérification de fin de tour | trois ceintures qui se recoupent, voulues |
 
-## 6. Un seul objet : le profil d'agent
+## 6. Les profils : ce qui est déjà posé, et ce que ce document ajoute
 
-### Ce qui est confus aujourd'hui
+**Ce qui existe et fait foi**
+- **Un préréglage est un fichier** (profil de projet, définition d'agent), versionné, que l'Atelier compile vers les mécanismes
+  natifs ; tableau cas A à F × services (dossier, wikichat, passerelle et outils, navigateur, créations, Onyxia, mémoire,
+  garde, budget, envoi externe) : `cible.md` §1.4. Aujourd'hui seuls A et C existent (les profils `code` et `assistant`).
+- **Les profils nommés** (`local`, `code`, `code-onyxia`, `lecteur`, `mainteneur`, `superviseur`), choisis par
+  `.atelier/projet.json › profil`, avec `outils` qui ne font que restreindre : `outils-profils-et-auto-evolution.md` §4.
+- **Les rôles nommés des agents lancés** (lecteur, rédacteur, déployeur, automate, réparateur), la matrice acteur × service ×
+  niveau et les capacités courtes : `acteurs-et-acces.md` §8.
+- **Les trois sens du mot « profil »** (profil d'accès, profil de la passerelle, profil wikichat) : déjà relevés par
+  `acteurs-et-acces.md` §1.
+- **Trois niveaux de définition** (service → projet → agent ou lancement) ; le plus précis **ne fait que restreindre**.
 
-Trois choses s'appellent « profil » (`atelier-par-domaine.md` § 4.5) : le profil d'accès (`code`, `assistant`, déduit
-du type de conversation), le profil de la passerelle (SQLite, composable) et le « profil d'agent » (qui ne sert
-qu'à pré-remplir une liste d'outils). Et `outils-profils-et-auto-evolution.md` §4 propose des profils nommés
-(`local`, `code`, `code-onyxia`, `lecteur`, `mainteneur`, `superviseur`) dont **aucun n'est livré**.
+**Ce que ce document n'invente pas** : pas de nouveau format de profil, pas de nouveau lieu de stockage (les profils
+personnels de la passerelle existent déjà : `MG/profiles.py`, table `user_profiles`).
 
-### La proposition
-
-**Un profil est un fichier de données** (`profils/<nom>.json`, versionné dans le dépôt), qui se **compile** vers
-les trois briques. Il a cinq sections, chacune lue par **une** brique :
-
-| Section | Dit | Compilé vers | Brique |
-|---|---|---|---|
-| `reglages` | mode de permission, modèle, effort, `allow` et `deny`, variables | `--permission-mode`, `--model`, `--effort`, `--settings` | gestion de Claude Code |
-| `outils` | l'ensemble d'outils de l'Atelier, les connecteurs, les natifs refusés, l'accès Onyxia | `--mcp-config`, profil côté passerelle, `deny` | passerelle |
-| `memoire` | niveau de mémoire, canaux, identité | `?agent=`, `WIKICHAT_*`, hooks | wikichat |
-| `consignes` | rôle et forme de réponse ; **le reste est généré depuis la configuration effective** | `CLAUDE.md`, `contexte.md` | gestion de Claude Code |
-| `budget` | tours, par jour, pause, durée | plafonds du lancement, budget du Pilote | Atelier + wikichat |
-
-**Trois niveaux de définition, du plus général au plus précis** (principe 2 d'`outils-profils-…`) : service → projet →
-agent ou lancement. **Le plus précis ne peut que restreindre.**
-
-**Un profil part toujours d'un des trois types** (§ 2 bis : Code, Assistant, Agent) et ne fait que le restreindre ou le
-spécialiser. Il n'y a pas de quatrième type.
-
-**Trois mots, un sens chacun** (à retenir) :
-- **Profil** : la définition complète d'un rôle (ci-dessus).
-- **Jeu d'outils** : la section `outils` d'un profil. C'est ce que la passerelle appelle aujourd'hui « profil ».
-- **Parcours** : ce qu'une personne choisit au départ d'un projet. Il **compose** un profil par défaut, un gabarit,
-  un affichage et une autonomie (`modes-et-personnalisation.md`).
-
-L'**Autonomie** est un choix de la personne qui règle deux sections du profil : le mode de permission (`reglages`)
-et le budget (`budget`).
-
-### La règle « ce que l'agent croit = ce qu'il a »
-
-Le contexte généré à chaque tour (`project_context.py`, appelé avant chaque tour) est **déjà** produit depuis la
-configuration. Le profil l'étend : la liste d'outils annoncée à l'agent vient de la même source que celle que la
-passerelle applique (`_outils_du_profil_code`). **[lu]** C'est ce qui évite qu'une consigne promette ce qu'une
-frontière refuse.
+**Ce qu'il ajoute : trois points seulement**
+1. **Le champ de profil doit entrer dans l'empreinte du harnais** (§ 7) : sans cela, un profil changé ne relance pas le
+   processus gardé. C'est la condition pour que `projet.json › profil`, déjà proposé, s'applique à la conversation en cours
+   sans la perdre.
+2. **Ce que le préréglage d'un cas ne dit pas encore** : la perception d'une séance en visio et le niveau de parole
+   (`modes-et-personnalisation.md` § 5 bis).
+3. **La règle « ce que l'agent croit = ce qu'il a »** est déjà le principe 4 d'`outils-profils-…` ; `bloc_contexte`
+   (`project_context.py`) la tient pour les outils. On la généralise aux limites et au budget, et on la **rend à la personne**
+   dans « Ce que cet agent peut faire » (§ 7 bis), avec la même source.
 
 ## 7. Opérer : les gestes, et quand ils s'appliquent
 
@@ -202,7 +162,7 @@ continue, rien n'est perdu. Le mode peut même changer en plein tour (`set_permi
 | Changer de contexte (projet, vue du panneau) | contexte regénéré | `ecrire_contexte` à chaque tour | tour suivant | **existe** |
 | Lancer un agent | `atelier_lancer_agent` | un lancement borné | immédiat | **existe** |
 | Créer, activer un agent planifié | `atelier_agent_*` (activer : réservé) | trigger du Pilote | à l'activation | **existe** |
-| **Changer de profil** | `profil` de la fiche (**nouveau**) | entre dans l'empreinte → relance | tour suivant | **à construire** |
+| **Changer de profil** | `profil` de la fiche ; `projet.json › profil` est **déjà proposé** (`outils-profils-…` §4) | doit **entrer dans l'empreinte** → relance | tour suivant | **à construire** |
 | **Choisir un profil à un lancement** | `profil` du lancement (**nouveau**) | fichier MCP et `deny` propres au lancement | au lancement | **à construire** |
 | **Reprendre sur un autre canal** | même identifiant, avec verrou | `--resume` | à l'ouverture | verrou **à construire** (lot 3 septies) |
 | **Monter le niveau de parole** en visio | `niveau_de_parole` de la fiche (**nouveau**) | consigne et outils de parole | tour suivant | **à construire** |
@@ -232,7 +192,7 @@ arguments du CLI : la personne ne les voit pas, ne les règle pas, n'a pas à le
 
 | Elle veut… | Elle voit et choisit | Où | Ce qui se passe derrière | Elle sait que… |
 |---|---|---|---|---|
-| Plus de prudence, ou plus d'autonomie | **Prudent · Équilibré · Autonome** | résumé du composeur (« Claude · Équilibré ▾ »), ou à la voix | mode de permission (et budget) | « c'est appliqué tout de suite » ; **monter** d'un niveau demande son accord |
+| Plus de prudence, ou plus d'autonomie | **les modes du composeur, tels qu'ils sont libellés** : Plan · ne modifie rien · Demande · chaque geste · Édite · demande le reste · Sans garde-fou (audit G14) | liste du composeur (que le lot B résume en une pastille), ou à la voix | mode de permission (`modes_permission.py`), et budget pour un agent | « c'est appliqué tout de suite » ; **monter** d'un niveau demande son accord |
 | Que l'agent ne fasse que lire | **Lecture seule** | même menu | profil `lecteur` | « au prochain message », réversible |
 | Qu'il utilise un service | une liste de services **nommés par ce qu'ils font** (« Cartes », « Mon dépôt GitHub »), avec une case | « + » du composeur, Réglages | connecteurs choisis | « au prochain message » |
 | Savoir ce qu'il peut faire | **« Ce que cet agent peut faire »** (voir ci-dessous) | lien sous le composeur, dans le fil | `atelier_couches` rendu en phrases | exact, car généré de la configuration réelle |
@@ -256,7 +216,7 @@ Cette vue est le bout visible de `atelier_couches`. Elle ne montre ni profil, ni
 > **Il peut** lire et modifier les fichiers de ce projet, fabriquer et montrer des pages, chercher sur le web.
 > **Il ne peut pas** publier ni supprimer sans votre accord, ni toucher à vos mots de passe.
 > **Il se souvient** de ce que vous lui avez demandé de retenir (Ma mémoire).
-> **Il travaille dans** le projet « Carte des parcelles », sur ce modèle, en mode Équilibré.
+> **Il travaille dans** le projet « Carte des parcelles », sur ce modèle, en mode « Édite : demande le reste ».
 > **Il s'arrête** après 40 échanges. *[Voir les détails]*
 
 Le bouton « Voir les détails » ouvre la vue technique, réservée à l'affichage Expert. **Chaque phrase est tirée de la
@@ -302,28 +262,28 @@ son dépôt (`nic01asFr/Wikichat`), ce que cette lecture n'a pas fait.
 
 | Lot | Contenu | Zone | Pourquoi dans cet ordre |
 |---|---|---|---|
-| **Q1** | **« Ce que cet agent peut faire »** : une commande de **lecture** (`atelier_couches`) et une vue **en phrases** (§ 7 bis), tirées de la configuration effective ; la vue technique du § 3 reste pour l'affichage Expert | cadrée | rend tout lisible sans rien changer ; c'est le test de ce document |
+| **Q1** | **« Ce que cet agent peut faire »** : une vue **en phrases** (§ 7 bis) qui **réutilise `bloc_contexte`** comme source (le texte que l'agent reçoit déjà), avec la vue technique du § 3 pour l'affichage Expert ; une commande de lecture seulement si la vue en a besoin | cadrée | rend tout lisible sans rien changer ; c'est le test de ce document |
 | **Q1 bis** | La vue « Ce que cet agent peut faire » **adaptée à chaque type** (Code, Assistant, Agent) : mêmes phrases, mêmes mots, droits différents | cadrée | Q1 |
 | **Q2** | Tests de caractérisation de l'assemblage d'un tour (les arguments, leur origine, l'empreinte) | cadrée (touche des tests de zone protégée) | fige l'existant avant de le changer |
-| **Q3** | Champ `profil` sur la fiche et sur `projet.json`, dans l'empreinte | **protégée** (`harness.py`, `commandes/profils.py`) | le geste « changer de profil » |
-| **Q4** | Profils nommés en données : `code`, `lecteur`, `local`, puis `code-onyxia`, `mainteneur`, `superviseur` | **protégée** | `outils-profils-…` § 4 |
-| **Q5** | Un vocabulaire (profil, jeu d'outils, parcours) appliqué au code, aux docs et à l'écran | cadrée | lève les trois sens de « profil » |
-| **Q6** | `atelier_conversation_regler` : un point d'entrée, des classes, une ligne de journal | **protégée** | un seul geste pour tout opérer |
-| **Q7** | Kit K1 et K2 : les quatre commandes, le journal d'outils, la garde d'édition (`kit-atelier.md`) | cadrée | donne enfin des skills et des hooks livrés |
-| **Q8** | Jeton par conversation à la place de la clé propriétaire (passerelle, puis wikichat) | **protégée** | précondition de la voix et des canaux |
+| **Q3** | Le champ de profil **dans l'empreinte** du harnais (le champ `projet.json › profil` est déjà proposé : lot 3 de `plan-de-finition.md`) | **protégée** (`harness.py`, `commandes/profils.py`) | le geste « changer de profil » |
+| **Q4** | **Renvoi** : profils nommés = lot 3 de `plan-de-finition.md` et `outils-profils-…` § 4 ; rôles nommés des agents lancés = `acteurs-et-acces.md` § 8 | **protégée** | rien à redéfinir ici |
+| **Q5** | Lever les trois sens de « profil » déjà relevés (`acteurs-et-acces.md` § 1) : **décision à prendre** sur le renommage de « profil de la passerelle » | cadrée | question ouverte, pas une décision |
+| **Q6** | *(retiré)* `PATCH /v1/sessions/{id}`, `/v1/projets/{slug}/mode` et `atelier_projet_modifier` existent ; à reconsidérer si un geste unique manque vraiment | — | — |
+| **Q7** | **Renvoi** : kit K1 et K2 (`kit-atelier.md`) | cadrée | déjà spécifié |
+| **Q8** | **Renvoi** : capacités courtes par conversation (`acteurs-et-acces.md` § 8, principe 3 ; lots 1 et 2 bis) | **protégée** | précondition de la voix et des canaux |
 
 Q1 et Q2 peuvent partir **sans aucune décision** : ils ne changent rien au comportement.
 
 ## 10. Questions pour la personne
 
-1. **Profil = fichier de données dans le dépôt** (`profils/<nom>.json`), ou dans le dossier de l'instance
-   (`~/work/.atelier-etat/`) pour qu'une personne puisse en ajouter sans passer par le dépôt ?
+1. **Les préréglages** (`cible.md` §1.4) : dans le dépôt, ou dans le dossier de l'instance (`~/work/.atelier-etat/`) pour qu'une
+   personne puisse en ajouter sans passer par le dépôt ? (Les profils personnels de la passerelle existent déjà en base.)
 2. **Changer de profil en cours de conversation** : seulement vers plus étroit (libre), ou aussi vers plus large
    (« À valider ») ?
 3. **Le contrat de wikichat** : voulez-vous que j'ouvre son dépôt pour le définir, avant Q3 ?
 4. **Les sous-agents** (`relecteur`, `verificateur`) : à livrer avec le kit, ou après l'essai d'héritage MCP, non mesuré ?
 5. **Q1 d'abord ?** C'est le plus petit pas, et il vous donne une vue en phrases pour juger tout le reste.
-6. **Les trois niveaux d'autonomie** (§ 7 bis) : Prudent · Équilibré · Autonome vous parlent-ils, ou préférez-vous d'autres mots ?
+6. **Les libellés des modes du composeur** (« Plan · ne modifie rien », « Demande · chaque geste », « Édite · demande le reste », « Sans garde-fou », posés par l'audit G14) suffisent-ils à une personne qui n'a jamais codé, ou faut-il une phrase de plus ?
 
 ## 11. Ce que ce document ne dit pas
 

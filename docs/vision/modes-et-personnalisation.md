@@ -6,6 +6,10 @@
 > (voix, messagerie), et de captures de l'interface lancée en local avec le harnais factice
 > (`CONTRIBUTING.md`, 1440 et 390 px de large). Chaque constat est marqué **[doc]** (lu dans un
 > document), **[code]** (lu dans le code), **[écran]** (vu sur une capture) ou **[déduit]**.
+> **Rapprochement obligatoire : [`rapprochement-avec-l-existant.md`](rapprochement-avec-l-existant.md).** Les noms « parcours » et « autonomie »
+> de ce document recouvrent des structures qui existent déjà (les cas et préréglages de `cible.md` §1.4, les modes du composeur) ;
+> **les noms existants font foi**.
+>
 > **Référence détaillée, domaine par domaine : [`atelier-par-domaine.md`](atelier-par-domaine.md)** (30 fiches
 > et la cohérence d'ensemble). Ce document-ci garde les quatre choix, les parcours et les lots.
 >
@@ -56,11 +60,12 @@
 
 - **L'écran d'arrivée est vide** : « Aucun projet — créez le premier. » au centre « Écrivez votre
   premier message — un projet sera créé pour l'accueillir. », et dans le composeur deux listes
-  « Modèle par défaut » et « Défaut du projet », sans dire quel est ce défaut. **[écran]**
-- **Sur mobile, l'arrivée n'offre aucun champ de saisie** : seulement « Aucun projet » et « + Nouveau
-  projet ». La phrase qui invite à écrire un premier message n'est pas là. **[écran]**
+  « Modèle par défaut » et « Défaut du projet ». Les libellés des modes sont ceux **déjà retravaillés** par l'audit (G14, G15) ; reste que « Défaut du projet » ne dit pas quel est ce défaut. **[écran, doc]**
+- **Sur mobile, l'arrivée n'offre pas de champ de saisie** : seulement « Aucun projet » et « + Nouveau
+  projet ». C'est peut-être le mode liste / détail voulu par l'audit ; **à vérifier** (je l'ai lu sur une instance vide). **[écran]**
 - **Huit onglets** d'égale importance, dont quatre sont des outils d'exploitation (Connecteurs, Agents,
-  Journal, Ma mémoire). Sur mobile ils débordent : « Agents » est coupé. **[écran]**
+  Journal, Ma mémoire). Sur mobile, la navigation défile avec un fondu à droite : c'est le **correctif de B9** (`docs/ui/audit.md`),
+  pas un défaut nouveau ; reste que quatre onglets sur huit sont visibles sans faire défiler. **[écran, doc]**
 - **Du vocabulaire interne** : « Clé propriétaire », « Sans garde-fou », « Connecteurs », « gardiens »,
   « Détails techniques ». Une décision de lexique existe (S2, `synthese.md`) et n'est pas appliquée
   partout. **[code, doc]**
@@ -90,27 +95,26 @@ Règle de l'existant, reprise : **resserrer est libre, élargir est engageant** 
 
 | Choix | La question posée | Valeurs | Ce que ça règle | Où ça vit |
 |---|---|---|---|---|
-| **Parcours** | « Que voulez-vous faire ? » | voir § 4 | gabarit, outils suggérés, autonomie de départ, panneau, notifications, premiers messages | `projet.json` (champ `famille` rebaptisé `parcours`) |
+| **Intention** (ce que la personne choisit) | « Que voulez-vous faire ? » | voir § 4 | **désigne un cas et un gabarit existants** (`cible.md` §1.4, `structure.py`) : outils suggérés, mode de départ, panneau, notifications, premiers messages | le préréglage du cas (fichier versionné, déjà prévu) et `projet.json` ; **pas** de `parcours/*.json` |
 | **Affichage** | « Comment voulez-vous voir l'Atelier ? » | Simple · Standard · Expert | onglets visibles, contrôles du composeur, vocabulaire, détails du fil | `ui.json` (compte), surchargeable par projet |
-| **Autonomie** | « Jusqu'où l'agent agit-il seul ? » | Prudent · Équilibré · Autonome | mode de permission, agents planifiés actifs ou non, budget | chaîne de préséance du mode de permission |
+| **Autonomie** | « Jusqu'où l'agent agit-il seul ? » | **les modes du composeur existants** : Plan · Demande · Édite · Sans garde-fou | mode de permission, agents planifiés actifs ou non, budget | chaîne de préséance du mode de permission (existante) |
 | **Canaux** | « Où voulez-vous parler à l'Atelier ? » | Écran · Téléphone · Voix · Messagerie · Visio, chacun activé séparément | les transports vers la même conversation et leur niveau de confiance (§ 5 bis) | `ui.json` (voix), `projet.json` (liaisons), `notifications.json` (existant) |
 
-Les quatre sont indépendants : on peut vouloir « Cartes » en affichage « Simple » et en autonomie
-« Prudent ». Les mots « famille », « gabarit », « connecteur », « garde-fou » restent en interne
+Les quatre sont indépendants : on peut vouloir « Cartes » en affichage « Simple » et en mode « Demande ». Les mots « famille », « gabarit », « connecteur », « garde-fou » restent en interne
 (décision S2).
 
 ## 4. Les parcours de départ
 
-Chacun est **un fichier** `parcours/<nom>.json` du dépôt, qui renvoie à des choses existantes.
+Chacun **désigne un cas** (A à F, `cible.md` §1.4) **et un gabarit** (`structure.py`) : le fichier est **le préréglage du cas, déjà prévu**, pas un nouveau format.
 
 | Parcours | Gabarit | Outils suggérés | Autonomie | Panneau | Notifications |
 |---|---|---|---|---|---|
-| Explorer des données, faire une carte | `donnees` | cartes, données ouvertes | Équilibré | créations | « fini » |
-| Créer une petite application | `application` | création d'application | Équilibré | application du projet | « fini », « question » |
-| Rédiger un document | `document` | documents | Prudent | aperçu du document | « fini » |
-| Surveiller un sujet | `vide` + un agent planifié **désactivé** | recherche web | Prudent | — | « fini », « alerte » |
-| Travailler sur un dépôt GitHub | ouvre le dépôt (`projet_depuis_github`) | profil `code` | Équilibré | — | « fini » |
-| Calculer ou déployer sur SSPCloud | `service-mcp` + bloc `deploiement` | Onyxia, GPU | **Prudent** | services du projet | « bloqué », « alerte » |
+| Explorer des données, faire une carte | `donnees` | cartes, données ouvertes | Édite | créations | « fini » |
+| Créer une petite application | `application` | création d'application | Édite | application du projet | « fini », « question » |
+| Rédiger un document | `document` | documents | Demande | aperçu du document | « fini » |
+| Surveiller un sujet | `vide` + un agent planifié **désactivé** | recherche web | Demande | — | « fini », « alerte » |
+| Travailler sur un dépôt GitHub | ouvre le dépôt (`projet_depuis_github`) | profil `code` | Édite | — | « fini » |
+| Calculer ou déployer sur SSPCloud | `service-mcp` + bloc `deploiement` | Onyxia, GPU | **Demande** | services du projet | « bloqué », « alerte » |
 | Libre | `vide` | tous | choix de la personne | — | par défaut |
 
 Les noms d'outils sont des **intentions** : les outils réels viennent des connecteurs choisis. Un
@@ -121,7 +125,7 @@ parcours qui voudrait élargir ce que le projet permet passe par « À valider �
 | | Simple | Standard | Expert |
 |---|---|---|---|
 | Onglets | Projets · Assistant · À valider · Réglages | les huit actuels | les huit + Journal détaillé |
-| Composeur | un champ, « Envoyer », un résumé cliquable (« Claude · Équilibré ») | + pièce jointe, outils | + modèle, mode, connecteurs |
+| Composeur | un champ, « Envoyer », un résumé cliquable (« Claude · Édite ») | + pièce jointe, outils | + modèle, mode, connecteurs |
 | Fil | texte et résultats | + étapes repliées | + raisonnement, actions brutes |
 | Vocabulaire | S2 strict | S2 | termes techniques permis |
 | « Sans garde-fou » | absent | absent | présent, avec confirmation |
@@ -288,13 +292,16 @@ En affichage **Simple**, seul « Voix » apparaît ; le reste se trouve en Stand
 
 ## 6. Les gestes de l'interface à optimiser, par ordre de gain
 
-Le gain est estimé pour une personne qui découvre l'Atelier ; l'effort vient du volume de code lu.
+Le gain est estimé pour une personne qui découvre l'Atelier ; l'effort vient du volume de code lu. **Plusieurs gestes recoupent l'audit
+du 26/09** (`docs/ui/audit.md`) : la liste « reste ouvert » (§ 6 de l'audit) propose déjà des onglets pour la vue Agents, l'emplacement
+du micro, le regroupement du journal. Ce tableau n'ajoute que ce que l'audit ne couvre pas : l'accueil guidé, le composeur à un
+résumé, l'affichage Simple, le chargement, un test de parcours.
 
 | # | Geste | Preuve | Gain | Effort |
 |---|---|---|---|---|
 | 1 | **Accueil guidé** : à la place de l'écran vide, quatre à six cartes « Que voulez-vous faire ? » (les parcours) et un champ libre. Sur mobile, le champ de saisie y est. | [écran] arrivée vide ; mobile sans saisie | fort | moyen |
-| 2 | **Composeur à un résumé** : « Claude · Équilibré ▾ » à la place de deux listes ; le détail s'ouvre au clic. Dire ce que « Défaut du projet » vaut. | [écran] | fort | faible |
-| 3 | **Navigation à quatre** en Simple ; sur mobile une barre du bas. « Code » devient « Projets » (décision A-3). | [écran] onglets coupés ; [doc] A-3 | fort | moyen |
+| 2 | **Composeur à un résumé** : « Claude · Édite ▾ » à la place de deux listes ; le détail s'ouvre au clic. Dire ce que « Défaut du projet » vaut. | [écran] | fort | faible |
+| 3 | **Navigation à quatre** en Simple ; sur mobile une barre du bas. « Code » devient « Projets » (décision A-3). | [écran] quatre onglets sur huit visibles sans défiler (B9 corrigé) ; [doc] A-3 | fort | moyen |
 | 4 | **Passe de vocabulaire** (S2) sur toute l'interface : « clé propriétaire », « sans garde-fou », « connecteurs », « gardiens »… | [code] | fort | faible |
 | 5 | **Réglages** : navigation interne par section, une phrase qui dit à quoi sert chacune, regrouper SSPCloud, Albert et Compte Claude sous « Modèles ». Corriger la phrase en double. | [écran] | moyen | faible |
 | 6 | **États vides** qui disent ce qu'est la section et quoi faire, sans empiler ni répéter. | [écran] | moyen | faible |
@@ -312,8 +319,8 @@ données et peuvent partir tout de suite.
 | **A** | Passe de vocabulaire, états vides, phrase en double, libellés d'accessibilité (gestes 4, 6, 8, 5 en partie) | cadrée | — |
 | **B** | Composeur à un résumé et explication des défauts (geste 2) | cadrée | — |
 | **C** | Test de parcours Playwright en mode factice (geste 9) | cadrée | — |
-| **D** | Les trois choix : clés dans `ui.json` et `projet.json`, lecture, préséance (§ 2-3) | **protégée** (touche `modes_permission.py`) | décision § 8 |
-| **E** | Accueil guidé et parcours de départ (gestes 1, § 4) | cadrée | D |
+| **D** | **Affichage** dans `ui.json`, et le champ de profil dans l'empreinte du harnais (`couches-d-un-agent.md` § 6 et § 7) ; l'intention désigne un cas et un gabarit **existants** | **protégée** (touche `harness.py`, `modes_permission.py`) | décision § 8 |
+| **E** | Accueil guidé : les intentions de § 4, chacune désignant un cas et un gabarit existants (geste 1) | cadrée | D |
 | **F** | Affichage Simple / Standard / Expert et navigation à quatre (gestes 3, § 5) | cadrée | D |
 | **G** | Réglages réorganisés (geste 5) | cadrée | F |
 | **H** | Chargement et accessibilité (gestes 7, 8) | cadrée | mesure |

@@ -12,6 +12,11 @@
 > l'absence de `CODEOWNERS`, et l'état de l'interface lancée en local. Les numéros D-xx viennent du
 > registre ; les numérotations « J » sont ambiguës (§ 3, point 9).
 >
+> **Rapprochement : [`rapprochement-avec-l-existant.md`](rapprochement-avec-l-existant.md).** Ce document **complète**
+> [`docs/fonctionnalites.md`](../fonctionnalites.md) (l'inventaire et le statut des fonctionnalités, que je n'ai pas relu en
+> entier) : il y ajoute la grille d'usage et les points d'extension. En cas de divergence, `fonctionnalites.md` et
+> `acteurs-et-acces.md` font foi.
+>
 > Abréviations de chemins : `A/` = `atelier-src/mcp_gateway/atelier/`, `W/` = `A/web/`, `V/` =
 > `docs/vision/`, `D/` = `docs/`, `MG/` = `atelier-src/mcp_gateway/`.
 
@@ -287,9 +292,9 @@ ouvrir ou fermer une capacité, déplacer un garde-fou. Elle ne crée pas un cin
 
 ### 4.2 Règles communes à tous les domaines
 
-1. **Où vit une préférence.** Cinq niveaux, du plus général au plus précis, le plus précis l'emporte :
-   service (variables d'environnement) → compte (`ui.json`, `notifications.json`) → parcours
-   (`parcours/*.json` du dépôt) → projet (`projet.json`) → conversation (fiche de session).
+1. **Où vit une préférence.** Quatre niveaux, du plus général au plus précis, le plus précis l'emporte :
+   service (variables d'environnement) → compte (`ui.json`, `notifications.json` : préférences d'affichage) → projet
+   (le préréglage du cas, `cible.md` §1.4, et `projet.json`) → conversation ou lancement (fiche de session).
    Un seul patron d'écriture, celui de `push.py` : défauts en code, validation tolérante, écriture atomique, patch partiel.
 2. **Les quatre classes d'action s'appliquent aux préférences.** Changer le thème est réversible ;
    élargir une permission est engageant (« À valider ») ; un secret, un jeton, l'activation d'un agent,
@@ -371,7 +376,7 @@ Pour chaque domaine : ce que la personne fait **aujourd'hui** (d'après les fich
 
 ### 4.5 Les incohérences à lever avant d'ajouter quoi que ce soit
 
-1. **Trois choses s'appellent « profil »** : les profils d'accès (`code`, `assistant`), les profils de la
+1. **Trois choses s'appellent « profil »** *(déjà relevé par `acteurs-et-acces.md` §1)* : les profils d'accès (`code`, `assistant`), les profils de la
    passerelle (SQLite, composables) et les « profils d'agents » (pré-remplissage d'outils). Ajouter des profils
    nommés sans trancher aggraverait la confusion.
 2. **Plusieurs choses s'appellent « mode »** : mode de permission, mode d'un lancement, mode d'une création
