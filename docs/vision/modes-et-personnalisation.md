@@ -141,7 +141,7 @@ avec verrou, est prévue : `plan-de-finition.md` lot 3 septies). **[doc]**
 | 1 | Dicter un message | voix → texte, dans le composeur (bureau et mobile) | le texte apparaît dans le champ | proposition (`voix.md` V2) |
 | 2 | Faire lire une réponse | texte → voix | l'agent lit un résumé, pas du code | proposition (V3) |
 | 3 | **Parler à l'agent, mains libres** | voix des deux côtés, détection de parole, interruption possible | réponses courtes ; une action engageante est demandée **sur le téléphone** (notification Autoriser / Refuser, qui existe) | proposition (V4) |
-| 4 | **« Visio » dans l'Atelier** | la conversation vocale, plus le panneau qui montre ce dont parle l'agent (écran du navigateur, bureau QGIS ou Blender, création) | sans caméra, sans serveur média | proposition (V4 + `assistant-role.md` A5) ; les vues sont déjà diffusées **[doc]** |
+| 4 | **« Visio » dans l'Atelier** | la conversation vocale, plus le panneau (voir ci-dessous) qui montre ce dont parle l'agent (écran du navigateur, bureau QGIS ou Blender, création) | sans caméra, sans serveur média | proposition (V4 + `assistant-role.md` A5) ; les vues sont déjà diffusées **[doc]** |
 | 5 | Écrire à l'agent depuis Tchap, Telegram ou un webhook signé | messagerie | un message de canal est une entrée **à autorité limitée** | proposition (lot 3 sexies) |
 | 6 | **Rejoindre une visioconférence externe** comme participant (écouter, parler) | service de visio tiers | — | **bloqué** (voir limites) |
 | 7 | Être prévenu : l'agent attend, a fini, est bloqué | notifications du téléphone | heures calmes, essai, détail masquable | **intégré** (`fonctionnalites.md` §6.2) |
@@ -154,6 +154,39 @@ confiance du canal. Presque tout existe : `.atelier/contexte.md`, le descripteur
 (`panneau/<conversation>.json`), l'écran du navigateur (`ecran.py`). Ce qui s'ajoute est **une
 consigne de forme propre au canal**, par la même couche de contexte que le reste : réponses courtes,
 jamais de code lu à voix haute, nombres dits en toutes lettres. **[code, doc]**
+
+### Le panneau, moitié visuelle de la visio
+
+C'est le panneau contextuel de la conversation qui porte l'image : l'agent y affiche ce dont il parle,
+la personne le voit et peut le manipuler. `panneau.md` le dit déjà : l'agent n'a pas besoin du panneau
+pour agir, il en a besoin pour que **la personne voie et montre**. **[doc]**
+
+**Ce qui existe.** Des onglets pour les créations du projet (pages, applications, artefacts), les
+bureaux de services (Blender, QGIS, n8n, en noVNC) et le navigateur de l'agent, vu en direct avec
+« Prendre la main ». Chaque onglet garde son cadre, le navigateur de l'agent s'ouvre seul quand l'agent
+navigue (sauf si la personne a replié le panneau), une vue s'épingle au projet, et l'agent montre par
+`atelier_montrer`. Le descripteur de ce qui est affiché est tenu par conversation
+(`panneau/<conversation>.json`). **[doc, code]**
+
+**Ce que la visio demande en plus :**
+
+1. **Montrer au bon moment.** L'agent dit « regardez » et la vue s'ouvre avec la phrase. Aujourd'hui
+   `atelier_montrer` a un passé fragile : « en échec 13 fois sur 13 » dans le journal
+   (`cadrage-des-agents.md` §1), et D-28 (il montrait un service arrêté), dont le statut est à revérifier.
+   À **fiabiliser avant** de s'appuyer dessus. **[doc]**
+2. **Des sous-titres** de ce qui est dit, sur la vignette (lot A5 d'`assistant-role.md`) : utiles aussi dans
+   un lieu bruyant ou pour une personne sourde.
+3. **Que l'agent sache ce que la personne regarde.** La vue ouverte devient du contexte de la
+   conversation : le descripteur est déjà là ; le standard MCP Apps prévoit en outre qu'une application
+   du panneau mette à jour le contexte du modèle. C'est le « contexte associé à ce moment ».
+4. **Désigner.** La personne pointe une zone et l'agent la reçoit (J5, « montrer du doigt » : pas fait).
+5. **Le téléphone.** Une vue à la fois, en plein écran, avec un retour à la conversation en un geste.
+   Le comportement du panneau sur petit écran n'a pas été vérifié (les captures mobiles ne montrent que
+   la liste des projets).
+
+**Un risque à nommer.** Ce que le panneau affiche peut contenir des données sensibles. Tant que la visio
+reste dans l'Atelier, c'est la personne qui regarde. Pour une visio externe, **rien ne se partage
+automatiquement** : chaque vue partagée est un geste de la personne.
 
 ### Les configurations, en un seul endroit : Réglages › Canaux
 
