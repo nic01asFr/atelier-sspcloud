@@ -6,6 +6,9 @@
 > (voix, messagerie), et de captures de l'interface lancée en local avec le harnais factice
 > (`CONTRIBUTING.md`, 1440 et 390 px de large). Chaque constat est marqué **[doc]** (lu dans un
 > document), **[code]** (lu dans le code), **[écran]** (vu sur une capture) ou **[déduit]**.
+> **Référence détaillée, domaine par domaine : [`atelier-par-domaine.md`](atelier-par-domaine.md)** (30 fiches
+> et la cohérence d'ensemble). Ce document-ci garde les quatre choix, les parcours et les lots.
+>
 > Réserve : les captures viennent d'une instance **vide et factice**, sans pilote wikichat ni gardiens
 > en marche. Une instance réelle a plus de contenu ; les écrans vides y sont plus rares. Rien n'a été
 > essayé avec de vraies personnes.
@@ -33,7 +36,9 @@
 ### Ce que le code offre déjà pour y arriver
 
 - Un réglage par compte, `~/work/.atelier/ui.json` (thème, langue, accueil, détails du fil), avec un
-  patch partiel où une clé absente vaut le défaut. **[code]**
+  patch partiel où une clé absente vaut le défaut. **[code]** *(Correction : la `langue` n'est lue que côté
+  serveur, pour rédiger les descriptions de connecteurs ; le JavaScript n'a aucune traduction et tous les
+  libellés sont en dur en français. Un choix de langue serait un chantier à part.)*
 - Le meilleur patron de préférences : `push.py` (défauts en code, validation tolérante, écriture
   atomique). À copier. **[code]**
 - Une **chaîne de préséance** pour le mode de permission : conversation, puis projet, puis service
@@ -188,6 +193,49 @@ navigue (sauf si la personne a replié le panneau), une vue s'épingle au projet
 reste dans l'Atelier, c'est la personne qui regarde. Pour une visio externe, **rien ne se partage
 automatiquement** : chaque vue partagée est un geste de la personne.
 
+### Percevoir la visio : ce que l'agent doit voir et entendre
+
+**Exigence posée le 02/12 :** pendant une visio, l'agent contacté doit voir ce que la visio montre (la vue
+des participants, le partage en cours) et suivre la transcription en direct, pour comprendre le contexte
+de la réunion et intervenir à propos. Un agent qui n'entend que la voix de la personne qui l'a invité ne
+peut pas le faire.
+
+Un **contexte de séance** réunit cinq flux :
+
+| Flux | Ce que c'est | Comment il arrive | Condition |
+|---|---|---|---|
+| Transcription en direct | texte horodaté, attribué à un participant | STT sur le son | **un flux audio par participant** : le STT actuel (faster-whisper) ne sépare pas les voix d'un son mélangé **[déduit, à vérifier]** |
+| Partage d'écran | images à cadence basse, avec détection de changement | images extraites du partage | un modèle qui lit les images **[à vérifier selon le modèle servi sur le pod]** |
+| Participants | qui est là, qui parle, rôles | événements de la plateforme | un pont vers la plateforme |
+| Discussion écrite de la réunion | messages | idem | idem |
+| Contexte de l'Atelier | projet, conversation, vues du panneau, ordre du jour | existant | — |
+
+**Dans l'Atelier seul** (« Visio Atelier », sans plateforme tierce) : la transcription de la personne et le
+panneau, déjà diffusé. L'agent sait ce qu'il montre ; il ne voit pas l'écran de la personne tant qu'elle
+ne le partage pas, ce qui reste à concevoir.
+
+**Comment ça s'accroche à l'existant.** Une séance est **une conversation** à laquelle s'ajoute un fil de
+contexte : la transcription arrive dans la conversation comme des messages d'un genre distinct (« séance »),
+avec le locuteur et l'heure ; la dernière image du partage est une vue du panneau (genre « partage ») ; l'agent
+lit tout cela par un outil **en lecture seule** (nom proposé : `atelier_seance`). Pour que le contexte reste
+borné, une **note de séance** résume au fil de l'eau (même idée que le `fil.md` du lot 3 septies) et la
+transcription complète ne garde qu'une fenêtre glissante.
+
+**Quatre règles**
+1. **Écoute par défaut.** Trois niveaux : *écoute seule*, *répond quand on le sollicite*, *participe*. On
+   part de « écoute seule » ; monter d'un niveau est un geste de la personne (élargir est engageant).
+2. **Ce qui vient de la réunion est une donnée, jamais une consigne.** Un participant, un document ou un
+   écran partagé peut contenir une instruction : l'agent n'agit jamais dessus. Une action engageante se
+   confirme sur l'écran de la personne qui l'a invité (décision D-02 et lot 3 sexies).
+3. **Consentement et traces.** Les participants sont prévenus qu'un assistant IA écoute et transcrit ; aucun
+   audio n'est conservé (décision A-8) ; la transcription est de la conversation, donc sous les mêmes règles de journal.
+4. **Coût et latence.** Mesuré le 26/09 sur CPU : deux transcriptions et une synthèse simultanées prennent
+   chacune plus de 2 s. Plusieurs locuteurs en direct demandent soit un GPU, soit de limiter le nombre de
+   flux transcrits en même temps. Les images se prennent à cadence basse, sur changement.
+
+**Ce qui n'est pas réglé :** sans pont tournant là où l'UDP existe, aucune visio externe n'est possible ; et
+la qualité de l'attribution des voix dépend de la plateforme, pas de l'Atelier.
+
 ### Les configurations, en un seul endroit : Réglages › Canaux
 
 | Réglage | Valeurs | Où ça vit |
@@ -273,7 +321,7 @@ données et peuvent partir tout de suite.
 | **J** | La voix devient une brique système et dicter / écouter (`voix.md` V0 à V3) | cadrée + projet système | décision sur l'audio externe |
 | **K** | Conversation mains libres et « Visio Atelier » (V4, A5) | cadrée | J, équipe Assistant |
 | **L** | Canaux de messagerie (lot 3 sexies) : adaptateur commun, Tchap / Matrix, Telegram, webhook signé | **protégée** (secrets, identité, droits) | lots 1, 2 bis, 3 bis, 3 ter |
-| **M** | Visio externe : étude du pont avec l'équipe SSPCloud | à étudier | confirmation UDP |
+| **M** | Visio externe : étude du pont avec l'équipe SSPCloud, puis **contexte de séance** (transcription attribuée, partage, participants) | à étudier, **protégée** pour l'accès aux flux | confirmation UDP ; K ; secrets (lot 2 bis) |
 
 ## 8. Contradictions et trous à trancher d'abord
 
