@@ -1,0 +1,266 @@
+# Parcours, affichage, autonomie : personnaliser l'Atelier sans le compliquer
+
+> **État au 02/12/2026. Proposition, rien n'est implémenté.** Elle sort de trois lectures en parallèle
+> (les documents de cadrage et de feuille de route, l'interface réelle, les structures de configuration
+> du code), de la lecture de `voix.md`, de `stt-tts-atelier.md` et du lot 3 sexies de `plan-de-finition.md`
+> (voix, messagerie), et de captures de l'interface lancée en local avec le harnais factice
+> (`CONTRIBUTING.md`, 1440 et 390 px de large). Chaque constat est marqué **[doc]** (lu dans un
+> document), **[code]** (lu dans le code), **[écran]** (vu sur une capture) ou **[déduit]**.
+> Réserve : les captures viennent d'une instance **vide et factice**, sans pilote wikichat ni gardiens
+> en marche. Une instance réelle a plus de contenu ; les écrans vides y sont plus rares. Rien n'a été
+> essayé avec de vraies personnes.
+
+## 1. Ce qu'on a constaté
+
+### Ce que la feuille de route prévoit déjà (et qui n'existe pas encore)
+
+- Des **préréglages par cas** (`cible.md` §1.4) : six cas (agent code simple, agent code Onyxia,
+  Assistant, agent planifié, gardien, communication externe) sur dix services. Seuls deux existent
+  (`code`, `assistant`). **[doc]**
+- Des **profils nommés** (`outils-profils-et-auto-evolution.md` §4 : `local`, `code`, `code-onyxia`,
+  `lecteur`, `mainteneur`, `superviseur`), des **rôles** (`acteurs-et-acces.md`), le **kit** (commandes,
+  skills, sous-agents : `kit-atelier.md`, « cadre à valider »). Rien de livré. **[doc]**
+- Un **parcours de bienvenue** (« Claire », `assistant-role.md`) : « rien n'est implémenté ». **[doc]**
+- Une **personnalisation d'instance** en trois couches (`projet-atelier.md` §3). **[doc]**
+
+### Ce qui n'est prévu nulle part
+
+- Un **mode simple / expert**, un choix de langue dans le parcours, un parcours d'installation pour
+  non-technicien : aucun document n'en parle. **[doc]**
+- Le lien entre les « cas d'usage » de la vitrine et les « cas » des préréglages. **[doc]**
+- Qui est le « grand public » : la vitrine vise « agents publics et chercheurs SSPCloud ». **[doc]**
+
+### Ce que le code offre déjà pour y arriver
+
+- Un réglage par compte, `~/work/.atelier/ui.json` (thème, langue, accueil, détails du fil), avec un
+  patch partiel où une clé absente vaut le défaut. **[code]**
+- Le meilleur patron de préférences : `push.py` (défauts en code, validation tolérante, écriture
+  atomique). À copier. **[code]**
+- Une **chaîne de préséance** pour le mode de permission : conversation, puis projet, puis service
+  (`modes_permission.py`). Un préréglage peut s'y insérer comme un niveau. **[code]**
+- `projet.json` (schéma strict) avec un champ **`famille` que personne ne lit** : candidat naturel pour
+  désigner un parcours. **[code]**
+- Cinq gabarits de projet codés en dur (`application`, `donnees`, `service-mcp`, `document`, `vide`) ;
+  la personne ne peut pas en définir. **[code]**
+- La sélection de connecteurs par projet (`.atelier/connecteurs-choisis.json`) : un jeu nommé et
+  réutilisable d'un projet à l'autre n'existe pas. **[code]**
+- Des agents planifiés prêts mais **zéro agent déclaré en production** ; ils naissent désactivés. **[doc]**
+- Le moteur `elicit` des compositions existe, mais l'écran ne peut pas en créer. **[doc]**
+
+### Ce que l'interface montre vraiment
+
+- **L'écran d'arrivée est vide** : « Aucun projet — créez le premier. » au centre « Écrivez votre
+  premier message — un projet sera créé pour l'accueillir. », et dans le composeur deux listes
+  « Modèle par défaut » et « Défaut du projet », sans dire quel est ce défaut. **[écran]**
+- **Sur mobile, l'arrivée n'offre aucun champ de saisie** : seulement « Aucun projet » et « + Nouveau
+  projet ». La phrase qui invite à écrire un premier message n'est pas là. **[écran]**
+- **Huit onglets** d'égale importance, dont quatre sont des outils d'exploitation (Connecteurs, Agents,
+  Journal, Ma mémoire). Sur mobile ils débordent : « Agents » est coupé. **[écran]**
+- **Du vocabulaire interne** : « Clé propriétaire », « Sans garde-fou », « Connecteurs », « gardiens »,
+  « Détails techniques ». Une décision de lexique existe (S2, `synthese.md`) et n'est pas appliquée
+  partout. **[code, doc]**
+- **Réglages** : une longue page de quatre sections (modèles, compte Claude, GitHub, secrets), sans
+  navigation interne. Une phrase s'y affiche **deux fois** (« Le fournisseur de l'Atelier : sa clé se
+  règle à l'installation. »), parce que `reglages.js` ligne 146 et `fournisseurs_gestion.py` ligne 265
+  l'écrivent tous les deux. **[écran, code]**
+- **États vides empilés** (Agents) : plusieurs phrases de même poids, « Les gardiens ne répondent
+  pas » dit deux fois, une phrase centrée au milieu de phrases alignées à gauche. Le mode factice en
+  explique une partie. **[écran]**
+- **79 requêtes de ressources** au chargement : 64 modules JavaScript non regroupés, sans cache du
+  service worker. **[écran, code]**
+- **Accessibilité** : des `<h2 role="button">` pour « Connecteurs » et « Agents », un bouton « + » sans
+  texte visible ; le contraste et le piège à focus n'ont pas été mesurés. **[code, non vérifié]**
+- **Aucun test de parcours** de bout en bout ni de rendu mobile. **[code]**
+
+## 2. Le principe : un mode n'est pas un mécanisme de plus
+
+> Un « mode » est **un fichier de données** qui remplit des structures qui existent déjà. Il n'ajoute
+> ni moteur, ni nouveau stockage.
+
+Chaîne de préséance proposée, de la plus générale à la plus précise (la plus précise l'emporte) :
+**service → compte → parcours → projet → conversation.** Chaque niveau existe déjà sauf « parcours ».
+Règle de l'existant, reprise : **resserrer est libre, élargir est engageant** (« À valider »).
+
+## 3. Quatre choix, en mots de tous les jours
+
+| Choix | La question posée | Valeurs | Ce que ça règle | Où ça vit |
+|---|---|---|---|---|
+| **Parcours** | « Que voulez-vous faire ? » | voir § 4 | gabarit, outils suggérés, autonomie de départ, panneau, notifications, premiers messages | `projet.json` (champ `famille` rebaptisé `parcours`) |
+| **Affichage** | « Comment voulez-vous voir l'Atelier ? » | Simple · Standard · Expert | onglets visibles, contrôles du composeur, vocabulaire, détails du fil | `ui.json` (compte), surchargeable par projet |
+| **Autonomie** | « Jusqu'où l'agent agit-il seul ? » | Prudent · Équilibré · Autonome | mode de permission, agents planifiés actifs ou non, budget | chaîne de préséance du mode de permission |
+| **Canaux** | « Où voulez-vous parler à l'Atelier ? » | Écran · Téléphone · Voix · Messagerie · Visio, chacun activé séparément | les transports vers la même conversation et leur niveau de confiance (§ 5 bis) | `ui.json` (voix), `projet.json` (liaisons), `notifications.json` (existant) |
+
+Les quatre sont indépendants : on peut vouloir « Cartes » en affichage « Simple » et en autonomie
+« Prudent ». Les mots « famille », « gabarit », « connecteur », « garde-fou » restent en interne
+(décision S2).
+
+## 4. Les parcours de départ
+
+Chacun est **un fichier** `parcours/<nom>.json` du dépôt, qui renvoie à des choses existantes.
+
+| Parcours | Gabarit | Outils suggérés | Autonomie | Panneau | Notifications |
+|---|---|---|---|---|---|
+| Explorer des données, faire une carte | `donnees` | cartes, données ouvertes | Équilibré | créations | « fini » |
+| Créer une petite application | `application` | création d'application | Équilibré | application du projet | « fini », « question » |
+| Rédiger un document | `document` | documents | Prudent | aperçu du document | « fini » |
+| Surveiller un sujet | `vide` + un agent planifié **désactivé** | recherche web | Prudent | — | « fini », « alerte » |
+| Travailler sur un dépôt GitHub | ouvre le dépôt (`projet_depuis_github`) | profil `code` | Équilibré | — | « fini » |
+| Calculer ou déployer sur SSPCloud | `service-mcp` + bloc `deploiement` | Onyxia, GPU | **Prudent** | services du projet | « bloqué », « alerte » |
+| Libre | `vide` | tous | choix de la personne | — | par défaut |
+
+Les noms d'outils sont des **intentions** : les outils réels viennent des connecteurs choisis. Un
+parcours qui voudrait élargir ce que le projet permet passe par « À valider ».
+
+## 5. Les trois affichages
+
+| | Simple | Standard | Expert |
+|---|---|---|---|
+| Onglets | Projets · Assistant · À valider · Réglages | les huit actuels | les huit + Journal détaillé |
+| Composeur | un champ, « Envoyer », un résumé cliquable (« Claude · Équilibré ») | + pièce jointe, outils | + modèle, mode, connecteurs |
+| Fil | texte et résultats | + étapes repliées | + raisonnement, actions brutes |
+| Vocabulaire | S2 strict | S2 | termes techniques permis |
+| « Sans garde-fou » | absent | absent | présent, avec confirmation |
+
+Le défaut pour une personne qui arrive est **Simple** ; passer à Standard ou Expert se fait en un
+geste, sans perdre ce qu'on a fait.
+
+## 5 bis. Les canaux : téléphone, voix, messagerie, visio
+
+### L'idée, en une phrase
+
+**Il n'y a qu'une conversation.** La même, qu'on l'ouvre sur l'écran, sur le téléphone, en lui parlant
+ou depuis une messagerie. Un canal n'est qu'un **transport** vers elle, avec sa propre règle de
+confiance : pas un nouveau type de session. Mêmes outils, même mémoire, même journal, mêmes
+permissions ; passer d'un canal à l'autre, c'est reprendre le même fil (la reprise par identifiant,
+avec verrou, est prévue : `plan-de-finition.md` lot 3 septies). **[doc]**
+
+### Les usages
+
+| # | Usage | Canal | Ce qu'on voit ou entend | Statut |
+|---|---|---|---|---|
+| 1 | Dicter un message | voix → texte, dans le composeur (bureau et mobile) | le texte apparaît dans le champ | proposition (`voix.md` V2) |
+| 2 | Faire lire une réponse | texte → voix | l'agent lit un résumé, pas du code | proposition (V3) |
+| 3 | **Parler à l'agent, mains libres** | voix des deux côtés, détection de parole, interruption possible | réponses courtes ; une action engageante est demandée **sur le téléphone** (notification Autoriser / Refuser, qui existe) | proposition (V4) |
+| 4 | **« Visio » dans l'Atelier** | la conversation vocale, plus le panneau qui montre ce dont parle l'agent (écran du navigateur, bureau QGIS ou Blender, création) | sans caméra, sans serveur média | proposition (V4 + `assistant-role.md` A5) ; les vues sont déjà diffusées **[doc]** |
+| 5 | Écrire à l'agent depuis Tchap, Telegram ou un webhook signé | messagerie | un message de canal est une entrée **à autorité limitée** | proposition (lot 3 sexies) |
+| 6 | **Rejoindre une visioconférence externe** comme participant (écouter, parler) | service de visio tiers | — | **bloqué** (voir limites) |
+| 7 | Être prévenu : l'agent attend, a fini, est bloqué | notifications du téléphone | heures calmes, essai, détail masquable | **intégré** (`fonctionnalites.md` §6.2) |
+
+### Le contexte attaché à chaque moment
+
+Une conversation vocale ou en visio reçoit un **paquet de contexte** : le projet, la conversation, les
+vues ouvertes dans le panneau, si l'agent attend une réponse, le niveau d'autonomie, le niveau de
+confiance du canal. Presque tout existe : `.atelier/contexte.md`, le descripteur du panneau
+(`panneau/<conversation>.json`), l'écran du navigateur (`ecran.py`). Ce qui s'ajoute est **une
+consigne de forme propre au canal**, par la même couche de contexte que le reste : réponses courtes,
+jamais de code lu à voix haute, nombres dits en toutes lettres. **[code, doc]**
+
+### Les configurations, en un seul endroit : Réglages › Canaux
+
+| Réglage | Valeurs | Où ça vit |
+|---|---|---|
+| Voix de l'agent | langue, voix, vitesse | `ui.json` (compte) |
+| Lecture automatique des réponses | oui / non, résumé / complet | `ui.json` |
+| Écoute | appuyer pour parler · mains libres | `ui.json` |
+| Messageries liées | appairage par la personne (code envoyé depuis la messagerie), par projet ou par agent | `projet.json`, bloc `canaux` ; secrets dans le coffre |
+| Confiance par canal | trois niveaux (`cible.md` §5 quinquies) | liaison |
+| Visio externe | désactivée par défaut | `ui.json` |
+| Heures calmes, types de notifications | existant | `notifications.json` |
+
+En affichage **Simple**, seul « Voix » apparaît ; le reste se trouve en Standard et en Expert.
+
+### Comment l'intégrer sur l'existant
+
+- **Mobile = la PWA actuelle** (manifeste, service worker des notifications, actions Autoriser / Refuser),
+  corrigée par les gestes de § 6 : champ de saisie dès l'arrivée, barre du bas à quatre entrées.
+  S'y ajoutent des raccourcis du manifeste (« Parler », « À valider ») et, pour le mains libres, un écran
+  qui reste allumé **[à vérifier selon les navigateurs]**. Pas de cache hors ligne du fil : son contenu est privé.
+- **La voix = une brique système `atelier-voix`** (V0, V1) : routes `/v1/voix/…` à l'origine de l'Atelier,
+  jeton posé côté serveur, aucun connecteur dans le pool. Le micro reste une capacité de la page de l'Atelier,
+  pas du cadre des créations (`voix.md` §3.6). Le service existe (STT faster-whisper, TTS Kokoro, tout
+  en local) mais n'a **aucun dépôt git** et tourne hors du superviseur : V0 règle d'abord cela. **[doc, mesuré le 26/09]**
+- **La messagerie = un adaptateur de canal commun** (lot 3 sexies) : recevoir et normaliser, politique,
+  route canal → agent, envoi, accusé, dédoublonnage, débit ; adaptateurs Tchap / Matrix, Telegram, webhook
+  signé. À trancher d'abord : une brique `atelier-canaux`, ou Colaig v3 rattaché comme service.
+- **La visio en deux étages.** (1) « Visio Atelier », sans caméra, dès que V4 existe. (2) Participer à
+  une réunion externe : seulement par un **pont** qui tourne là où l'UDP existe, qui renvoie le son à l'Atelier
+  pour le STT local. Ce pont n'existe pas et n'est pas conçu.
+
+### Les limites, dites sans les arrondir
+
+- **Une règle en conflit avec votre idée.** Les documents posent « aucun service vocal externe, rien d'audio
+  ne sort de SSPCloud » (`stt-tts-atelier.md`, `voix.md` §5). Brancher une messagerie ou une visio tierce fait
+  sortir des messages ou du son vers un tiers. Proposition : **opt-in par canal**, en Réglages, avec l'hébergeur
+  affiché, jamais par défaut, jamais pour un projet marqué sensible. À décider.
+- **Pas d'UDP derrière l'Ingress** : un serveur WebRTC ne peut pas tourner sur le pod aujourd'hui **[doc, à confirmer
+  avec l'équipe SSPCloud]**. C'est ce qui bloque l'usage 6.
+- **Latence.** Mesuré le 26/09 sur CPU : STT environ 1,1 s par énoncé, TTS 0,4 à 0,8 s par phrase. Avec le
+  modèle de langage entre les deux, une réponse parlée dépasse vraisemblablement 3 secondes **[déduit]** : correct
+  pour dicter et écouter, tendu pour une vraie conversation. Un GPU ou un modèle plus petit sont à étudier.
+- **L'autorité.** Ce qui est dit ou écrit sur un canal **ne confirme jamais** une action engageante : la
+  confirmation se fait sur l'écran ou par la notification Autoriser / Refuser (décision D-02 : un agent ne se
+  confirme pas seul ; lot 3 sexies : un message de canal n'est jamais un accord).
+- **Vie privée.** Aucun audio conservé (décision A-8). Dans une visio, les autres participants doivent savoir
+  qu'un agent écoute. Les transcriptions sont la conversation : mêmes règles de journal.
+- **Mobile.** Les notifications sur iOS demandent la PWA installée, et l'audio en arrière-plan y est limité
+  **[connaissance générale, à vérifier]**.
+
+## 6. Les gestes de l'interface à optimiser, par ordre de gain
+
+Le gain est estimé pour une personne qui découvre l'Atelier ; l'effort vient du volume de code lu.
+
+| # | Geste | Preuve | Gain | Effort |
+|---|---|---|---|---|
+| 1 | **Accueil guidé** : à la place de l'écran vide, quatre à six cartes « Que voulez-vous faire ? » (les parcours) et un champ libre. Sur mobile, le champ de saisie y est. | [écran] arrivée vide ; mobile sans saisie | fort | moyen |
+| 2 | **Composeur à un résumé** : « Claude · Équilibré ▾ » à la place de deux listes ; le détail s'ouvre au clic. Dire ce que « Défaut du projet » vaut. | [écran] | fort | faible |
+| 3 | **Navigation à quatre** en Simple ; sur mobile une barre du bas. « Code » devient « Projets » (décision A-3). | [écran] onglets coupés ; [doc] A-3 | fort | moyen |
+| 4 | **Passe de vocabulaire** (S2) sur toute l'interface : « clé propriétaire », « sans garde-fou », « connecteurs », « gardiens »… | [code] | fort | faible |
+| 5 | **Réglages** : navigation interne par section, une phrase qui dit à quoi sert chacune, regrouper SSPCloud, Albert et Compte Claude sous « Modèles ». Corriger la phrase en double. | [écran] | moyen | faible |
+| 6 | **États vides** qui disent ce qu'est la section et quoi faire, sans empiler ni répéter. | [écran] | moyen | faible |
+| 7 | **Chargement** : regrouper les modules et mettre le shell en cache. À mesurer d'abord (79 requêtes aujourd'hui). | [écran] | moyen | moyen |
+| 8 | **Accessibilité** : vrais boutons à la place des `h2 role="button"`, libellés des « + », mesure des contrastes, test axe en CI. | [code] | moyen | faible |
+| 9 | **Tests de parcours** : un test Playwright en mode factice (arrivée, premier message, panneau) et des captures comparées. C'est ce qui a servi à ce document. | [code] | moyen | moyen |
+
+## 7. Lots proposés
+
+Chacun est une branche et une PR indépendantes ; les trois premiers ne dépendent pas du modèle de
+données et peuvent partir tout de suite.
+
+| Lot | Contenu | Zone | Dépend de |
+|---|---|---|---|
+| **A** | Passe de vocabulaire, états vides, phrase en double, libellés d'accessibilité (gestes 4, 6, 8, 5 en partie) | cadrée | — |
+| **B** | Composeur à un résumé et explication des défauts (geste 2) | cadrée | — |
+| **C** | Test de parcours Playwright en mode factice (geste 9) | cadrée | — |
+| **D** | Les trois choix : clés dans `ui.json` et `projet.json`, lecture, préséance (§ 2-3) | **protégée** (touche `modes_permission.py`) | décision § 8 |
+| **E** | Accueil guidé et parcours de départ (gestes 1, § 4) | cadrée | D |
+| **F** | Affichage Simple / Standard / Expert et navigation à quatre (gestes 3, § 5) | cadrée | D |
+| **G** | Réglages réorganisés (geste 5) | cadrée | F |
+| **H** | Chargement et accessibilité (gestes 7, 8) | cadrée | mesure |
+| **I** | Mobile (PWA) : saisie à l'arrivée, barre du bas, raccourcis du manifeste (§ 5 bis) | cadrée | F |
+| **J** | La voix devient une brique système et dicter / écouter (`voix.md` V0 à V3) | cadrée + projet système | décision sur l'audio externe |
+| **K** | Conversation mains libres et « Visio Atelier » (V4, A5) | cadrée | J, équipe Assistant |
+| **L** | Canaux de messagerie (lot 3 sexies) : adaptateur commun, Tchap / Matrix, Telegram, webhook signé | **protégée** (secrets, identité, droits) | lots 1, 2 bis, 3 bis, 3 ter |
+| **M** | Visio externe : étude du pont avec l'équipe SSPCloud | à étudier | confirmation UDP |
+
+## 8. Contradictions et trous à trancher d'abord
+
+- Les **gabarits existent en trois versions** (`cible.md` §3.1, `ecosysteme.md`, `cadrage-des-agents.md`) ;
+  le dossier `gabarits/` n'existe pas. Il faut en choisir une avant d'écrire les parcours.
+- **J-g** : `atelier-gardiens` est « le projet système » (decisions.md), et `projet-atelier.md` l'invoque
+  pour l'Atelier lui-même. Deux projets système distincts, ou un seul ?
+- **Lexique** : S2 interdit « famille/gabarit » dans l'interface, `ecosysteme.md` les garde. On les
+  garde donc en interne seulement.
+- **« Cinq niveaux » de la page Agents** (`cadrage-des-agents.md` §2.6) : une idée de documents, absente du
+  code ; les trois autonomies de § 3 la remplacent-elles ?
+- **Qui est le grand public ?** Sans réponse, « Simple » reste une hypothèse.
+
+## 9. Questions pour la personne
+
+1. Le défaut pour une personne qui arrive : « Simple », ou rester tel quel et proposer « Simple » ?
+2. Les sept parcours de § 4 : lesquels garder, lesquels ajouter ?
+3. Un seul ensemble de gabarits : lequel des trois ?
+4. L'autonomie « Autonome » active-t-elle des agents planifiés, ou seulement des permissions plus larges ?
+5. Par où commencer : les lots A à C (sans décision à prendre), ou D d'abord ?
+6. La règle « rien d'audio ne sort de SSPCloud » : on la garde, ou on permet des canaux externes en **opt-in** (§ 5 bis) ?
+7. Quel usage d'abord : dicter et écouter (J), parler mains libres (K), ou écrire depuis Tchap (L) ?
+8. Le « Visio » souhaité est-il la conversation vocale avec le panneau (faisable), ou rejoindre une réunion externe (bloqué aujourd'hui) ?
