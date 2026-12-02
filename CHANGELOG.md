@@ -13,6 +13,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le dépôt de l'Atelier devient un projet système cadré** ([`docs/vision/projet-atelier.md`](docs/vision/projet-atelier.md)) :
+  `zones.json` classe le dépôt en zones protégée, cadrée et libre ; `scripts/verifier-zones.py` et la CI
+  « Zones » disent dans quelle zone tombe chaque PR et refusent une branche `agent/*` qui touche la zone
+  protégée ; `CLAUDE.md` est la consigne des agents qui travaillent sur l'Atelier. Une proposition à
+  amender, pas une barrière complète : `main` n'est pas protégée et la fusion « jamais un agent » reste
+  une consigne tant qu'une seconde identité GitHub n'existe pas.
 - **Le délai d'attente d'une permission se mesure** (registre D-58, lot 2 de
   [`docs/vision/auto-amelioration.md`](docs/vision/auto-amelioration.md) §5) : quand une question de
   permission est réglée, une ligne `permission.reglee` va au journal unique avec l'outil, le projet, le
