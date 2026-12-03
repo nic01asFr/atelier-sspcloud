@@ -130,7 +130,10 @@ l'Assistant s'y reflète au calcul suivant.
 la proposition « l'Atelier propriétaire » de `assistant-contexte.md` §1.3).
 
 - **Couche projets et connaissance : wikichat**, qui en a déjà les briques.
-  - Le registre des projets (`scan_projects`, `registry.json`).
+  - Le registre des projets (`scan_projects`, `registry.json`). *Précision du 03/12 (lu dans le
+    code) : l'existence, le titre, l'archivage et le chemin d'un projet font foi à l'Atelier
+    (`projects.py`, `.atelier/projet.json`) ; wikichat les lit dans les fichiers et ne garde que la
+    méta de régie et les relations. Voir `structure-optimale.md` §2.*
   - Les instantanés git et fichiers, avec détection de changements toutes les 5 min
     (`snapshot.mjs`).
   - Les relations déclarées (`set_project_meta.relations`) et les proximités par dépendances

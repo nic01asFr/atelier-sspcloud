@@ -255,7 +255,7 @@ de la personne), **réservée** (la personne seule, jamais la clé d'un agent).
 ### 3.7 Canaux externes (Tchap / Matrix, Telegram, webhook, Colaig)
 - **Rôle** : joindre ses agents depuis une messagerie.
 - **Code : aucun**, ni dans l'Atelier ni dans le dépôt de wikichat (lu le 02/12 au commit épinglé). Aucune occurrence de Tchap, Matrix, Telegram, Colaig ou webhook de canal ; seul `POST /api/triggers/webhook/:id` existe, côté wikichat, pour déclencher un trigger. **[lu]**
-- **Prévu** : `V/cible.md` §5 quinquies et sexies ; lots 3 ter, 3 sexies (adaptateur de canal commun, appairage, webhook signé), 3 septies (types d'agents). **À trancher** : une brique `atelier-canaux`, ou Colaig v3 rattaché comme service. Dépend des lots 1, 2 bis, 3 bis, 3 ter. Statut réel : non démarré. **[lu]**
+- **Prévu** : `V/cible.md` §5 quinquies et sexies ; lots 3 ter, 3 sexies (adaptateur de canal commun, appairage, webhook signé), 3 septies (types d'agents). **Tranché le 03/12 par la personne** : une brique propre `atelier-canaux` (l'Atelier reste autonome et complet) ; Colaig v3 n'est qu'une source de contrat et d'adaptateurs. Dépend des lots 1, 2 bis, 3 bis, 3 ter. Statut réel : non démarré. **[lu]**
 - **Liens** : page Agents, « À valider », journal. **Extension** : le contrat de canal de Colaig v3 (seule base écrite).
 
 ### 3.8 Visio et conversation en direct

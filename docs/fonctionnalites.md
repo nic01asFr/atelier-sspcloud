@@ -79,6 +79,7 @@ Chacun lit l'autre par API, aucun ne recopie les données de l'autre.
 | À valider | la file unique de ce qui attend l'accord de la personne (badge du nombre en attente) |
 | Journal | qui a fait quoi, sur quoi, avec quel résultat |
 | Ma mémoire | ce que l'Atelier retient de la personne, avec « Corriger » et « Oublier » |
+| Réglages | les fournisseurs de modèles de langage (SSPCloud, Albert, compte Claude) et leurs modèles |
 
 ---
 

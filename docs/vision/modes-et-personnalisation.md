@@ -266,7 +266,7 @@ En affichage **Simple**, seul « Voix » apparaît ; le reste se trouve en Stand
   en local) mais n'a **aucun dépôt git** et tourne hors du superviseur : V0 règle d'abord cela. **[doc, mesuré le 26/09]**
 - **La messagerie = un adaptateur de canal commun** (lot 3 sexies) : recevoir et normaliser, politique,
   route canal → agent, envoi, accusé, dédoublonnage, débit ; adaptateurs Tchap / Matrix, Telegram, webhook
-  signé. À trancher d'abord : une brique `atelier-canaux`, ou Colaig v3 rattaché comme service.
+  signé. Tranché le 03/12 : une brique propre `atelier-canaux`.
 - **La visio en deux étages.** (1) « Visio Atelier », sans caméra, dès que V4 existe. (2) Participer à
   une réunion externe : seulement par un **pont** qui tourne là où l'UDP existe, qui renvoie le son à l'Atelier
   pour le STT local. Ce pont n'existe pas et n'est pas conçu.

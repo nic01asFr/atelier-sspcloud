@@ -98,10 +98,19 @@ se relisent, et la personne les fait ou les valide explicitement.
 - `organisation-cible.md` (`~/.wikichat` hors volume) contre T23 (réglé au 25/09) : une des deux dates est périmée [à vérifier sur le pod].
 - `fonctionnalites.md` : 7 vues listées, 8 onglets dans le code.
 
-## 8. Décisions qui changent la suite
+## 8. Décisions
 
-1. A1 : second facteur pour la session « personne » (nécessaire pour que le jeton par conversation ait un sens).
-2. Qui écrit `settings.json` : l'Atelier seul (API d'écriture) ou la fusion actuelle.
-3. Fork de wikichat : branche `atelier` dans le dépôt existant, ou dépôt séparé.
-4. `atelier-canaux` : brique propre ou Colaig v3 rattaché comme service.
-5. Étapes 1 et 2 avant ou après de nouveaux pouvoirs donnés aux agents (D-86).
+Tranchée par la personne (03/12) :
+
+- **`atelier-canaux` est une brique propre** : l'Atelier est autonome et complet. Colaig v3 reste une source
+  de contrat et d'adaptateurs, pas un service rattaché. (Reporté dans `atelier-par-domaine.md`,
+  `plan-de-finition.md`, `modes-et-personnalisation.md`.)
+
+Déléguées (« le projet et les specs sont assez détaillés ») ; je retiens la lecture la plus prudente, à corriger si elle
+ne convient pas :
+
+- **`settings.json`** : un seul auteur, l'Atelier ; wikichat lui demande ses hooks au lieu d'écrire le fichier.
+- **Fork de wikichat** : branche `atelier` dans le dépôt existant (patch déjà prêt).
+- **Sécurité avant pouvoirs** : les étapes 1 et 2 du §6 passent avant tout nouveau pouvoir donné aux agents.
+- **A1 (second facteur)** : reste ouvert ; c'est une décision de sécurité sur la session « personne », que je ne
+  prends pas à la place de la personne. Il bloque seulement l'étape 1.
