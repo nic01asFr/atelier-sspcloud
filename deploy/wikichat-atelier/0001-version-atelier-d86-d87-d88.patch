@@ -1,0 +1,222 @@
+From cac6a3b4312f7a7cec1cb30bc1830d237bf0da76 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 3 Dec 2026 15:13:19 +0000
+Subject: [PATCH] =?UTF-8?q?Version=20Atelier=20:=20fire=5Ftrigger=20refuse?=
+ =?UTF-8?q?=20un=20trigger=20d=C3=A9sactiv=C3=A9=20(D-86),=20les=20deux=20?=
+ =?UTF-8?q?en-t=C3=AAtes=20de=20projet=20(D-87),=20CLAUDE.md=20=C3=A0=20jo?=
+ =?UTF-8?q?ur=20(D-88)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- tools.mjs : fire_trigger (outil MCP) ne fait plus tourner un trigger désactivé, force compris ; le Pilote garde « Lancer maintenant ».
+- profils.mjs, server.mjs : x-wikichat-project et x-wikichat-projet sont lus tous les deux.
+- CLAUDE.md, docs/atelier-coherence.md §15 : la version Atelier et ce qu'elle ne ferme pas.
+- Tests : lot-w (D-86 x2), profils (D-87). Suites profils, lot-w, lancement, hooks, memoire et e2e vertes.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_018d7Lm7oiCHWFk7a4EBy4iJ
+---
+ CLAUDE.md                 | 12 +++++++++++-
+ docs/atelier-coherence.md | 24 ++++++++++++++++++++++++
+ server.mjs                |  5 +++--
+ src/lot-w.test.mjs        | 27 +++++++++++++++++++++++++++
+ src/profils.mjs           |  5 +++--
+ src/profils.test.mjs      |  8 ++++++++
+ src/tools.mjs             | 12 +++++++++++-
+ 7 files changed, 87 insertions(+), 6 deletions(-)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bb8c0c7..c55dec6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,5 +1,15 @@
+ # CLAUDE.md
+ 
++## Version Atelier
++
++Cette copie est **la version de wikichat de l'Atelier** (dépôt `atelier-sspcloud`). Elle part du commit `818e940`, celui que
++l'image de l'Atelier épingle (`deploy/Dockerfile`, `WIKICHAT_REF`), et ne s'en écarte que par des changements **listés dans
++`docs/atelier-coherence.md` §15**, chacun avec son test. Règle : un changement ici répond à un défaut du registre de l'Atelier
++(`docs/vision/registre-des-defauts.md`) ou à un point du contrat avec l'Atelier ; wikichat reste utilisable seul.
++
++Tests : `npm run test:profils`, `test:lot-w`, `test:lancement`, `test:hooks`, `test:memoire`, puis `npm test` (le serveur doit tourner,
++avec un `HOME` jetable : `HOME=$(mktemp -d) WIKICHAT_NO_OVERLAY_INSTALL=1 node server.mjs`).
++
+ ## Project Overview
+ 
+ **WikiChat** is a local service that gives a development machine a memory across projects, lets independently-opened Claude Code sessions talk to each other, and keeps working in the background. Deterministic detectors watch for events; agents are spawned only when one occurs. Runs on the user's subscription — no API keys.
+@@ -97,7 +107,7 @@ Bénéfice : `git add .wikichat/` dans chaque projet sauvegarde naturellement la
+ 
+ ## Architecture
+ 
+-Modular — 25 files in `src/`, entry point `server.mjs`. ~11 000 lines total.
++Modular — 58 files in `src/` (dont `memoire/` et `jobs/`), entry point `server.mjs`. Données sous `~/.wikichat/`.
+ 
+ ```
+ server.mjs          — Express routes, SSE transport, boot sequence
+diff --git a/docs/atelier-coherence.md b/docs/atelier-coherence.md
+index a4a1dee..1b0e358 100644
+--- a/docs/atelier-coherence.md
++++ b/docs/atelier-coherence.md
+@@ -977,3 +977,27 @@ suite vise le service qui écoute sur 3777), `test:profils` (15), `test:hooks` (
+    (`~/work/.atelier-etat/journal/2026-09.jsonl`, champs `cout.entree`, `cout.sortie`).
+ 5. Aucune conversation ne doit être apparue dans le projet `default` ; la nuit reste
+    désactivée tant que la personne ne l'active pas.
++
++## 15. Version Atelier : ce qui diffère du commit 818e940
++
++Trois changements, chacun avec son test (dans `src/lot-w.test.mjs` et `src/profils.test.mjs`). Les identifiants D-xx sont ceux du registre
++des défauts de l'Atelier.
++
++1. **D-86 : `fire_trigger` (outil MCP) ne fait plus tourner un trigger désactivé.** Un trigger créé par un agent naît désactivé (décision J-b)
++   et seule la personne l'active depuis le Pilote ; l'outil `fire_trigger` l'exécutait quand même, avec ses droits (bypass compris si sa
++   définition le portait), ce qui revenait à l'activer. Désormais l'outil refuse, `force` compris (il ne contourne que cooldown et quota), et renvoie
++   l'adresse du Pilote. **Inchangé** : le Pilote (« Lancer maintenant », `POST /pilote/api/agent/<id>/fire`) garde le droit de tirer un trigger
++   désactivé ; un `permission_mode` en `bypassPermissions` reste admis dans une **définition** de trigger ou d'agent du Pilote (§ 3).
++2. **D-87 : l'en-tête du projet est lu sous ses deux orthographes.** `x-wikichat-project` (envoyé par `scripts/wikichat-token-helper.mjs`, lu pour
++   le nom provisoire) et `x-wikichat-projet` (lu par le profil). Un client qui n'envoyait que le premier avait un profil `code` sans projet.
++3. **D-88 : `CLAUDE.md` à jour** (58 fichiers sous `src/`, données sous `~/.wikichat/`) et la présente section.
++
++**Ce que cette version ne ferme pas, et qui reste à décider avec l'Atelier**
++- **La porte REST et SSE n'authentifie pas** (seule garde : l'en-tête `Host` local). Le filtre de profil ne vaut que pour les outils MCP :
++  un agent qui a `Bash` peut appeler `POST /pilote/api/agent` ou `/api/spawn/*` en HTTP local. **[déduit, non essayé]** Un jeton sur les routes
++  qui écrivent n'aurait de sens qu'avec des secrets séparés par conversation (capacités courtes, `acteurs-et-acces.md` §8 de l'Atelier) : les agents
++  tournent sous le même utilisateur Unix.
++- **Une connexion sans profil garde les 53 outils** (cas de la passerelle de l'Atelier). Lui donner un profil se décide côté Atelier.
++- `register_trigger` laisse un agent écrire `permission_mode` dans `action_params` : admis par la décision J-b tant que l'activation reste humaine ;
++  avec le point 1, un tel trigger ne tourne pas avant que la personne l'ait lu et armé.
++
+diff --git a/server.mjs b/server.mjs
+index 07d1cb7..6d5470f 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -536,7 +536,7 @@ app.get("/sse", async (req, res) => {
+   console.log(`[WikiChat] /sse entêtes — agent:${directName ? "oui" : "non"}`
+     + ` token:${(req.headers["x-wikichat-token"] || "").toString() ? "oui" : "non"}`
+     + ` conv:${(req.headers["x-wikichat-claude-session"] || "").toString() ? "oui" : "non"}`
+-    + ` projet:${(req.headers["x-wikichat-project"] || "").toString() || "-"}`
++    + ` projet:${(req.headers["x-wikichat-project"] || req.headers["x-wikichat-projet"] || "").toString() || "-"}`
+     + ` ua:${(req.headers["user-agent"] || "-").toString().slice(0, 40)}`);
+ 
+   const session = {
+@@ -584,7 +584,8 @@ app.get("/sse", async (req, res) => {
+   // conversation), lisible, et distinct entre deux conversations d'un meme
+   // projet. register() reste utile : il remplace ce nom par un nom qui a du
+   // sens, et c'est ce remplacement qui est enregistre ensuite.
+-  const projetEntete = (req.headers["x-wikichat-project"] || "").toString().trim();
++  // D-87 : les deux orthographes de l'en-tête (le helper de jeton envoie « project », le profil lisait « projet »).
++  const projetEntete = (req.headers["x-wikichat-project"] || req.headers["x-wikichat-projet"] || "").toString().trim();
+   if (!claimName && bindToken && projetEntete) {
+     const slug = projetEntete.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+       .replace(/^-+|-+$/g, "").slice(0, 24);
+diff --git a/src/lot-w.test.mjs b/src/lot-w.test.mjs
+index e9dd222..0c415c0 100644
+--- a/src/lot-w.test.mjs
++++ b/src/lot-w.test.mjs
+@@ -463,3 +463,30 @@ test("serveur J-b : register_trigger par un agent — désactivé, où l'activer
+   const bascule = await (await fetch(`${URL_BASE}/pilote/api/agent/jb-test/toggle`, { method: "POST" })).json();
+   assert.equal(bascule.enabled, true);
+ });
++
++test("serveur D-86 : fire_trigger par un agent ne fait pas tourner un trigger désactivé", async () => {
++  const c = await client("Agent-D86");
++  // Une action inoffensive : un message sur un canal. Le trigger naît désactivé (J-b).
++  await c.appel("register_trigger", { id: "d86-test", type: "cron", config: { schedule: "0 3 * * *" }, action_type: "broadcast", action_params: { channel: "coordination", content: "d86" } });
++  // Sans `force`, puis avec : ni l'un ni l'autre ne doit l'exécuter.
++  const refus = await c.appel("fire_trigger", { id: "d86-test" });
++  assert.match(refus, /Refusé/);
++  assert.match(refus, /désactivé/);
++  assert.match(refus, /\/pilote/);
++  const refusForce = await c.appel("fire_trigger", { id: "d86-test", force: true });
++  assert.match(refusForce, /Refusé/, "`force` ne doit pas contourner l'activation");
++  const apres = await c.appel("list_triggers", {});
++  assert.match(apres, /d86-test[\s\S]*?0 tir\(s\)/, "un trigger refusé ne doit pas avoir tiré");
++  // La personne l'arme depuis le Pilote : l'agent peut alors le déclencher.
++  const bascule = await (await fetch(`${URL_BASE}/pilote/api/agent/d86-test/toggle`, { method: "POST" })).json();
++  assert.equal(bascule.enabled, true);
++  const ok = await c.appel("fire_trigger", { id: "d86-test" });
++  assert.match(ok, /exécuté/);
++});
++
++test("serveur D-86 : la personne garde « Lancer maintenant » sur un trigger désactivé (Pilote)", async () => {
++  const c = await client("Agent-D86b");
++  await c.appel("register_trigger", { id: "d86-pilote", type: "cron", config: { schedule: "0 3 * * *" }, action_type: "broadcast", action_params: { channel: "coordination", content: "d86b" } });
++  const r = await (await fetch(`${URL_BASE}/pilote/api/agent/d86-pilote/fire`, { method: "POST" })).json();
++  assert.notEqual(r.reason, "désactivé", "le Pilote doit pouvoir tirer un trigger que la personne a choisi de lancer");
++});
+diff --git a/src/profils.mjs b/src/profils.mjs
+index b65a78c..af8af41 100644
+--- a/src/profils.mjs
++++ b/src/profils.mjs
+@@ -16,7 +16,7 @@
+  *
+  * Transport de l'annonce : `?profil=` et `?projet=` dans l'URL `/sse` (le pont
+  * les tire de `WIKICHAT_PROFIL` et `WIKICHAT_PROJET`), ou les en-têtes
+- * `x-wikichat-profil` et `x-wikichat-projet`.
++ * `x-wikichat-profil` et `x-wikichat-projet` (ou `x-wikichat-project`, accepté aussi).
+  *
+  * Mécanique : le profil est fixé à la connexion, et chaque connexion a son
+  * propre serveur MCP. Un outil hors profil n'est donc jamais enregistré sur
+@@ -101,7 +101,8 @@ export function lireAnnonce(req = {}) {
+   const q = req.query || {};
+   const h = req.headers || {};
+   const annonce = valeurAnnoncee(q.profil) || valeurAnnoncee(h["x-wikichat-profil"]);
+-  const projetAnnonce = valeurAnnoncee(q.projet) || valeurAnnoncee(h["x-wikichat-projet"]);
++  // `x-wikichat-project` (orthographe du helper de jeton et du nom provisoire) comme `x-wikichat-projet` : D-87.
++  const projetAnnonce = valeurAnnoncee(q.projet) || valeurAnnoncee(h["x-wikichat-projet"]) || valeurAnnoncee(h["x-wikichat-project"]);
+   const bas = annonce.toLowerCase();
+   let profil = null;
+   let inconnu = false;
+diff --git a/src/profils.test.mjs b/src/profils.test.mjs
+index 1ed880c..ca60b94 100644
+--- a/src/profils.test.mjs
++++ b/src/profils.test.mjs
+@@ -43,6 +43,14 @@ const { lireAnnonce, memeProjet, OUTILS_CODE, OUTILS_ASSISTANT_NOYAU, RESSOURCES
+ // 1. Fonctions pures
+ // ═════════════════════════════════════════════════════════════════════════════
+ 
++test("D-87 : le projet est lu dans les deux orthographes de l'en-tête (project et projet)", () => {
++  // Le helper de jeton envoie `x-wikichat-project` ; le profil lisait seulement `x-wikichat-projet`.
++  const a = lireAnnonce({ headers: { "x-wikichat-profil": "code", "x-wikichat-project": "alpha" } });
++  assert.equal(a.projet, "alpha");
++  const b = lireAnnonce({ headers: { "x-wikichat-profil": "code", "x-wikichat-projet": "beta" } });
++  assert.equal(b.projet, "beta");
++});
++
+ test("annonce : rien, code avec projet, assistant, inconnu, variable non développée, en-têtes", () => {
+   assert.deepEqual(lireAnnonce({ query: {} }), { profil: null, projet: null, annonce: "", projetAnnonce: "", inconnu: false });
+   const c = lireAnnonce({ query: { profil: "code", projet: "Mon Projet" } });
+diff --git a/src/tools.mjs b/src/tools.mjs
+index 4a6a49b..06e2248 100644
+--- a/src/tools.mjs
++++ b/src/tools.mjs
+@@ -29,7 +29,7 @@ import { spawnHeadless, spawnDaemon, findClaudeBin, PROMPT_TEMPLATES } from "./s
+ import { arreterParAtelier } from "./lanceur-atelier.mjs";
+ import { resoudreModePermission, argumentsMcp, OUTILS_DE_BASE } from "./lancement.mjs";
+ import { restoreIdentity, remember, recall, forgetKey } from "./identity.mjs";
+-import { registerTrigger, listTriggers, deleteTrigger, setEnabled, fireTrigger } from "./triggers.mjs";
++import { registerTrigger, listTriggers, deleteTrigger, setEnabled, fireTrigger, getTrigger } from "./triggers.mjs";
+ import { registerRoutine, listRoutines, deleteRoutine, runRoutine } from "./routines.mjs";
+ import { triggerMemoryPublish } from "./memory-publish-hook.mjs";
+ import { runCartography } from "./jobs/cartography.mjs";
+@@ -3234,6 +3234,16 @@ ${lines.join("\n\n")}`);
+       force: z.boolean().optional().describe("Bypass cooldown/quota (défaut false)"),
+     },
+     async ({ id, force }) => {
++      // Décision J-b : un agent ne peut pas ACTIVER un trigger. Faire tourner un
++      // trigger désactivé revient au même (il part avec ses droits, bypass compris),
++      // et `force` ne contourne que cooldown et quota, jamais l'activation.
++      // Version Atelier, D-86. Le Pilote (« Lancer maintenant ») ne passe pas par cet
++      // outil : la personne garde ce droit.
++      const t = getTrigger(id);
++      if (t && t.enabled === false) {
++        return txt(`⛔ Refusé : le trigger "${id}" est désactivé, et un agent ne peut pas le faire tourner (décision J-b).\n` +
++          `👉 Pour l'exécuter : l'activer depuis le Pilote, ${urlPilote()}, puis le déclencher.`);
++      }
+       const result = await fireTrigger(id, { force: !!force, source: "manual" });
+       if (result.ok) return txt(`✅ Trigger "${id}" exécuté.`);
+       return txt(`❌ Refusé: ${result.reason}${result.detail ? ` — ${typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail)}` : ""}`);
+-- 
+2.43.0
+

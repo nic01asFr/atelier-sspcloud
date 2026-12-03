@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La version Atelier de wikichat** (`deploy/wikichat-atelier/`, patch sur le commit épinglé `818e940`) : `fire_trigger` ne fait plus tourner un
+  trigger désactivé (registre D-86, décision J-b), l'en-tête de projet est lu sous ses deux orthographes (D-87), `CLAUDE.md` à jour (D-88).
+  Testé sur un clone, pas encore sur le pod ; le dépôt de cette version reste à créer (voir le README du dossier).
 - **Le dépôt de l'Atelier devient un projet système cadré** ([`docs/vision/projet-atelier.md`](docs/vision/projet-atelier.md)) :
   `zones.json` classe le dépôt en zones protégée, cadrée et libre ; `scripts/verifier-zones.py` et la CI
   « Zones » disent dans quelle zone tombe chaque PR et refusent une branche `agent/*` qui touche la zone
