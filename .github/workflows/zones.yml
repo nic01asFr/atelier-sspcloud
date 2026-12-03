@@ -1,0 +1,25 @@
+name: Zones
+
+# Dit dans quelle zone tombe chaque fichier d'une PR (zones.json, docs/vision/projet-atelier.md).
+# Une branche d'agent (agent/*) qui touche la zone protégée est refusée ; les autres passent,
+# la sortie signale seulement qu'il faut relire avec attention.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  zones:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classer la modification
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TETE: ${{ github.event.pull_request.head.sha }}
+          BRANCHE: ${{ github.head_ref }}
+        run: python3 scripts/verifier-zones.py "$BASE" "$TETE" --branche "$BRANCHE"

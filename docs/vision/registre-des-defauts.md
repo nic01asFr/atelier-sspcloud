@@ -841,6 +841,27 @@ produit.
   échantillonne l'utilisation ou la moyenne) ; le simple rafraîchissement du tableau de bord (`/api/pod`) ne compte pas. Reste le même remède
   côté serveur qu'en D-81 ; l'efficacité du battement sur 30 minutes n'est **pas encore vérifiée** (à constater : le pod survit-il à une séance ?).
 
+- **D-86 (G) — Dans wikichat, un agent peut déclencher un trigger désactivé, bypass compris ; le Pilote accepte un mode de permission brut.**
+  Lu le 02/12/2026 dans le dépôt de wikichat au commit épinglé par l'image (`818e940`), **non reproduit sur le pod**.
+  (1) `fireTrigger` (`src/triggers.mjs`:326) ne contrôle jamais `t.enabled` : il ne regarde que le moteur, la dormance, le quota et le délai de repos
+  (et `force` les saute). Un trigger « né désactivé » (décision J-b) ne s'exécute pas tout seul, mais **`fire_trigger` l'exécute** quand même.
+  (2) `register_trigger` laisse un agent écrire `permission_mode: bypassPermissions` dans `action_params`, et le code du trigger pose
+  `bypassAutorise: true` (`src/triggers.mjs`:683, `src/pilote.mjs`:604 et 643) : la définition suffit à obtenir le bypass.
+  (3) `POST /pilote/api/agent` prend `permission_mode` dans le corps de la requête sans le filtrer (`src/pilote.mjs`:508), sur une porte **sans
+  authentification** (seule garde : l'en-tête `Host` local, `server.mjs`:416). Même chose pour `/toggle`, `/fire` et `POST /api/triggers/webhook/:id`.
+  **Ce qui borne l'exposition** : les profils `code` (26 outils) et `assistant` (noyau de 10) n'ont ni `fire_trigger`, ni `register_trigger`,
+  ni `spawn_session` ; seule une connexion **sans profil** a les 53 outils, ce qui est le cas de la passerelle (`passerelle-atelier`).
+  **À vérifier côté Atelier** : quels clients atteignent wikichat sans profil (claude.ai, clients externes, méta-outils de l'Assistant), et si un agent
+  du pod peut joindre la porte du Pilote en HTTP local. **Remède probable** : refuser `fire_trigger` sur un trigger désactivé ; filtrer
+  `permission_mode` à la création ; ne jamais passer `bypassAutorise: true` par défaut ; donner un profil à la passerelle. Se rattache à D-02
+  et à `acteurs-et-acces.md` §8 (capacités courtes). **Statut : lu, non reproduit.**
+- **D-87 (m) — Wikichat lit deux en-têtes différents pour le projet.** Le nom provisoire de l'agent lit `x-wikichat-project`
+  (`server.mjs`) ; le profil lit `?projet=` ou `x-wikichat-projet` (`src/profils.mjs`, `lireAnnonce`). Un client qui n'envoie que l'un des deux
+  a un nom ou un profil sans projet. **Statut : lu.**
+- **D-88 (m) — La documentation de wikichat est en retard sur son code.** Son `CLAUDE.md` dit « 25 files in src » (il y en a 58) et décrit
+  des daemons résidents retirés ; les données sont sous `~/.wikichat/` et non sous un dossier `donnees/`. Les 53 outils sont exacts.
+  **Statut : lu.**
+
 ## 5. Déjà corrigés (pour mémoire)
 
 Livrés et fusionnés avant ce relevé : les trois failles de sécurité de la revue
