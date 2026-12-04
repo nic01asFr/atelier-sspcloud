@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Une seule règle pour le nom d'une conversation côté wikichat** (`identite_wikichat.py`) : elle était écrite à trois endroits,
+  avec trois listes de noms génériques différentes. Un nom `session-…` ou non développé (`${…}`) donné à la passerelle est maintenant
+  remplacé comme chez wikichat ; `WIKICHAT_NOMS_GENERIQUES` est suivi partout. Rien de visible pour la personne.
+
 - **La version Atelier de wikichat** (`deploy/wikichat-atelier/`, patch sur le commit épinglé `818e940`) : `fire_trigger` ne fait plus tourner un
   trigger désactivé (registre D-86, décision J-b), l'en-tête de projet est lu sous ses deux orthographes (D-87), `CLAUDE.md` à jour (D-88).
   Testé sur un clone, pas encore sur le pod ; le dépôt de cette version reste à créer (voir le README du dossier).

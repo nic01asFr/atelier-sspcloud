@@ -57,6 +57,7 @@ from typing import Any, Annotated
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from mcp_gateway.atelier.identite_wikichat import nom_refuse_pour_un_agent
 from mcp_gateway.atelier import projets_aide
 from mcp_gateway.atelier.commandes.modele import (
     ENGAGEANTE,
@@ -91,7 +92,6 @@ ETATS_FINAUX = (FINI, ECHEC, DELAI, ARRETE, INTERROMPU)
 PREFIXE_GARDIEN = "gardien:"
 BRANCHES_PERMISES = ("gardien/", "agent/")
 _NOM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$")
-_NOMS_GENERIQUES = {"atelier", "poste"}
 _ID = re.compile(r"^lc-[0-9]{8}-[0-9a-f]{8}$")
 DOSSIER_DES_COPIES = Path(".atelier") / "reparations"
 
@@ -802,7 +802,7 @@ class Lanceur:
         origine = (origine or "").strip()[:160] or acteur
         slug, dossier = self._projet(demande)
         nom = str(demande.get("nom") or "").strip()
-        if nom and (not _NOM.match(nom) or nom.lower() in _NOMS_GENERIQUES or nom.startswith("session-")):
+        if nom and (not _NOM.match(nom) or nom_refuse_pour_un_agent(nom)):
             raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
         mode, avertissements = self._mode(dossier, demande, origine)
         avertissements.extend(self._sans_branche_sans_projet(slug, demande))
