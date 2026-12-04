@@ -6359,3 +6359,11 @@ li[role="button"]:focus-visible {
 .suivi-gravite { font-size: 0.8em; color: var(--texte-3); white-space: nowrap; }
 .suivi-geste { padding: 0 6px; white-space: nowrap; }
 .suivi-note, .suivi-vide, .suivi-erreur { margin: 6px 0 0; color: var(--texte-3); }
+
+/* L'historique de la configuration (Réglages) */
+.historique-liste { list-style: none; margin: 8px 0 0; padding: 0; }
+.historique-ligne { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.historique-date { color: var(--texte-3); white-space: nowrap; font-size: 0.86em; }
+.historique-motif { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.historique-apercu { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.historique-diff { max-height: 220px; overflow: auto; font-size: 0.82em; white-space: pre-wrap; }

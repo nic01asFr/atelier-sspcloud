@@ -16,6 +16,7 @@ import { rendreAValider } from "./views/a-valider.js";
 import { rendreJournal } from "./views/journal.js";
 import { createMemoireActions, rendreMemoire } from "./views/memoire.js";
 import { createReglagesActions, rendreReglages } from "./views/reglages.js";
+import { creerHistorique } from "./views/historique-instance.js";
 import { createComposerMcpView } from "./views/composer-mcp.js";
 import { createPanneauView } from "./views/panneau.js";
 import { createFilsView } from "./views/fils.js";
@@ -224,7 +225,13 @@ function createApp() {
   const memoireActions = createMemoireActions({ state, api, render, naviguer: (v) => navigateView(v) });
   const memoire = { render: () => rendreMemoire($("memoire-corps"), state, memoireActions) };
   const reglagesActions = createReglagesActions({ state, api, render });
-  const reglages = { render: () => rendreReglages($("reglages-corps"), state, reglagesActions) };
+  const historique = creerHistorique({ rerender: () => reglages.render() });
+  const reglages = {
+    render: () => {
+      rendreReglages($("reglages-corps"), state, reglagesActions);
+      $("reglages-corps").appendChild(historique.section());
+    },
+  };
   const assistantActions = createAssistantActions({ state, render, writeQuery, api });
   // Une conversation neuve de l'Assistant abandonne, elle aussi, une lecture
   // en route (voir `abandonnerLOuverture`).
@@ -331,6 +338,7 @@ function createApp() {
       memoireActions.charger();
     } else if (view === "reglages") {
       reglagesActions.charger();
+      historique.charger();
     }
   }
 

@@ -332,6 +332,8 @@ session de l'interface est « la personne ».
 | | `atelier_memoire_proposer` | reversible | `atelier_a_valider_refuser` | |
 | | `atelier_proposer_changement` | reversible | `atelier_a_valider_refuser` | décrit une branche du projet de l'Atelier (commits, fichiers, zones) dans « À valider » ; ne pousse ni ne fusionne ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
 | | `atelier_suivi_atelier` | lecture | | où en est l'Atelier : lancements, à valider, branches à proposer, défauts du registre avec les gestes possibles ; ne passe aucun geste |
+| | `atelier_instance_historique` | lecture | | l'historique de la configuration de la personne (`~/work/instance/`) : quand, par quoi, quels fichiers ; jamais un secret |
+| | `atelier_instance_restaurer` | engageante | `atelier_instance_restaurer` | remet l'affichage et l'état des projets comme à un état de l'historique, après aperçu et « Oui » ; l'état d'avant est gardé |
 | | `atelier_memoire_retenir`, `_corriger`, `_oublier` | **reservee** | oublier / corriger / retenir | |
 | agent | `atelier_agent_creer` | reversible | `atelier_agent_supprimer` | |
 | | `atelier_agent_modifier` | reversible | elle-même | |

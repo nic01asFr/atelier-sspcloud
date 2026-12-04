@@ -17,6 +17,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   `atelier-gardiens` le sont d'office) ; la vue Code le montre en tête, en gras, avec « · Atelier ». La carte et la vue lisent la même liste.
   Ce que la personne voit : le dépôt de l'Atelier en haut de ses projets. Premier pas de [`espace-code-atelier.md`](docs/vision/espace-code-atelier.md).
 
+- **L'historique de la configuration de l'Atelier** ([`instance-versionnee.md`](docs/vision/instance-versionnee.md)) : un dépôt git local, `~/work/instance/`, garde chaque changement de
+  l'affichage, des projets (rangé, système), des connecteurs du pool et des fournisseurs de modèles, sans aucune clé (liste blanche de champs, puis contrôle des motifs de jeton
+  avant chaque commit). Ce que la personne voit : Réglages, « Historique de ma configuration », avec « Revenir à cet état » (la différence, puis son « Oui » ; l'état d'avant est
+  gardé). Commandes `atelier_instance_historique` et `atelier_instance_restaurer`. Coupé par `ATELIER_INSTANCE_GIT=0`. Agents planifiés et sauvegarde hors du volume : pas encore.
+
 - **Le suivi de l'Atelier dans la vue Code** : sous le projet de l'Atelier, un bloc « Suivi de l'Atelier » (replié par défaut, lu à l'ouverture) dit ce qui attend la personne,
   les branches prêtes à proposer, les agents lancés et les défauts du registre, du plus grave au moins grave. « Corriger » ou « Vérifier » ouvre une conversation dans le projet
   avec la mission déjà écrite : la personne la relit et l'envoie, rien n'est lancé d'ici. Un menu du projet permet de le désigner (ou non) comme celui de l'Atelier.

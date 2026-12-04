@@ -581,6 +581,33 @@ def _reglages_code_server_au_demarrage(settings: AtelierSettings) -> None:
         log.warning("réglages de code-server non écrits : %s", exc)
 
 
+# Les routes qui changent la configuration de la personne sans passer par une commande : chacune laisse
+# un état dans l'historique de l'instance (`instance_git.py`).
+_ROUTES_DE_CONFIGURATION = ("/v1/projects", "/v1/fournisseurs", "/v1/meta", "/v1/mcp")
+
+
+def _versionner_l_instance(app: FastAPI, settings: AtelierSettings) -> None:
+    from mcp_gateway.atelier import instance_git
+
+    if not instance_git.actif():
+        return
+
+    @app.middleware("http")
+    async def noter_la_configuration(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = await call_next(request)
+        chemin = request.url.path or ""
+        if request.method in {"PATCH", "PUT", "POST", "DELETE"} and response.status_code < 400 and \
+                chemin.startswith(_ROUTES_DE_CONFIGURATION):
+            # Après la réponse, hors de la boucle : l'historique ne ralentit jamais le geste.
+            asyncio.get_running_loop().run_in_executor(
+                None, lambda: instance_git.noter(settings, f"{request.method} {chemin}", acteur="personne")
+            )
+        return response
+
+    # L'état de départ : le premier commit d'une instance qui n'en avait pas.
+    threading.Thread(target=instance_git.noter, args=(settings, "Démarrage de l'Atelier"), daemon=True).start()
+
+
 def build_app(
     *,
     settings: AtelierSettings | None = None,
@@ -3106,4 +3133,5 @@ def build_app(
                 response.headers["Cache-Control"] = "no-store"
             return response
 
+    _versionner_l_instance(app, settings)
     return app
