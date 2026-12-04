@@ -13,6 +13,8 @@ import argparse
 import asyncio
 import contextlib
 import os
+import signal
+import socket
 from typing import Any, Iterator
 
 import uvicorn
@@ -39,6 +41,75 @@ class _ServeurSecondaire(uvicorn.Server):
         yield
 
 
+def _prise_partagee(host: str, port: int) -> socket.socket:
+    """Une prise d'écoute que deux Ateliers peuvent tenir en même temps (`SO_REUSEPORT`).
+
+    Le noyau répartit alors les nouvelles connexions entre ceux qui écoutent ; celui qui s'arrête cesse d'en
+    recevoir, et ses connexions ouvertes (un tour en cours) vont à leur terme.
+    """
+    famille = socket.AF_INET6 if ":" in host else socket.AF_INET
+    prise = socket.socket(famille, socket.SOCK_STREAM)
+    prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    prise.bind((host, port))
+    prise.set_inheritable(True)
+    return prise
+
+
+async def _servir_en_releve(
+    atelier: Any, host: str, port: int, apps_port: int | None, sonde_port: int | None
+) -> None:
+    """Servir de façon à pouvoir être relevé par une version plus récente, sans couper les tours.
+
+    Sans `sonde_port` (le premier Atelier) : on écoute tout de suite, sur des prises partagées.
+    Avec `sonde_port` (le suivant) : on démarre à l'écart, sur ce port, où l'on peut vérifier que le service répond ;
+    à `SIGUSR1`, on se met à écouter sur les vrais ports. L'ancien, lui, reçoit ensuite `SIGTERM` et finit ses tours.
+    """
+    boucle = asyncio.get_running_loop()
+    publics: list[uvicorn.Server] = []
+    taches: list[asyncio.Task[None]] = []
+
+    def ouvrir_les_ports() -> None:
+        pour = [(atelier, port, "lifespan_off")]
+        if apps_port is not None:
+            pour.append((atelier.state.app_apps, apps_port, "lifespan_off"))
+        for application, p, _ in pour:
+            config = uvicorn.Config(application, host=host, port=p, lifespan="off", reload=False)
+            serveur = _ServeurSecondaire(config)
+            publics.append(serveur)
+            taches.append(asyncio.create_task(serveur.serve(sockets=[_prise_partagee(host, p)])))
+
+    if sonde_port is None:
+        principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=port, reload=False))
+        # Le premier Atelier : son serveur principal EST le public ; ses prises sont partagées.
+        taches.append(asyncio.create_task(principal.serve(sockets=[_prise_partagee(host, port)])))
+        if apps_port is not None:
+            secondaire = _ServeurSecondaire(
+                uvicorn.Config(atelier.state.app_apps, host=host, port=apps_port, lifespan="off", reload=False)
+            )
+            publics.append(secondaire)
+            taches.append(asyncio.create_task(secondaire.serve(sockets=[_prise_partagee(host, apps_port)])))
+    else:
+        principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=sonde_port, reload=False))
+        taches.append(asyncio.create_task(principal.serve()))
+        boucle.add_signal_handler(signal.SIGUSR1, ouvrir_les_ports)
+
+    async def suivre_l_arret() -> None:
+        # Dès que ce serveur reçoit son arrêt, les ports publics cessent d'accepter, sans attendre la fin du reste.
+        while not principal.should_exit:
+            await asyncio.sleep(0.1)
+        for serveur in publics:
+            serveur.should_exit = True
+
+    veille = asyncio.create_task(suivre_l_arret())
+    try:
+        await taches[0]
+    finally:
+        principal.should_exit = True
+        await asyncio.gather(*taches, return_exceptions=True)
+        veille.cancel()
+
+
 async def _servir(atelier: Any, host: str, port: int, apps_port: int | None) -> None:
     principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=port, reload=False))
     if apps_port is None:
@@ -60,7 +131,20 @@ def main() -> None:
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--fake", action="store_true", help="Harness factice")
+    parser.add_argument(
+        "--releve",
+        action="store_true",
+        help="Écouter sur des prises partagées, pour qu'une version plus récente puisse prendre la suite sans couper les tours",
+    )
+    parser.add_argument(
+        "--sonde-port",
+        type=int,
+        default=None,
+        help="Avec --releve : démarrer à l'écart sur ce port ; écouter sur les vrais ports à SIGUSR1",
+    )
     args = parser.parse_args()
+    if args.sonde_port is not None and not args.releve:
+        raise SystemExit("--sonde-port demande --releve")
     settings = get_settings()
     if args.fake:
         os.environ["ATELIER_FAKE_HARNESS"] = "1"
@@ -72,6 +156,12 @@ def main() -> None:
     # Sans second hôte, pas de second serveur : on ne sert jamais le contenu
     # des applications sous un chemin de l'origine de l'Atelier.
     apps_port = settings.apps_port if (settings.apps_public_url or "").strip() else None
+    if args.releve:
+        if args.sonde_port is not None:
+            # Une version qui en relève une autre ne nettoie pas les « orphelins » : ce sont les applications de l'ancienne.
+            os.environ["ATELIER_RELEVE_EN_COURS"] = "1"
+        asyncio.run(_servir_en_releve(create_app(), host, port, apps_port, args.sonde_port))
+        return
     asyncio.run(_servir(create_app(), host, port, apps_port))
 
 

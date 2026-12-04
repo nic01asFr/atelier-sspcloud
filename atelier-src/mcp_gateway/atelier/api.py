@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import queue
 import re
 import secrets
@@ -726,7 +727,8 @@ def build_app(
         # Les groupes laissés par un Atelier mort sans rien arrêter, puis la
         # surveillance des applications.
         try:
-            await service_apps.superviseur.nettoyer_orphelins()
+            if os.environ.get("ATELIER_RELEVE_EN_COURS") != "1":
+                await service_apps.superviseur.nettoyer_orphelins()
         except OSError as exc:
             log.warning("applications orphelines : %s", exc)
         service_apps.superviseur.lancer()

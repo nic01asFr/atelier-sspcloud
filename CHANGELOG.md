@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La relève : une version plus récente prend la suite sans couper les tours** (`app --releve`, `--sonde-port`, `SIGUSR1`) : l'Atelier peut écouter sur des
+  prises partagées ; le suivant démarre à l'écart, se vérifie, puis prend les nouvelles connexions pendant que l'ancien finit les siennes. Désactivée par défaut ;
+  le lancement du pod (zone protégée) reste à adapter, voir [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md). Ce que la personne voit : rien pour l'instant.
+
 - **À l'arrêt, les tours en cours finissent avant l'extinction** (`drain.py`, réglage `ATELIER_ARRET_ATTENTE_S`, 300 s par défaut, 0 = couper tout de suite) :
   un redémarrage ne coupe plus d'emblée ce qu'un agent faisait ; passé le délai, ce qui est coupé est journalisé. Ce que la personne voit : rien, sauf
   qu'un agent en plein travail a le temps de finir. Plan complet et ce qui reste (bascule bleu/vert, zone protégée) : [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md).
