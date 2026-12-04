@@ -38,6 +38,7 @@ import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
+import { surveillerLaVersion, afficherLaBanniere } from "./services/version-interface.js";
 
 function createApp() {
   const state = S.createState();
@@ -298,6 +299,7 @@ function createApp() {
       validation.veiller();
       chargerLaVue(state.view);
       veillerLesGardiens();
+      veillerLaVersion();
     },
   });
   logout = auth.logout;
@@ -478,6 +480,19 @@ function createApp() {
         theme.fermer({ rendreLeFocus: true });
         notifications.fermer({ rendreLeFocus: true });
       },
+    });
+  }
+
+  let versionSurveillee = false;
+  function veillerLaVersion() {
+    if (versionSurveillee) return;
+    versionSurveillee = true;
+    const veille = surveillerLaVersion({
+      lire: api.empreinteInterface,
+      avertir: () => afficherLaBanniere(document, () => location.reload()),
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") veille.passer();
     });
   }
 

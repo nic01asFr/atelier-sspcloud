@@ -1691,3 +1691,10 @@ export async function lireDepotsGithub(recherche = "", actualiser = false) {
   if (!res.ok) await parseError(res);
   return res.json();
 }
+
+// L'empreinte de l'interface servie : change quand un fichier de `web/` change.
+export async function empreinteInterface() {
+  const res = await fetch("/v1/ui/version", { headers: jsonHeaders() });
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json()).empreinte || "";
+}

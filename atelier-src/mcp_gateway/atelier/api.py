@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
 from mcp_gateway.atelier.auth import (
     ENTETE_INTERFACE,
@@ -3124,6 +3125,10 @@ def build_app(
             app.mount("/css", StaticFiles(directory=css_dir), name="atelier-css")
         if js_dir.is_dir():
             app.mount("/js", StaticFiles(directory=js_dir), name="atelier-js")
+
+        @app.get("/v1/ui/version", include_in_schema=False)
+        def version_interface(_owner: str = Depends(require_owner)) -> dict[str, str]:
+            return {"empreinte": empreinte_interface(WEB_DIR)}
 
         @app.middleware("http")
         async def no_store_static_ui(request: Request, call_next):  # type: ignore[no-untyped-def]
