@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **À l'arrêt, les tours en cours finissent avant l'extinction** (`drain.py`, réglage `ATELIER_ARRET_ATTENTE_S`, 300 s par défaut, 0 = couper tout de suite) :
+  un redémarrage ne coupe plus d'emblée ce qu'un agent faisait ; passé le délai, ce qui est coupé est journalisé. Ce que la personne voit : rien, sauf
+  qu'un agent en plein travail a le temps de finir. Plan complet et ce qui reste (bascule bleu/vert, zone protégée) : [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md).
+
 - **L'interface prévient quand une version plus récente est servie** (`/v1/ui/version`, empreinte des fichiers de `web/`) : une bannière « Recharger »
   s'affiche une fois, la page ne se recharge jamais seule et la saisie en cours n'est pas coupée. Ce que la personne voit : une bannière, quand l'interface
   change sur le pod. Étape 1 d'un déploiement sans coupure ; les agents détachés du service et la bascule bleu/vert restent à faire.

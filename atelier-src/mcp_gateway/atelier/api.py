@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
 from mcp_gateway.atelier.auth import (
@@ -742,6 +743,9 @@ def build_app(
                 app.state.notifieur.surveiller_les_alertes(lire_les_alertes)
             )
         yield
+        # Les tours en cours finissent avant l'extinction (borné par `arret_attente_s`).
+        if settings.arret_attente_s > 0:
+            await attendre_les_tours(app.state.harness, app.state.store, settings.arret_attente_s)
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
             try:
