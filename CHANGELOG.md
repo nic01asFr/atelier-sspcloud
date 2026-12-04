@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le conteneur permet la relève** (`install/atelier-init.sh`, chart) : l'Atelier se lance avec `--releve`, le conteneur reste vivant tant qu'un Atelier tourne et relaie l'arrêt ;
+  le chart laisse 330 s à l'arrêt pour que les tours finissent. **Zone protégée : à relire avec attention.** Ce que la personne voit : rien, jusqu'à la première relève.
+
 - **Le script de relève** (`docs/exploitation/relever-atelier.py`, mode d'emploi `relever.md`) : lance la nouvelle version à l'écart avec l'environnement de l'ancienne, vérifie `/health`,
   bascule, puis laisse l'ancienne finir ses tours ; si la nouvelle ne répond pas, elle est retirée et rien n'est perdu. Geste de la personne, pas encore branché au lancement du pod.
 

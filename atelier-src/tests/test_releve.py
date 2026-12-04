@@ -141,3 +141,43 @@ def test_le_script_ne_touche_pas_a_l_ancien_si_le_nouveau_ne_repond_pas(tmp_path
 def test_rien_a_relever_sans_ancien_en_releve(tmp_path: Path) -> None:
     r = _relever(tmp_path, _port(), "--simulation")
     assert r.returncode == 2
+
+
+def _bloc_du_conteneur() -> str:
+    """Le bout de `atelier-init.sh` qui tient l'Atelier au premier plan, tel quel."""
+    texte = (RACINE.parent / "install" / "atelier-init.sh").read_text(encoding="utf-8")
+    debut = texte.index("  ateliers() {")
+    fin = texte.index("\nfi", debut)
+    # Hors conteneur, l'Atelier refuse l'écoute sur toutes les interfaces sans clé de propriétaire : on reste local.
+    return texte[debut:fin].replace("0.0.0.0", "127.0.0.1")
+
+
+def test_le_conteneur_reste_tant_qu_un_atelier_tourne_et_relaie_l_arret(tmp_path: Path) -> None:
+    public = _port()
+    script = tmp_path / "conteneur.sh"
+    script.write_text(
+        "set -u\nPORT_ATELIER=%d\ncd %s\n%s\n" % (public, RACINE, _bloc_du_conteneur()), encoding="utf-8"
+    )
+    env = {
+        **os.environ, "ATELIER_WORK": str(tmp_path), "ATELIER_WORK_DIR": str(tmp_path), "HOME": str(tmp_path),
+        "ATELIER_INSTANCE_GIT": "0", "ATELIER_ARRET_ATTENTE_S": "0", "PYTHONPATH": str(RACINE),
+        "ATELIER_FAKE_HARNESS": "1",
+    }
+    conteneur = subprocess.Popen(  # noqa: S603
+        ["bash", str(script)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+    )
+    try:
+        assert _attendre(lambda: _vivant(public), 30)
+        fait = _relever(tmp_path, public)
+        assert fait.returncode == 0, fait.stdout + fait.stderr
+        # Le premier Atelier est parti ; le conteneur, lui, tient toujours, et le port est servi.
+        assert conteneur.poll() is None, "le conteneur ne doit pas s'arrêter quand l'ancien Atelier finit"
+        assert _vivant(public)
+        # L'arrêt du conteneur est relayé à l'Atelier en cours, qui s'arrête proprement.
+        conteneur.send_signal(signal.SIGTERM)
+        assert _attendre(lambda: conteneur.poll() is not None, 30), "le conteneur doit s'arrêter après SIGTERM"
+        assert conteneur.returncode == 0
+        assert not _vivant(public)
+    finally:
+        if conteneur.poll() is None:
+            os.killpg(conteneur.pid, signal.SIGKILL)

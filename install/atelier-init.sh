@@ -561,7 +561,25 @@ if [ "${ATELIER_AVANT_PLAN:-0}" = "1" ]; then
   bilan
   environnement_atelier
   cd "$SRC_ATELIER"
-  exec python3 -m mcp_gateway.atelier.app --host 0.0.0.0 --port "$PORT_ATELIER"
+  # L'Atelier n'est plus « exec » : il écoute sur des prises partagées (`--releve`) pour qu'une version plus
+  # récente puisse prendre la suite sans couper les tours en cours (`docs/exploitation/relever.md`). Ce script
+  # garde donc le conteneur vivant tant qu'**un** Atelier tourne, et lui transmet l'arrêt. Quand plus aucun ne
+  # tourne, le conteneur s'arrête et redémarre, comme avant.
+  ateliers() { pgrep -f "mcp_gateway.atelier.app.*--port $PORT_ATELIER" || true; }
+  arret_demande=0
+  arreter_les_ateliers() {
+    arret_demande=1
+    for pid in $(ateliers); do kill -TERM "$pid" 2>/dev/null || true; done
+  }
+  trap arreter_les_ateliers TERM INT
+  python3 -m mcp_gateway.atelier.app --releve --host 0.0.0.0 --port "$PORT_ATELIER" &
+  premier=$!
+  code=0
+  wait "$premier" || code=$?
+  while [ -n "$(ateliers)" ]; do sleep 2; done
+  if [ "$arret_demande" = "1" ]; then exit 0; fi
+  # Plus aucun Atelier sans qu'on l'ait demandé : le conteneur doit redémarrer.
+  exit "$((code == 0 ? 1 : code))"
 fi
 
 demarrer_atelier

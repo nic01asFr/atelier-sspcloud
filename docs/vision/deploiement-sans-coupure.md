@@ -26,20 +26,19 @@
    elle cesse d'accepter, finit ses connexions ouvertes (un tour en cours) puis attend ses tours (étape 2).
    Éprouvé : deux Ateliers factices sur le même port, la relève, le port public toujours servi (`tests/test_releve.py`).
    Non éprouvé : un tour réel en vol pendant la relève, et tout sur le pod.
-4. **[à proposer, zone protégée] Le lancement du pod.** Dans l'image, l'Atelier est le processus principal
-   (`exec` à la fin de `install/atelier-init.sh`) : s'il s'arrête, le pod redémarre. Une relève dans le pod demande donc :
-   - lancer l'Atelier avec `--releve` (premier démarrage) ;
-   - remplacer le `exec` par une boucle qui garde le conteneur vivant tant qu'**un** Atelier tourne ;
-   - un geste de la personne qui lance la nouvelle version avec `--sonde-port`, vérifie `/health` sur la sonde,
-     envoie `SIGUSR1` à la nouvelle puis `SIGTERM` à l'ancienne, et la retire si la sonde ne répond pas
-     (retour arrière : l'ancienne n'a rien perdu) ;
-   - un délai de grâce du pod (chart) au moins égal à `ATELIER_ARRET_ATTENTE_S`.
-   Le geste lui-même est écrit : [`docs/exploitation/relever-atelier.py`](../exploitation/relever-atelier.py), mode d'emploi dans [`relever.md`](../exploitation/relever.md).
-   Je n'ai pas touché au lancement : `install/atelier-init.sh` et `charts/**` sont protégés.
+4. **[écrit, à relire : zone protégée] Le lancement du pod.** Dans l'image, l'Atelier était le processus principal
+   (`exec`) : s'il s'arrêtait, le pod redémarrait. Sur la branche, à la demande de la personne :
+   - `install/atelier-init.sh` lance l'Atelier avec `--releve`, le garde en arrière-plan, reste vivant tant qu'**un** Atelier
+     tourne (relève comprise), relaie `SIGTERM`, et sort en erreur si plus aucun ne tourne sans qu'on l'ait demandé
+     (le pod redémarre, comme avant) ;
+   - le chart pose `terminationGracePeriodSeconds: 330` (au moins `ATELIER_ARRET_ATTENTE_S` + marge).
+   Éprouvé : le bloc du script, extrait tel quel, dans `tests/test_releve.py` (relève, conteneur qui tient, arrêt relayé).
+   Le geste lui-même : [`docs/exploitation/relever-atelier.py`](../exploitation/relever-atelier.py), mode d'emploi dans [`relever.md`](../exploitation/relever.md).
+   Premier passage : un dernier redémarrage ordinaire du pod pour entrer dans ce mode.
 
 ## Ce qui n'est pas réglé
 
-- Sans l'étape 4, un redémarrage du pod coupe encore ce qui dépasse le délai d'arrêt (Kubernetes arrête le pod
+- Un redémarrage du pod coupe encore ce qui dépasse le délai d'arrêt (Kubernetes arrête le pod
   après son délai de grâce, 30 s par défaut).
 - `uvicorn` attend la fin des connexions ouvertes avant d'arrêter ; une connexion de flux inactive peut retarder
   l'arrêt : le délai de grâce du pod reste le plafond.
