@@ -17,6 +17,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   `atelier-gardiens` le sont d'office) ; la vue Code le montre en tête, en gras, avec « · Atelier ». La carte et la vue lisent la même liste.
   Ce que la personne voit : le dépôt de l'Atelier en haut de ses projets. Premier pas de [`espace-code-atelier.md`](docs/vision/espace-code-atelier.md).
 
+- **L'agent qui travaille sur l'Atelier sait ce qu'il fait** : quand le projet est désigné système, son contexte ajoute une section à trois couches
+  (le noyau et ses zones protégées, l'instance et ses connecteurs, où lire le suivi), sans valeur vivante ni secret. La carte reconnaît aussi
+  les projets que tu désignes. Rien de nouveau à l'écran ; l'agent est mieux orienté.
+
 - **Une seule règle pour le nom d'une conversation côté wikichat** (`identite_wikichat.py`) : elle était écrite à trois endroits,
   avec trois listes de noms génériques différentes. Un nom `session-…` ou non développé (`${…}`) donné à la passerelle est maintenant
   remplacé comme chez wikichat ; `WIKICHAT_NOMS_GENERIQUES` est suivi partout. Rien de visible pour la personne.

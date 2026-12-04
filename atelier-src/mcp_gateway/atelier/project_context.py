@@ -115,6 +115,60 @@ def _bloc_assistant(chemin: Path) -> list[str]:
     ]
 
 
+def _bloc_systeme(chemin: Path, connecteurs: list[str]) -> list[str]:
+    """Ce que l'agent doit savoir quand le projet est l'Atelier lui-même.
+
+    Trois couches (`docs/vision/espace-code-atelier.md` § 3), et rien qui change
+    d'un tour à l'autre : ce fichier est écrit dans un dépôt, une valeur vivante
+    le salirait à chaque message. L'état se lit par les commandes, qu'on nomme ici.
+    Aucune valeur secrète : des noms et des chemins seulement.
+    """
+    protegees: list[str] = []
+    try:
+        zones = json.loads((chemin / "zones.json").read_text(encoding="utf-8"))
+        protegees = [str(p) for p in (zones.get("protegee") or [])][:60]
+    except (OSError, ValueError):
+        protegees = []
+    lignes = [
+        "",
+        "### Ce projet est l'Atelier lui-même",
+        "",
+        "Tu améliores l'Atelier que la personne utilise. Tu **proposes** : une branche"
+        " `agent/<sujet>` ou la branche qu'on t'a donnée, un test qui aurait vu le défaut,"
+        " une description honnête. Tu ne fusionnes pas, tu ne déploies pas, tu ne redémarres"
+        " pas le pod : ces gestes sont à la personne.",
+        "",
+        "**Le noyau (standard).** Lis d'abord `CLAUDE.md` du dépôt, puis `docs/fonctionnalites.md`"
+        " (ce qui existe, où est le code, ce qui manque) et `docs/vision/registre-des-defauts.md`"
+        " (les défauts connus). `python3 scripts/verifier-zones.py main HEAD` dit dans quelle"
+        " zone tombe ton changement avant que tu le proposes.",
+    ]
+    if protegees:
+        lignes += [
+            "",
+            "Zone protégée (tu n'y touches pas ; décris le changement dans ta réponse) : "
+            + ", ".join(f"`{p}`" for p in protegees)
+            + ".",
+        ]
+    lignes += [
+        "",
+        "**Cette instance (personnalisée).** Ce que la personne a réglé ne se code pas dans le noyau :"
+        " profils, consignes de projet, agents planifiés, connecteurs sont des données."
+        + (
+            " Connecteurs activés : " + ", ".join(f"`{c}`" for c in connecteurs) + "."
+            if connecteurs
+            else ""
+        )
+        + " Si une envie exige de toucher au noyau, il manque un point d'extension : propose de l'ajouter une fois.",
+        "",
+        "**Le suivi (état).** Il change à chaque tour : lis-le au moment voulu, il n'est pas écrit ici."
+        " `atelier_carte` (vue d'ensemble), `atelier_lancements` (agents lancés), `atelier_a_valider`"
+        " (ce qui attend la personne), `atelier_journal` (qui a fait quoi). Un lancement terminé porte"
+        " sa fin et les permissions réglées : c'est ce dont une amélioration se juge.",
+    ]
+    return lignes
+
+
 def bloc_contexte(
     slug: str,
     chemin: Path,
@@ -123,6 +177,8 @@ def bloc_contexte(
     assistant: bool = False,
     titre: str = "",
     pool_a_onyxia: bool = True,
+    systeme: bool = False,
+    connecteurs: list[str] | None = None,
 ) -> str:
     """Le contexte de l'Atelier pour ce dossier, tel qu'il doit apparaître.
 
@@ -215,6 +271,8 @@ def bloc_contexte(
         "- Pour lire une longue page, préfère `evaluate_script`"
         " (`() => document.body.innerText.slice(0, 20000)`) à `take_snapshot`.",
     ]
+    if systeme:
+        lignes += _bloc_systeme(chemin, connecteurs or [])
     if branche:
         lignes += [
             "",
@@ -325,6 +383,18 @@ def contexte_attendu(settings: Any, cwd: Path, slug: str) -> tuple[Path, str] | 
             pool_a_onyxia = SERVEUR_DU_POOL in _pool_enabled(settings)
         except Exception:  # noqa: BLE001 — dans le doute, on suit la fiche du projet
             pool_a_onyxia = True
+    systeme = False
+    connecteurs: list[str] = []
+    if not assistant:
+        try:
+            from mcp_gateway.atelier.carte import lire_pool
+            from mcp_gateway.atelier.projects import ProjectStore
+
+            fiche = next((p for p in ProjectStore(settings).list_projects() if p.slug == slug), None)
+            systeme = bool(fiche and fiche.systeme)
+            connecteurs = lire_pool(settings) if systeme else []
+        except Exception:  # noqa: BLE001 — sans cette section, le contexte reste celui d'un projet ordinaire
+            systeme, connecteurs = False, []
     bloc = bloc_contexte(
         slug,
         dossier,
@@ -332,6 +402,8 @@ def contexte_attendu(settings: Any, cwd: Path, slug: str) -> tuple[Path, str] | 
         assistant=assistant,
         titre=titre,
         pool_a_onyxia=pool_a_onyxia,
+        systeme=systeme,
+        connecteurs=connecteurs,
     )
     return dossier, bloc
 
