@@ -17,6 +17,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   `atelier-gardiens` le sont d'office) ; la vue Code le montre en tête, en gras, avec « · Atelier ». La carte et la vue lisent la même liste.
   Ce que la personne voit : le dépôt de l'Atelier en haut de ses projets. Premier pas de [`espace-code-atelier.md`](docs/vision/espace-code-atelier.md).
 
+- **Le suivi de l'Atelier dans la vue Code** : sous le projet de l'Atelier, un bloc « Suivi de l'Atelier » (replié par défaut, lu à l'ouverture) dit ce qui attend la personne,
+  les branches prêtes à proposer, les agents lancés et les défauts du registre, du plus grave au moins grave. « Corriger » ou « Vérifier » ouvre une conversation dans le projet
+  avec la mission déjà écrite : la personne la relit et l'envoie, rien n'est lancé d'ici. Un menu du projet permet de le désigner (ou non) comme celui de l'Atelier.
+  Commande `atelier_suivi_atelier` (lecture seule). Vu dans un navigateur sur un Atelier local à harnais factice, pas sur le pod.
+
 - **Proposer un changement de l'Atelier** (`atelier_proposer_changement`) : un agent décrit sa branche (commits, fichiers, zone de chacun, ce qu'il a vérifié et non vérifié)
   et la dépose dans « À valider ». Ce que la personne voit : une carte « Changement proposé » à relire. La commande ne pousse, ne fusionne et ne teste rien ;
   une branche `agent/*` qui touche la zone protégée est refusée ; l'inverse retire la proposition. Pas encore offerte aux agents du profil `code` : cela demande

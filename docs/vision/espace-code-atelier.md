@@ -65,19 +65,19 @@ surveiller). Dans l'espace Atelier, chaque étape devient un geste visible :
 
 | Étape | Ce que la personne voit | Classe | État |
 |---|---|---|---|
-| observer | « Ce que l'Atelier a remarqué » : défauts, alertes, mesures | lecture | [à construire] (tableau, étape 1 d'`auto-amelioration.md`) |
+| observer | « Suivi de l'Atelier » sous le projet : à valider, branches, agents lancés, défauts | lecture | **fait** (`atelier_suivi_atelier` et le bloc de la vue Code) ; les fins de lancement y figurent (faits bruts, étape 1 d'`auto-amelioration.md`) ; les permissions réglées restent à ajouter |
 | proposer | une carte « Changement proposé » : branche, commits, fichiers, zones, vérifié / non vérifié | réversible | **fait** : `atelier_proposer_changement` (hors profil `code` tant que `profils.py` ne l'ajoute pas) |
 | éprouver | verdict de la suite et de « Zones » | lecture | zones posées ; le reste en cours |
 | relire | la PR et ses fichiers protégés mis en évidence | personne | existe |
 | promouvoir | « Fusionner » et « Déployer » : boutons de la personne seule | **réservée** | geste humain |
-| surveiller | les mêmes mesures, avant et après | lecture | [à construire] |
+| surveiller | les mêmes mesures, avant et après | lecture | [à construire] : dépend du tableau de mesure |
 
 ## 6. Ordre
 
-1. Désigner le clone unique et le marquer système dans la vue Code (visible, peu de code).
-2. Générer le contexte des trois couches (lecture seule).
-3. La commande « proposer un changement » (branche, tests, zone, description), derrière « À valider ».
-4. Le résumé de suivi en tête du projet, tiré du journal et des mesures.
+1. ~~Désigner le clone unique et le marquer système dans la vue Code~~ : fait (menu du projet, en tête de liste).
+2. ~~Générer le contexte des trois couches~~ : fait.
+3. ~~La commande « proposer un changement »~~ : fait (`atelier_proposer_changement`).
+4. ~~Le suivi sous le projet~~ : fait ; reste à y brancher les mesures (fins de lancement, permissions réglées).
 5. La voie de livraison de la PR, après la seconde identité GitHub (décision de la personne).
 
 Les lots 1 à 4 sont en zone cadrée ou libre ; le lot 5 touche l'authentification (zone protégée).

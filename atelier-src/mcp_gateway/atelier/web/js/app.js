@@ -81,6 +81,7 @@ function createApp() {
     newProject: projectActions.newProject,
     startRenameProject: projectActions.startRename,
     archiveProject: projectActions.archiveProject,
+    designerSysteme: projectActions.designerSysteme,
     basculerArchives: projectActions.basculerArchives,
     deleteProject: projectActions.deleteProject,
     cancelRenameProject: projectActions.cancelRename,
