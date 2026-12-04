@@ -330,6 +330,7 @@ session de l'interface est « la personne ».
 | mémoire | `atelier_rappel`, `atelier_fiche` | lecture | | oui (son projet) |
 | | `atelier_memoire` | lecture | | |
 | | `atelier_memoire_proposer` | reversible | `atelier_a_valider_refuser` | |
+| | `atelier_proposer_changement` | reversible | `atelier_a_valider_refuser` | décrit une branche du projet de l'Atelier (commits, fichiers, zones) dans « À valider » ; ne pousse ni ne fusionne ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
 | | `atelier_memoire_retenir`, `_corriger`, `_oublier` | **reservee** | oublier / corriger / retenir | |
 | agent | `atelier_agent_creer` | reversible | `atelier_agent_supprimer` | |
 | | `atelier_agent_modifier` | reversible | elle-même | |

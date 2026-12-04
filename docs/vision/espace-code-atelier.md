@@ -66,7 +66,7 @@ surveiller). Dans l'espace Atelier, chaque étape devient un geste visible :
 | Étape | Ce que la personne voit | Classe | État |
 |---|---|---|---|
 | observer | « Ce que l'Atelier a remarqué » : défauts, alertes, mesures | lecture | [à construire] (tableau, étape 1 d'`auto-amelioration.md`) |
-| proposer | une carte « Proposition » : branche, tests, description, zone touchée | réversible | [à construire] (une commande, pas cinq appels) |
+| proposer | une carte « Changement proposé » : branche, commits, fichiers, zones, vérifié / non vérifié | réversible | **fait** : `atelier_proposer_changement` (hors profil `code` tant que `profils.py` ne l'ajoute pas) |
 | éprouver | verdict de la suite et de « Zones » | lecture | zones posées ; le reste en cours |
 | relire | la PR et ses fichiers protégés mis en évidence | personne | existe |
 | promouvoir | « Fusionner » et « Déployer » : boutons de la personne seule | **réservée** | geste humain |
