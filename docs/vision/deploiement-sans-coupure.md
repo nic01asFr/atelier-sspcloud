@@ -34,7 +34,8 @@
      envoie `SIGUSR1` à la nouvelle puis `SIGTERM` à l'ancienne, et la retire si la sonde ne répond pas
      (retour arrière : l'ancienne n'a rien perdu) ;
    - un délai de grâce du pod (chart) au moins égal à `ATELIER_ARRET_ATTENTE_S`.
-   Je n'y ai pas touché : `install/atelier-init.sh` et `charts/**` sont protégés.
+   Le geste lui-même est écrit : [`docs/exploitation/relever-atelier.py`](../exploitation/relever-atelier.py), mode d'emploi dans [`relever.md`](../exploitation/relever.md).
+   Je n'ai pas touché au lancement : `install/atelier-init.sh` et `charts/**` sont protégés.
 
 ## Ce qui n'est pas réglé
 

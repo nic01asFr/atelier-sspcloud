@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le script de relève** (`docs/exploitation/relever-atelier.py`, mode d'emploi `relever.md`) : lance la nouvelle version à l'écart avec l'environnement de l'ancienne, vérifie `/health`,
+  bascule, puis laisse l'ancienne finir ses tours ; si la nouvelle ne répond pas, elle est retirée et rien n'est perdu. Geste de la personne, pas encore branché au lancement du pod.
+
 - **La relève : une version plus récente prend la suite sans couper les tours** (`app --releve`, `--sonde-port`, `SIGUSR1`) : l'Atelier peut écouter sur des
   prises partagées ; le suivant démarre à l'écart, se vérifie, puis prend les nouvelles connexions pendant que l'ancien finit les siennes. Désactivée par défaut ;
   le lancement du pod (zone protégée) reste à adapter, voir [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md). Ce que la personne voit : rien pour l'instant.

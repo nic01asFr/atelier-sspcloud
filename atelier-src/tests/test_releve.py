@@ -82,3 +82,62 @@ def test_la_nouvelle_version_prend_la_suite_sans_trou(tmp_path: Path) -> None:
 def test_sonde_sans_releve_est_refusee(tmp_path: Path) -> None:
     p = _lancer(tmp_path, _port(), "--sonde-port", "9")
     assert p.wait(timeout=30) != 0
+
+
+SCRIPT = RACINE.parent / "docs" / "exploitation" / "relever-atelier.py"
+
+
+def _relever(tmp_path: Path, public: int, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        [sys.executable, str(SCRIPT), "--port", str(public), "--journal", str(tmp_path / "relève.log"),
+         "--attente-ancien", "30", *args],
+        capture_output=True, text=True, timeout=120,
+    )
+
+
+def test_le_script_releve_l_ancien_et_le_port_reste_servi(tmp_path: Path) -> None:
+    public = _port()
+    ancien = _lancer(tmp_path, public, "--releve")
+    try:
+        assert _attendre(lambda: _vivant(public))
+        simul = _relever(tmp_path, public, "--simulation")
+        assert simul.returncode == 0 and ancien.poll() is None, simul.stderr
+        fait = _relever(tmp_path, public)
+        assert fait.returncode == 0, fait.stdout + fait.stderr
+        assert ancien.poll() is not None, "l'ancien aurait dû s'arrêter"
+        assert _attendre(lambda: _vivant(public)), "le nouveau doit servir le port public"
+    finally:
+        if ancien.poll() is None:
+            ancien.kill()
+        # le nouveau est détaché : on l'arrête par son port
+        import re
+        for d in Path("/proc").iterdir():
+            if d.name.isdigit():
+                try:
+                    c = (d / "cmdline").read_bytes().decode().split("\0")
+                except OSError:
+                    continue
+                if "mcp_gateway.atelier.app" in c and str(public) in c:
+                    os.kill(int(d.name), signal.SIGKILL)
+
+
+def test_le_script_ne_touche_pas_a_l_ancien_si_le_nouveau_ne_repond_pas(tmp_path: Path) -> None:
+    public = _port()
+    ancien = _lancer(tmp_path, public, "--releve")
+    try:
+        assert _attendre(lambda: _vivant(public))
+        occupe = socket.socket()
+        occupe.bind(("127.0.0.1", 0))  # une sonde déjà prise : le nouveau ne peut pas démarrer
+        occupe.listen()
+        port_pris = occupe.getsockname()[1]
+        rate = _relever(tmp_path, public, "--sonde-port", str(port_pris), "--delai-sonde", "6")
+        occupe.close()
+        assert rate.returncode == 1, rate.stdout + rate.stderr
+        assert ancien.poll() is None and _vivant(public), "l'ancien doit rester en service"
+    finally:
+        ancien.kill()
+
+
+def test_rien_a_relever_sans_ancien_en_releve(tmp_path: Path) -> None:
+    r = _relever(tmp_path, _port(), "--simulation")
+    assert r.returncode == 2
