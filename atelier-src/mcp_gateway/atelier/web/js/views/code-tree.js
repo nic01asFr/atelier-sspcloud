@@ -226,7 +226,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
       titleBtn = document.createElement("button");
       titleBtn.type = "button";
       titleBtn.className = "project-title";
-      const range = project.archived ? " · rangé" : "";
+      const range = project.archived ? " · rangé" : project.systeme ? " · Atelier" : "";
       // Le nom passe en texte, jamais en HTML : un projet nommé « <img …> »
       // s'interprétait dans la barre latérale.
       const nom = document.createElement("span");
@@ -236,6 +236,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
       titleBtn.title = `${project.title || project.slug}
 ${project.path} (${project.slug})`;
       titleBtn.classList.toggle("project-archived", !!project.archived);
+      titleBtn.classList.toggle("project-systeme", !!project.systeme);
       titleBtn.addEventListener("click", () => {
         S.ensureExpanded(state, project.slug);
         S.setSlug(state, project.slug);

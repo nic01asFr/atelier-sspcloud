@@ -90,8 +90,14 @@ Les lots 1 à 4 sont en zone cadrée ou libre ; le lot 5 touche l'authentificati
   d'extension une fois, proprement ; la personnalisation reste une donnée.
 - **Le contexte ne remplace pas la lecture** du code et des documents ; il oriente, il ne tranche pas.
 
-## 8. Questions pour la personne
+## 8. Décisions (04/12)
 
-1. Le projet « Atelier » en tête de la vue Code, visible de tous les profils, ou réservé à toi ?
-2. Le suivi (couche 3) en simple lecture, ou avec des gestes (« rouvrir ce défaut », « lancer ce correctif ») ?
-3. Une seconde identité GitHub pour la livraison des PR ?
+Tranchées par la personne : le suivi se fait **avec des gestes** (rouvrir un défaut, lancer un correctif ; chacun
+passe par « À valider » quand il engage). Le reste lui a été laissé : choix retenus, à corriger si besoin.
+
+- **Visibilité** : le projet « Atelier » est visible dans la vue Code pour la personne ; les gestes qui modifient
+  restent à la personne ou à un agent du profil `code` sous « À valider ». Un profil Assistant ne le modifie pas.
+- **Désignation** : un geste de la personne (`systeme` sur le projet), réversible ; `atelier` et `atelier-gardiens`
+  le sont d'office.
+- **Seconde identité GitHub** : oui, retenue comme cible (compte ou App sans droit de fusion) ; elle est en zone
+  protégée et se pose par la personne.

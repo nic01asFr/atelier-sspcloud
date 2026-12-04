@@ -3659,6 +3659,7 @@ select option {
 /* Rangé : présent, mais en retrait — on doit pouvoir le retrouver sans le
    confondre avec ce sur quoi on travaille. */
 .project-title.project-archived { color: var(--texte-3); font-style: italic; }
+.project-title.project-systeme .project-title-texte { font-weight: 600; }
 .tree-archives[aria-pressed="true"] { background: var(--surface-3); }
 
 /* ── Panneau « Applications » du projet (views/applications.js) ──────── */

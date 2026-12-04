@@ -67,7 +67,7 @@ DELAI_CACHE_S = 20.0
 DELAI_HTTP_S = 5.0
 
 PORT_GARDIENS = 8791
-PROJETS_SYSTEME = frozenset({"atelier", "atelier-gardiens"})
+from mcp_gateway.atelier.projects import PROJETS_SYSTEME  # noqa: E402  (une seule liste)
 
 # Les états d'une création serveur qui occupent une place (superviseur).
 CREATION_EN_MARCHE = frozenset({"demarrage", "pret", "redemarrage"})

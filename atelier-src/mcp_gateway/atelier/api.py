@@ -336,6 +336,7 @@ class PublishBody(BaseModel):
 class PatchProjectBody(BaseModel):
     title: str | None = None
     archived: bool | None = None
+    systeme: bool | None = None
 
 
 class ProjectMcpBody(BaseModel):
@@ -1359,7 +1360,7 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         try:
-            rec = projects.patch(slug, title=body.title, archived=body.archived)
+            rec = projects.patch(slug, title=body.title, archived=body.archived, systeme=body.systeme)
         except KeyError:
             raise HTTPException(404, "project not found") from None
         except ValueError as exc:

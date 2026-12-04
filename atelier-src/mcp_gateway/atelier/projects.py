@@ -27,6 +27,11 @@ _SKIP_DIRS = frozenset({".git", ".wikichat", ".claude", ".vscode", "node_modules
 # faire réapparaître le dossier.
 MARQUEUR_AGENT = ".atelier-agent"
 
+# Les projets que l'Atelier tient pour les siens : son propre code, ses gardiens.
+# La personne peut en désigner d'autres (`systeme` dans la fiche du projet) ; la
+# carte et la vue Code lisent la même réponse.
+PROJETS_SYSTEME = frozenset({"atelier", "atelier-gardiens"})
+
 
 @dataclass
 class ProjectRecord:
@@ -40,6 +45,8 @@ class ProjectRecord:
     # L'interface a besoin de le savoir pour le montrer autrement et proposer
     # de le ressortir — sans quoi archiver revient à perdre.
     archived: bool = False
+    # Projet de l'Atelier lui-même : montré en tête, avec ses gestes propres.
+    systeme: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -166,10 +173,16 @@ class ProjectStore:
                         created_at=str(entry.get("created_at") or ""),
                         updated_at=str(entry.get("updated_at") or ""),
                         archived=range,
+                        systeme=bool(entry.get("systeme")) or slug in PROJETS_SYSTEME,
                     )
                 )
 
-        out.sort(key=lambda p: (0 if p.kind == "assistant" else 1, p.title.lower()))
+        out.sort(
+            key=lambda p: (
+                0 if p.kind == "assistant" else 1 if p.systeme else 2,
+                p.title.lower(),
+            )
+        )
         return out
 
     def create(
@@ -237,6 +250,7 @@ class ProjectStore:
         *,
         title: str | None = None,
         archived: bool | None = None,
+        systeme: bool | None = None,
     ) -> ProjectRecord:
         meta = self._load_meta()
         projects = meta.setdefault("projects", {})
@@ -253,6 +267,8 @@ class ProjectStore:
                 self._titre_dans_projet_json(slug, t)
         if archived is not None:
             entry["archived"] = bool(archived)
+        if systeme is not None:
+            entry["systeme"] = bool(systeme)
         entry["updated_at"] = self._now()
         projects[slug] = entry
         self._save_meta(meta)
@@ -273,6 +289,8 @@ class ProjectStore:
             path=str(path),
             created_at=str(entry.get("created_at") or ""),
             updated_at=str(entry.get("updated_at") or ""),
+            archived=bool(entry.get("archived")),
+            systeme=bool(entry.get("systeme")) or slug in PROJETS_SYSTEME,
         )
 
     def _titre_dans_projet_json(self, slug: str, titre: str) -> None:
