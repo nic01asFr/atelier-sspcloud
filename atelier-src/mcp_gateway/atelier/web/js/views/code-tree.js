@@ -4,6 +4,7 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { showContextMenu } from "../ui/context-menu.js";
 import { icone } from "../ui/icones.js";
+import { creerSuivi } from "./suivi-atelier.js";
 
 /**
  * Ce que l'arbre montre, réduit à une chaîne : deux rendus de même empreinte
@@ -25,7 +26,7 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
   const session = (x) =>
     [x.session_id, x.title || "", x.state || "", x.turns ?? "", x.attend_une_decision ? 1 : 0].join("~");
   for (const p of projets) {
-    lignes.push(["P", p.slug, p.title || "", p.archived ? 1 : 0, p.path || ""].join("~"));
+    lignes.push(["P", p.slug, p.title || "", p.archived ? 1 : 0, p.systeme ? 1 : 0, p.path || ""].join("~"));
     if (state.expandedSlugs.has(p.slug)) for (const x of sessionsDe(p.slug)) lignes.push(session(x));
   }
   for (const x of orphelines) lignes.push("O" + session(x));
@@ -41,6 +42,8 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
  */
 export function createCodeTreeView(ctx) {
   const { state, render, writeQuery, actions } = ctx;
+  // Le suivi de l'Atelier a son propre état (ouvert, lu) : il redessine l'arbre de force.
+  const suivi = creerSuivi({ actions, rerender: () => renderProjectTree({ forcer: true }) });
 
   // Contrat de pastilles commun : au repos / en reponse / en erreur. Le texte
   // vient de la même table que la ligne de dessous, pour qu'ils ne se
@@ -226,7 +229,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
       titleBtn = document.createElement("button");
       titleBtn.type = "button";
       titleBtn.className = "project-title";
-      const range = project.archived ? " · rangé" : "";
+      const range = project.archived ? " · rangé" : project.systeme ? " · Atelier" : "";
       // Le nom passe en texte, jamais en HTML : un projet nommé « <img …> »
       // s'interprétait dans la barre latérale.
       const nom = document.createElement("span");
@@ -236,6 +239,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
       titleBtn.title = `${project.title || project.slug}
 ${project.path} (${project.slug})`;
       titleBtn.classList.toggle("project-archived", !!project.archived);
+      titleBtn.classList.toggle("project-systeme", !!project.systeme);
       titleBtn.addEventListener("click", () => {
         S.ensureExpanded(state, project.slug);
         S.setSlug(state, project.slug);
@@ -264,6 +268,8 @@ ${project.path} (${project.slug})`;
     head.appendChild(titleBtn);
     head.appendChild(newSession);
     block.appendChild(head);
+
+    if (expanded && project.systeme) block.appendChild(suivi.bloc(project));
 
     if (expanded) {
       const ul = document.createElement("ul");
@@ -316,6 +322,9 @@ ${project.path} (${project.slug})`;
         action: () => actions.openVscode(project.slug, null),
       },
       { label: "Renommer le projet", action: () => actions.startRenameProject(project) },
+      project.systeme
+        ? { label: "Ne plus traiter comme l'Atelier", action: () => actions.designerSysteme(project, false) }
+        : { label: "C'est le projet de l'Atelier", action: () => actions.designerSysteme(project, true) },
       project.archived
         ? { label: "Ressortir le projet", action: () => actions.archiveProject(project, false) }
         : { label: "Ranger le projet", action: () => actions.archiveProject(project, true) },

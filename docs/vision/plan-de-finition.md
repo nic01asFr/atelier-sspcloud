@@ -384,7 +384,7 @@ rotation, journal, quotas, rappels signés) ; (2) **adaptateur de canal commun**
 (3) adaptateur **Tchap / Matrix** (règles message direct, mention, fil ; IAM par domaine ; pièces jointes ; E2E traité explicitement), **Telegram**, **webhook générique signé** ;
 (4) canal **lié** par la personne (appairage), trois niveaux de confiance, message de canal = entrée à autorité limitée, jamais d'accord ; (5) secrets dans le coffre, isolation par dossier ;
 (6) interface : liaisons de canaux, état, plafonds. **Preuve.** Un message d'un inconnu ne lance rien ; un message de canal ne confirme aucune action ; un webhook non signé ou rejoué est refusé.
-**Effort** L. **Dépend de** lots 1, 2 bis, 3 bis, 3 ter. **Base** : le contrat de canal de Colaig v3 (lu le 11/11, `cible.md` § 5 quinquies.1) ; à trancher d'abord : adaptateurs repris dans une brique `atelier-canaux`, ou Colaig v3 rattaché comme service.
+**Effort** L. **Dépend de** lots 1, 2 bis, 3 bis, 3 ter. **Base** : le contrat de canal de Colaig v3 (lu le 11/11, `cible.md` § 5 quinquies.1) ; tranché le 03/12 : adaptateurs repris dans une brique propre `atelier-canaux` (autonome, sans service rattaché).
 
 ### Lot 3 septies · Les types d'agents de la page Agents, et le cadre conversationnel multicanal (type Colaig)
 

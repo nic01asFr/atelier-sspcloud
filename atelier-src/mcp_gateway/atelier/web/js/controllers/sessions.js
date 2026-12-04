@@ -136,6 +136,18 @@ export function createSessionActions(ctx) {
     render();
   }
 
+  /** Une conversation neuve dans le projet, mission déjà écrite : la personne la relit et l'envoie. */
+  function newSessionWithDraft(slug, texte) {
+    newSessionForSlug(slug);
+    requestAnimationFrame(() => {
+      const champ = document.getElementById("composer-input");
+      if (!champ) return;
+      champ.value = texte || "";
+      champ.dispatchEvent(new Event("input", { bubbles: true }));
+      champ.focus();
+    });
+  }
+
   function startRenameSession(session) {
     S.setEditingSessionId(state, session.session_id);
     render();
@@ -217,6 +229,7 @@ export function createSessionActions(ctx) {
     abandonnerLOuverture,
     selectSession,
     newSessionForSlug,
+    newSessionWithDraft,
     startRenameSession,
     cancelRenameSession,
     commitRenameSession,

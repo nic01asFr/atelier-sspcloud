@@ -9,6 +9,9 @@ image:
 service:
   port: 8787
 
+# Temps laissé à l'arrêt pour que les tours en cours finissent (ATELIER_ARRET_ATTENTE_S + une marge).
+terminationGracePeriodSeconds: 330
+
 ingress:
   enabled: true
   # Injecté par Onyxia : user-<idep>-atelier.<domaine>

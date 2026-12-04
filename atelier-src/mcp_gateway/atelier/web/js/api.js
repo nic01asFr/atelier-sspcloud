@@ -1453,6 +1453,30 @@ export async function executerCommande(nom, args = {}) {
   return corps;
 }
 
+/**
+ * Le premier appel d'une commande engageante : rend l'aperçu et son jeton sans rien faire.
+ * `{statut: "apercu", resultat: {apercu, confirmation}}` ; la personne dit « Oui » par `confirmerCommande`.
+ */
+export async function apercuDeCommande(nom, args = {}) {
+  const res = await fetch(`/v1/commandes/${encodeURIComponent(nom)}`, {
+    method: "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ arguments: args }),
+  });
+  let corps = null;
+  try {
+    corps = await res.clone().json();
+  } catch {
+    corps = null;
+  }
+  if (!corps) await parseError(res);
+  if (corps.statut !== "apercu") {
+    const raison = corps?.resultat?.erreur || corps?.detail || corps?.statut;
+    throw new Error(typeof raison === "string" ? raison : JSON.stringify(raison));
+  }
+  return corps.resultat || corps.charge || corps;
+}
+
 /** Les noms des secrets qu'on peut accorder, jamais leurs valeurs. */
 export async function listerNomsDesSecrets() {
   const res = await fetch("/v1/secrets/noms", { headers: jsonHeaders() });
@@ -1666,4 +1690,11 @@ export async function lireDepotsGithub(recherche = "", actualiser = false) {
   const res = await fetch(`/v1/github/depots${q.toString() ? `?${q}` : ""}`, { headers: jsonHeaders() });
   if (!res.ok) await parseError(res);
   return res.json();
+}
+
+// L'empreinte de l'interface servie : change quand un fichier de `web/` change.
+export async function empreinteInterface() {
+  const res = await fetch("/v1/ui/version", { headers: jsonHeaders() });
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json()).empreinte || "";
 }

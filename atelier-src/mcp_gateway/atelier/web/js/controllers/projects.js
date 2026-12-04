@@ -100,6 +100,17 @@ export function createProjectActions(ctx) {
     render();
   }
 
+  /** Désigne le projet comme celui de l'Atelier (en tête, avec son suivi) ; réversible. */
+  async function designerSysteme(project, oui = true) {
+    try {
+      await api.patchProject(state.token, project.slug, { systeme: oui });
+      await refreshProjects(state);
+    } catch (err) {
+      S.setError(state, err.message || String(err));
+    }
+    render();
+  }
+
   /** Le projet sort de la liste ; son dossier et son code restent intacts. */
   async function archiveProject(project, ranger = true) {
     try {
@@ -150,6 +161,7 @@ export function createProjectActions(ctx) {
     cancelRename,
     commitRename,
     archiveProject,
+    designerSysteme,
     basculerArchives,
     deleteProject,
   };

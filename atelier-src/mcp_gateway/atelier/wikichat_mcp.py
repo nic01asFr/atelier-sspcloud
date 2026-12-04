@@ -38,6 +38,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from mcp_gateway.atelier.config import AtelierSettings
+from mcp_gateway.atelier.identite_wikichat import noms_generiques
 
 log = logging.getLogger("atelier.wikichat_mcp")
 
@@ -47,7 +48,6 @@ PONT = "wikichat-mcp-stdio.mjs"
 # `atelier` : wikichat le tient pour générique (`WIKICHAT_NOMS_GENERIQUES`) et
 # une connexion sans nom attend sans réponse.
 NOM_PASSERELLE = "passerelle-atelier"
-NOMS_GENERIQUES = frozenset({"", "atelier"})
 _PORT_PAR_DEFAUT = 3777
 _HOTES_LOCAUX = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
@@ -137,7 +137,7 @@ def url_de_la_passerelle(url: str) -> str:
     base, _, requete = url.partition("?")
     parties = [p for p in requete.split("&") if p]
     agents = [p for p in parties if p.startswith("agent=")]
-    if agents and agents[0].split("=", 1)[1].strip().lower() not in NOMS_GENERIQUES:
+    if agents and agents[0].split("=", 1)[1].strip().lower() not in noms_generiques() | {""}:
         return url
     garde = [p for p in parties if not p.startswith("agent=")]
     return base + "?" + "&".join([f"agent={quote(NOM_PASSERELLE, safe='')}", *garde])

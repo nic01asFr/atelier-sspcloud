@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import queue
 import re
 import secrets
@@ -20,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier.drain import attendre_les_tours
+from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
 from mcp_gateway.atelier.auth import (
     ENTETE_INTERFACE,
@@ -336,6 +339,7 @@ class PublishBody(BaseModel):
 class PatchProjectBody(BaseModel):
     title: str | None = None
     archived: bool | None = None
+    systeme: bool | None = None
 
 
 class ProjectMcpBody(BaseModel):
@@ -580,6 +584,33 @@ def _reglages_code_server_au_demarrage(settings: AtelierSettings) -> None:
         log.warning("réglages de code-server non écrits : %s", exc)
 
 
+# Les routes qui changent la configuration de la personne sans passer par une commande : chacune laisse
+# un état dans l'historique de l'instance (`instance_git.py`).
+_ROUTES_DE_CONFIGURATION = ("/v1/projects", "/v1/fournisseurs", "/v1/meta", "/v1/mcp")
+
+
+def _versionner_l_instance(app: FastAPI, settings: AtelierSettings) -> None:
+    from mcp_gateway.atelier import instance_git
+
+    if not instance_git.actif():
+        return
+
+    @app.middleware("http")
+    async def noter_la_configuration(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = await call_next(request)
+        chemin = request.url.path or ""
+        if request.method in {"PATCH", "PUT", "POST", "DELETE"} and response.status_code < 400 and \
+                chemin.startswith(_ROUTES_DE_CONFIGURATION):
+            # Après la réponse, hors de la boucle : l'historique ne ralentit jamais le geste.
+            asyncio.get_running_loop().run_in_executor(
+                None, lambda: instance_git.noter(settings, f"{request.method} {chemin}", acteur="personne")
+            )
+        return response
+
+    # L'état de départ : le premier commit d'une instance qui n'en avait pas.
+    threading.Thread(target=instance_git.noter, args=(settings, "Démarrage de l'Atelier"), daemon=True).start()
+
+
 def build_app(
     *,
     settings: AtelierSettings | None = None,
@@ -696,7 +727,8 @@ def build_app(
         # Les groupes laissés par un Atelier mort sans rien arrêter, puis la
         # surveillance des applications.
         try:
-            await service_apps.superviseur.nettoyer_orphelins()
+            if os.environ.get("ATELIER_RELEVE_EN_COURS") != "1":
+                await service_apps.superviseur.nettoyer_orphelins()
         except OSError as exc:
             log.warning("applications orphelines : %s", exc)
         service_apps.superviseur.lancer()
@@ -713,6 +745,9 @@ def build_app(
                 app.state.notifieur.surveiller_les_alertes(lire_les_alertes)
             )
         yield
+        # Les tours en cours finissent avant l'extinction (borné par `arret_attente_s`).
+        if settings.arret_attente_s > 0:
+            await attendre_les_tours(app.state.harness, app.state.store, settings.arret_attente_s)
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
             try:
@@ -1359,7 +1394,7 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         try:
-            rec = projects.patch(slug, title=body.title, archived=body.archived)
+            rec = projects.patch(slug, title=body.title, archived=body.archived, systeme=body.systeme)
         except KeyError:
             raise HTTPException(404, "project not found") from None
         except ValueError as exc:
@@ -3097,6 +3132,10 @@ def build_app(
         if js_dir.is_dir():
             app.mount("/js", StaticFiles(directory=js_dir), name="atelier-js")
 
+        @app.get("/v1/ui/version", include_in_schema=False)
+        def version_interface(_owner: str = Depends(require_owner)) -> dict[str, str]:
+            return {"empreinte": empreinte_interface(WEB_DIR)}
+
         @app.middleware("http")
         async def no_store_static_ui(request: Request, call_next):  # type: ignore[no-untyped-def]
             response = await call_next(request)
@@ -3105,4 +3144,5 @@ def build_app(
                 response.headers["Cache-Control"] = "no-store"
             return response
 
+    _versionner_l_instance(app, settings)
     return app

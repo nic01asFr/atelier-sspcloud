@@ -33,6 +33,10 @@ def _maison_jetable(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytes
     maison = tmp_path_factory.mktemp("maison")
     monkeypatch.setenv("HOME", str(maison))
     monkeypatch.setenv("USERPROFILE", str(maison))
+    # L'historique de l'instance a ses propres tests ; ailleurs il ne créerait qu'un dépôt de plus par test.
+    monkeypatch.setenv("ATELIER_INSTANCE_GIT", "0")
+    # Un arrêt de test ne doit pas attendre des tours : le délai d'arrêt est testé à part.
+    monkeypatch.setenv("ATELIER_ARRET_ATTENTE_S", "0")
     return maison
 
 

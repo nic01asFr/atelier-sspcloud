@@ -15,6 +15,8 @@ spec:
       labels:
         {{- include "atelier.selectorLabels" . | nindent 8 }}
     spec:
+      # Au moins `ATELIER_ARRET_ATTENTE_S` (300 s) : à l'arrêt, l'Atelier laisse finir les tours en cours.
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds | default 330 }}
       securityContext:
         fsGroup: 100
       {{- if .Values.persistence.enabled }}

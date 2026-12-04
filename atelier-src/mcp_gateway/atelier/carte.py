@@ -67,7 +67,7 @@ DELAI_CACHE_S = 20.0
 DELAI_HTTP_S = 5.0
 
 PORT_GARDIENS = 8791
-PROJETS_SYSTEME = frozenset({"atelier", "atelier-gardiens"})
+from mcp_gateway.atelier.projects import PROJETS_SYSTEME  # noqa: E402  (une seule liste)
 
 # Les états d'une création serveur qui occupent une place (superviseur).
 CREATION_EN_MARCHE = frozenset({"demarrage", "pret", "redemarrage"})
@@ -211,6 +211,7 @@ def lire_projets(projects: Any) -> list[dict[str, Any]]:
                 "titre": p.title,
                 "kind": p.kind,
                 "range": bool(p.archived),
+                "systeme": bool(getattr(p, "systeme", False)),
                 "chemin": str(chemin),
                 "cree_le": p.created_at or None,
                 "maj": p.updated_at or None,
@@ -392,6 +393,8 @@ def assembler(
     """La carte complète : la couche wikichat (si elle est là) et celle de l'Atelier."""
     maintenant_s = maintenant_s if maintenant_s is not None else time.time()
     systeme = set(systeme) | ({assistant} if assistant else set())
+    # Ceux que la personne a désignés dans la vue Code (`systeme` de la fiche du projet).
+    systeme |= {p["slug"] for p in couche.projets if p.get("systeme")}
     seuil_actif = maintenant_s - ACTIF_JOURS * 86400
 
     # 1. Les projets : wikichat d'abord, dans son ordre ; l'Atelier joint par le slug.

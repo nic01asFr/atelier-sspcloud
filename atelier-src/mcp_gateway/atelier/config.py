@@ -182,6 +182,8 @@ class AtelierSettings(BaseSettings):
     cli_processus_vivant: bool = True
     cli_inactivite_s: int = 600
     cli_processus_max: int = 3
+    # À l'arrêt du service : combien de secondes laisser aux tours en cours pour finir (0 = couper tout de suite).
+    arret_attente_s: int = 300
     effort: str = ""
     default_model: str = ""  # vide = laisser le CLI / settings décider
     default_slug: str = "default"

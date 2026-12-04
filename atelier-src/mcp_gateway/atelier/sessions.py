@@ -1323,12 +1323,15 @@ class SessionStore:
         le coordinateur rattache une session à son canal-projet d'après son
         dossier de travail.
         """
-        if (rec.nom_wikichat or "").strip():
-            return rec.nom_wikichat.strip()
-        # Jamais `atelier` : wikichat tient ce nom pour générique. Sans slug,
-        # celui du projet par défaut, là où la conversation travaille alors.
-        slug = (rec.slug or "").strip() or self.settings.default_slug
-        return f"{slug}-{rec.session_id[:6]}"
+        # La règle est unique : `identite_wikichat`. Sans slug, celui du projet
+        # par défaut, là où la conversation travaille alors.
+        from mcp_gateway.atelier.identite_wikichat import nom_de_conversation
+
+        return nom_de_conversation(
+            slug=(rec.slug or "").strip() or self.settings.default_slug,
+            session_id=rec.session_id,
+            nom_choisi=rec.nom_wikichat or "",
+        )
 
     def _mode_du_tour(self, rec: SessionRecord, claude_cli_id: str) -> str:
         from mcp_gateway.atelier.modes_permission import mode_resolu, rafraichir_la_conversation

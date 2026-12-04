@@ -13,6 +13,54 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le conteneur permet la relève** (`install/atelier-init.sh`, chart) : l'Atelier se lance avec `--releve`, le conteneur reste vivant tant qu'un Atelier tourne et relaie l'arrêt ;
+  le chart laisse 330 s à l'arrêt pour que les tours finissent. **Zone protégée : à relire avec attention.** Ce que la personne voit : rien, jusqu'à la première relève.
+
+- **Le script de relève** (`docs/exploitation/relever-atelier.py`, mode d'emploi `relever.md`) : lance la nouvelle version à l'écart avec l'environnement de l'ancienne, vérifie `/health`,
+  bascule, puis laisse l'ancienne finir ses tours ; si la nouvelle ne répond pas, elle est retirée et rien n'est perdu. Geste de la personne, pas encore branché au lancement du pod.
+
+- **La relève : une version plus récente prend la suite sans couper les tours** (`app --releve`, `--sonde-port`, `SIGUSR1`) : l'Atelier peut écouter sur des
+  prises partagées ; le suivant démarre à l'écart, se vérifie, puis prend les nouvelles connexions pendant que l'ancien finit les siennes. Désactivée par défaut ;
+  le lancement du pod (zone protégée) reste à adapter, voir [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md). Ce que la personne voit : rien pour l'instant.
+
+- **À l'arrêt, les tours en cours finissent avant l'extinction** (`drain.py`, réglage `ATELIER_ARRET_ATTENTE_S`, 300 s par défaut, 0 = couper tout de suite) :
+  un redémarrage ne coupe plus d'emblée ce qu'un agent faisait ; passé le délai, ce qui est coupé est journalisé. Ce que la personne voit : rien, sauf
+  qu'un agent en plein travail a le temps de finir. Plan complet et ce qui reste (bascule bleu/vert, zone protégée) : [`deploiement-sans-coupure.md`](docs/vision/deploiement-sans-coupure.md).
+
+- **L'interface prévient quand une version plus récente est servie** (`/v1/ui/version`, empreinte des fichiers de `web/`) : une bannière « Recharger »
+  s'affiche une fois, la page ne se recharge jamais seule et la saisie en cours n'est pas coupée. Ce que la personne voit : une bannière, quand l'interface
+  change sur le pod. Étape 1 d'un déploiement sans coupure ; les agents détachés du service et la bascule bleu/vert restent à faire.
+
+- **Un projet « Atelier » en tête de la vue Code** : un projet peut être désigné système (`systeme`, réversible ; `atelier` et
+  `atelier-gardiens` le sont d'office) ; la vue Code le montre en tête, en gras, avec « · Atelier ». La carte et la vue lisent la même liste.
+  Ce que la personne voit : le dépôt de l'Atelier en haut de ses projets. Premier pas de [`espace-code-atelier.md`](docs/vision/espace-code-atelier.md).
+
+- **L'historique de la configuration de l'Atelier** ([`instance-versionnee.md`](docs/vision/instance-versionnee.md)) : un dépôt git local, `~/work/instance/`, garde chaque changement de
+  l'affichage, des projets (rangé, système), des connecteurs du pool et des fournisseurs de modèles, sans aucune clé (liste blanche de champs, puis contrôle des motifs de jeton
+  avant chaque commit). Ce que la personne voit : Réglages, « Historique de ma configuration », avec « Revenir à cet état » (la différence, puis son « Oui » ; l'état d'avant est
+  gardé). Commandes `atelier_instance_historique` et `atelier_instance_restaurer`. Coupé par `ATELIER_INSTANCE_GIT=0`. Agents planifiés et sauvegarde hors du volume : pas encore.
+
+- **Le suivi de l'Atelier dans la vue Code** : sous le projet de l'Atelier, un bloc « Suivi de l'Atelier » (replié par défaut, lu à l'ouverture) dit ce qui attend la personne,
+  les branches prêtes à proposer, les agents lancés et les défauts du registre, du plus grave au moins grave. « Corriger » ou « Vérifier » ouvre une conversation dans le projet
+  avec la mission déjà écrite : la personne la relit et l'envoie, rien n'est lancé d'ici. Un menu du projet permet de le désigner (ou non) comme celui de l'Atelier.
+  Commande `atelier_suivi_atelier` (lecture seule). Vu dans un navigateur sur un Atelier local à harnais factice, pas sur le pod.
+
+- **Proposer un changement de l'Atelier** (`atelier_proposer_changement`) : un agent décrit sa branche (commits, fichiers, zone de chacun, ce qu'il a vérifié et non vérifié)
+  et la dépose dans « À valider ». Ce que la personne voit : une carte « Changement proposé » à relire. La commande ne pousse, ne fusionne et ne teste rien ;
+  une branche `agent/*` qui touche la zone protégée est refusée ; l'inverse retire la proposition. Pas encore offerte aux agents du profil `code` : cela demande
+  une ligne dans `commandes/profils.py` (zone protégée), à faire par la personne.
+
+- **L'agent qui travaille sur l'Atelier sait ce qu'il fait** : quand le projet est désigné système, son contexte ajoute une section à trois couches
+  (le noyau et ses zones protégées, l'instance et ses connecteurs, où lire le suivi), sans valeur vivante ni secret. La carte reconnaît aussi
+  les projets que tu désignes. Rien de nouveau à l'écran ; l'agent est mieux orienté.
+
+- **Une seule règle pour le nom d'une conversation côté wikichat** (`identite_wikichat.py`) : elle était écrite à trois endroits,
+  avec trois listes de noms génériques différentes. Un nom `session-…` ou non développé (`${…}`) donné à la passerelle est maintenant
+  remplacé comme chez wikichat ; `WIKICHAT_NOMS_GENERIQUES` est suivi partout. Rien de visible pour la personne.
+
+- **La version Atelier de wikichat** (`deploy/wikichat-atelier/`, patch sur le commit épinglé `818e940`) : `fire_trigger` ne fait plus tourner un
+  trigger désactivé (registre D-86, décision J-b), l'en-tête de projet est lu sous ses deux orthographes (D-87), `CLAUDE.md` à jour (D-88).
+  Testé sur un clone, pas encore sur le pod ; le dépôt de cette version reste à créer (voir le README du dossier).
 - **Le dépôt de l'Atelier devient un projet système cadré** ([`docs/vision/projet-atelier.md`](docs/vision/projet-atelier.md)) :
   `zones.json` classe le dépôt en zones protégée, cadrée et libre ; `scripts/verifier-zones.py` et la CI
   « Zones » disent dans quelle zone tombe chaque PR et refusent une branche `agent/*` qui touche la zone

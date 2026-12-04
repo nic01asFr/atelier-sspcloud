@@ -612,3 +612,17 @@ def test_une_commande_qui_agit_se_voit_a_la_lecture_suivante(
     complete = carte_complete(atelier)
     neuve = next(n for n in complete["noeuds"] if n["id"] == "carte-neuve")
     assert neuve["atelier"]["range"] is True and neuve["atelier"]["actif"] is False
+
+
+def test_un_projet_designe_systeme_l_est_aussi_sur_la_carte() -> None:
+    projets = [
+        {"slug": "atelier-sspcloud", "titre": "Atelier", "kind": "code", "systeme": True,
+         "range": False, "chemin": "/x", "structure": None, "connecteurs": []},
+        {"slug": "autre", "titre": "Autre", "kind": "code", "systeme": False,
+         "range": False, "chemin": "/y", "structure": None, "connecteurs": []},
+    ]
+    carte = Carte(Sources(projets=lambda: projets, pool=list, creations=list, conversations=list))
+    graphe = asyncio.run(carte.obtenir())
+    par_slug = {n["id"].split(":", 1)[-1]: n for n in graphe["noeuds"] if n.get("type") == "projet"}
+    assert par_slug["atelier-sspcloud"]["atelier"]["systeme"] is True
+    assert par_slug["autre"]["atelier"]["systeme"] is False

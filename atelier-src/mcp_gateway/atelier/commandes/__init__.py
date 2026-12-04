@@ -172,6 +172,9 @@ def enregistrer(app: Any) -> Catalogue:
     from mcp_gateway.atelier.commandes.creations import inscrire_les_creations
     from mcp_gateway.atelier.commandes.carte import inscrire_la_carte
     from mcp_gateway.atelier.commandes.rappel import inscrire_la_memoire
+    from mcp_gateway.atelier.commandes.proposer_changement import inscrire_proposer_changement
+    from mcp_gateway.atelier.commandes.suivi_atelier import inscrire_le_suivi
+    from mcp_gateway.atelier.commandes.instance import inscrire_l_instance, noter_apres_commande
     from mcp_gateway.atelier.commandes.deploiement import inscrire_le_deploiement
     from mcp_gateway.atelier.commandes.routes import construire_le_routeur
 
@@ -180,6 +183,10 @@ def enregistrer(app: Any) -> Catalogue:
     inscrire_les_creations(app, catalogue)
     inscrire_la_carte(app, catalogue)
     inscrire_la_memoire(app, catalogue)
+    inscrire_proposer_changement(app, catalogue)
+    inscrire_le_suivi(app, catalogue)
+    inscrire_l_instance(app, catalogue)
+    noter_apres_commande(app, catalogue)
     app.include_router(construire_le_routeur(app))
     try:
         noter_les_adresses(app.state.settings)

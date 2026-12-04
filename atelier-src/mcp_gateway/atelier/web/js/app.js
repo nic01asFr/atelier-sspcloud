@@ -16,6 +16,7 @@ import { rendreAValider } from "./views/a-valider.js";
 import { rendreJournal } from "./views/journal.js";
 import { createMemoireActions, rendreMemoire } from "./views/memoire.js";
 import { createReglagesActions, rendreReglages } from "./views/reglages.js";
+import { creerHistorique } from "./views/historique-instance.js";
 import { createComposerMcpView } from "./views/composer-mcp.js";
 import { createPanneauView } from "./views/panneau.js";
 import { createFilsView } from "./views/fils.js";
@@ -37,6 +38,7 @@ import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
+import { surveillerLaVersion, afficherLaBanniere } from "./services/version-interface.js";
 
 function createApp() {
   const state = S.createState();
@@ -81,6 +83,7 @@ function createApp() {
     newProject: projectActions.newProject,
     startRenameProject: projectActions.startRename,
     archiveProject: projectActions.archiveProject,
+    designerSysteme: projectActions.designerSysteme,
     basculerArchives: projectActions.basculerArchives,
     deleteProject: projectActions.deleteProject,
     cancelRenameProject: projectActions.cancelRename,
@@ -223,7 +226,13 @@ function createApp() {
   const memoireActions = createMemoireActions({ state, api, render, naviguer: (v) => navigateView(v) });
   const memoire = { render: () => rendreMemoire($("memoire-corps"), state, memoireActions) };
   const reglagesActions = createReglagesActions({ state, api, render });
-  const reglages = { render: () => rendreReglages($("reglages-corps"), state, reglagesActions) };
+  const historique = creerHistorique({ rerender: () => reglages.render() });
+  const reglages = {
+    render: () => {
+      rendreReglages($("reglages-corps"), state, reglagesActions);
+      $("reglages-corps").appendChild(historique.section());
+    },
+  };
   const assistantActions = createAssistantActions({ state, render, writeQuery, api });
   // Une conversation neuve de l'Assistant abandonne, elle aussi, une lecture
   // en route (voir `abandonnerLOuverture`).
@@ -290,6 +299,7 @@ function createApp() {
       validation.veiller();
       chargerLaVue(state.view);
       veillerLesGardiens();
+      veillerLaVersion();
     },
   });
   logout = auth.logout;
@@ -330,6 +340,7 @@ function createApp() {
       memoireActions.charger();
     } else if (view === "reglages") {
       reglagesActions.charger();
+      historique.charger();
     }
   }
 
@@ -469,6 +480,19 @@ function createApp() {
         theme.fermer({ rendreLeFocus: true });
         notifications.fermer({ rendreLeFocus: true });
       },
+    });
+  }
+
+  let versionSurveillee = false;
+  function veillerLaVersion() {
+    if (versionSurveillee) return;
+    versionSurveillee = true;
+    const veille = surveillerLaVersion({
+      lire: api.empreinteInterface,
+      avertir: () => afficherLaBanniere(document, () => location.reload()),
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") veille.passer();
     });
   }
 
