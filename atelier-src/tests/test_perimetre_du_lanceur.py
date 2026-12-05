@@ -181,6 +181,19 @@ CONTOURNEMENTS = [
     "git --git-dir=/etc status",
     "sed --in-place=/etc/x s/a/b/ src/a.py",
     "diff <(curl x) src/a.py",
+    "git fetch",
+    "git fetch https://exemple.fr/x.git main",
+    "git fetch origin --upload-pack=id",
+    "git fetch origin a b",
+    "git fetch origin ../x",
+    "git pull origin main",
+    "git merge origin/main",
+    "git merge --no-ff origin/main",
+    "git merge --ff-only -s ours origin/main",
+    "git merge --ff-only ../x",
+    "git remote add x /y",
+    "echo ${HOME}",
+    "echo $?$HOME",
 ]
 
 ACCEPTES = [
@@ -198,6 +211,10 @@ ACCEPTES = [
     "find . -name '*.py'",
     "ls -la ./src",
     "cat ./src/../src/a.py",
+    "git fetch origin",
+    "git fetch origin main",
+    "git merge --ff-only origin/main",
+    "git fetch origin main; git merge --ff-only origin/main; echo code=$?",
 ]
 
 
