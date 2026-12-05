@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Une dépendance bornée** (`opentelemetry-api<1.46`) : la version 1.46.0, avec fastapi 0.165.1, faisait échouer toute requête ; la CI (suite de tests) échouait donc, et l'image n'était plus construite
+  (le pod restait sur l'ancienne). Ce que la personne voit : rien, sauf que les mises à jour arrivent de nouveau.
+
 - **Un diagnostic en lecture seule** (`GET /v1/diagnostic`, clé du propriétaire) : version, empreinte de l'interface, mode d'écoute (`--releve`, sonde), Ateliers qui tournent sur le port, temps écoulé,
   délai d'arrêt, tours en cours. Aucune valeur d'environnement ni chemin de secret. Sert à contrôler une relève sans shell dans le pod. Ce que la personne voit : rien pour l'instant.
 
