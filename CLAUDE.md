@@ -1,3 +1,5 @@
+@.atelier/contexte.md
+
 # Travailler sur l'Atelier lui-même
 
 Ce dépôt est **le code de l'Atelier**. Quand l'Atelier y travaille, il s'améliore lui-même : c'est

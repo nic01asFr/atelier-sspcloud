@@ -34,3 +34,6 @@ deploy-patches/
 
 # Sauvegardes de configuration MCP faites à la main.
 *.bak-*
+
+# Le contexte que l'Atelier écrit pour ses agents (project_context.py) : généré, jamais versionné.
+.atelier/
