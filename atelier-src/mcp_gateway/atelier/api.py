@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
@@ -1127,6 +1128,13 @@ def build_app(
     ) -> dict[str, Any]:
         """Alias sous /v1 pour les recettes / clients."""
         return health(request, authorization)
+
+    @router.get("/diagnostic")
+    def lire_le_diagnostic(_owner: str = Depends(require_owner)) -> dict[str, Any]:
+        """Où en est ce service : version, interface, mode d'écoute, tours en cours. Lecture seule, sans secret."""
+        return diagnostic_du_service(
+            settings, harness, store, empreinte_interface(WEB_DIR) if WEB_DIR.is_dir() else "", __version__
+        )
 
     @router.post("/auth/rotate")
     def rotate_owner(
