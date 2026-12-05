@@ -47,6 +47,10 @@ PROGRAMMES_LOCAUX = frozenset(
 SOUS_COMMANDES_GIT = frozenset(
     {"status", "diff", "log", "show", "branch", "add", "commit", "restore", "stash", "rev-parse", "ls-files", "blame"}
 )
+# Mettre à jour son propre clone depuis le dépôt d'origine : seul `git fetch origin [branche]` et
+# `git merge --ff-only [origin/]branche` (ni option, ni autre dépôt, ni vraie fusion). Le reste
+# de `git` réseau (`push`, `pull`, `remote`, `clone`) reste à la personne.
+_NOM_DE_BRANCHE = re.compile(r"^(?:origin/)?[A-Za-z0-9][A-Za-z0-9._/-]*$")
 # Ce qui sort du local, quel que soit le programme.
 MOTIFS_INTERDITS = re.compile(
     r"(?:^|[\s/='\"])\.secrets(?:[/\s'\"]|$)"
@@ -98,7 +102,7 @@ def _mot_local(mot: str, racine: Path) -> str | None:
         mot = mot.partition("=")[2]
         if not mot:
             return None
-    if "$" in mot:
+    if "$" in mot and mot.replace("$?", "") .count("$"):
         return f"variable non résolue : {mot}"
     if _JOKER_CACHE.search(mot):
         return f"joker sur un nom caché : {mot}"
@@ -106,6 +110,28 @@ def _mot_local(mot: str, racine: Path) -> str | None:
         if not _dedans(mot.rstrip("*?[") or ".", racine):
             return f"chemin hors du projet : {mot}"
     return None
+
+
+def _synchronisation_du_clone(mots: list[str]) -> bool:
+    """`git fetch origin [branche]` ou `git merge --ff-only [origin/]branche`, rien d'autre."""
+    if len(mots) < 2:
+        return False
+    sous, reste = mots[1], mots[2:]
+    if sous == "fetch":
+        return (
+            bool(reste)
+            and reste[0] == "origin"
+            and len(reste) <= 2
+            and all(_NOM_DE_BRANCHE.match(m) and ".." not in m for m in reste[1:])
+        )
+    if sous == "merge":
+        return (
+            len(reste) == 2
+            and reste[0] == "--ff-only"
+            and bool(_NOM_DE_BRANCHE.match(reste[1]))
+            and ".." not in reste[1]
+        )
+    return False
 
 
 def _commande_locale(commande: str, racine: Path) -> str | None:
@@ -133,6 +159,8 @@ def _commande_locale(commande: str, racine: Path) -> str | None:
             return f"programme hors de la liste locale : {programme}"
         if programme == "git":
             sous = next((m for m in mots[1:] if not m.startswith("-")), "")
+            if _synchronisation_du_clone(mots):
+                continue
             if sous not in SOUS_COMMANDES_GIT:
                 return f"git {sous or '?'} n'est pas une commande locale de lecture ou de commit"
         if programme == "find" and _ACTIONS_DE_FIND & set(mots):
