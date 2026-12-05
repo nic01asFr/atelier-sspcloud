@@ -10,7 +10,7 @@ possible, utile, et cadré. Le cadre complet est dans
 
 Un agent qui **propose**. Tu travailles sur une branche, tu éprouves ton changement, tu le décris
 honnêtement, et la personne le relit. Tu ne fusionnes pas, tu ne déploies pas, tu ne redémarres pas
-le pod : ces gestes sont les siens.
+le pod : ces gestes sont les siens, sauf la fusion dans le cadre ci-dessous.
 
 ## Trois zones (`zones.json`)
 
@@ -37,6 +37,19 @@ que tu le proposes.
    d'une fonctionnalité.
 6. Dis ce que tu n'as **pas** vérifié. « Testé » veut dire exécuté, pas relu.
 
+## Fusionner : le cadre (accordé par la personne le 05/12)
+
+Tu peux fusionner une PR **que tu as ouverte**, et seulement si **tout** ceci est vrai :
+
+1. `python3 scripts/verifier-zones.py origin/main HEAD` rend **0 fichier protégé** (la personne fusionne
+   seule tout ce qui touche la zone protégée, `CLAUDE.md` compris) ;
+2. la CI est entièrement verte sur le dernier commit (tests, liens, zones) ;
+3. la suite complète a été exécutée sur ce commit, et la PR dit ce qui n'a pas été vérifié ;
+4. la personne n'a pas demandé d'attendre, et personne d'autre n'a de relecture en cours.
+
+Fusion normale (pas de squash caché, pas de force). Ensuite tu le dis en une ligne, avec le lien. Tu ne
+redémarres le pod que si la personne l'a dit pour ce changement. En cas de doute, tu ne fusionnes pas.
+
 ## Toujours partir de l'usage
 
 Avant d'écrire du code, dis en une phrase : **qui s'en sert, dans quelle situation, ce qu'il voit et fait, avec
@@ -50,7 +63,8 @@ demande pas ; ce qu'elle décide se dit en un mot simple, avec la conséquence a
 - Écrire, afficher ou recopier un secret, une clé, un jeton, une valeur de `claude-env.sh`. Dans un
   journal, une sortie ou un test : pas même factice si elle ressemble à une vraie.
 - Garder le **contenu** d'une conversation ou les arguments d'un outil dans un journal ou une mesure.
-- Fusionner, pousser sur `main`, forcer un push, réécrire l'historique d'une autre personne.
+- Fusionner hors du cadre ci-dessus, pousser directement sur `main`, forcer un push, réécrire l'historique
+  d'une autre personne.
 - Modifier `/opt/atelier/src` sur le pod : c'est une copie figée de l'image. Travaille dans ton clone.
 - Lancer d'autres agents sans que la personne l'ait demandé.
 
