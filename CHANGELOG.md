@@ -13,6 +13,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La fusion peut être déléguée à l'agent, dans un cadre étroit** (`CLAUDE.md`) : seulement ses propres PR, sans fichier protégé, CI verte, suite complète exécutée. Tout ce qui touche la zone protégée reste à la personne. Ce que la personne voit : moins de fusions à faire elle-même pour les changements courants ; le redémarrage du pod reste à elle.
+
 - **Le dépôt de l'Atelier ne se salit plus quand l'Atelier y travaille** : `CLAUDE.md` importe `@.atelier/contexte.md` (ignoré par git) au lieu de recevoir la section de l'Atelier. Avant, cette section arrivait dans un `CLAUDE.md` non suivi qui faisait échouer une mise à jour du clone. Ce que la personne voit : rien, sauf que la mise à jour du projet passe sans renommer de fichier.
 
 - **Un lanceur peut accepter la mise à jour du clone** (`perimetre_du_lanceur.py`) : `git fetch origin [branche]` et `git merge --ff-only [origin/]branche` entrent dans son périmètre ; `$?` aussi. Rien d'autre côté réseau (`pull`, `push`, autre dépôt, options, vraie fusion). Ce que la personne voit : moins de demandes à valider pour mettre un clone à jour ; le reste lui est toujours posé.
