@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un diagnostic en lecture seule** (`GET /v1/diagnostic`, clé du propriétaire) : version, empreinte de l'interface, mode d'écoute (`--releve`, sonde), Ateliers qui tournent sur le port, temps écoulé,
+  délai d'arrêt, tours en cours. Aucune valeur d'environnement ni chemin de secret. Sert à contrôler une relève sans shell dans le pod. Ce que la personne voit : rien pour l'instant.
+
 - **Le conteneur permet la relève** (`install/atelier-init.sh`, chart) : l'Atelier se lance avec `--releve`, le conteneur reste vivant tant qu'un Atelier tourne et relaie l'arrêt ;
   le chart laisse 330 s à l'arrêt pour que les tours finissent. **Zone protégée : à relire avec attention.** Ce que la personne voit : rien, jusqu'à la première relève.
 
