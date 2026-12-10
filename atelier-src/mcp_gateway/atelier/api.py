@@ -748,7 +748,12 @@ def build_app(
         yield
         # Les tours en cours finissent avant l'extinction (borné par `arret_attente_s`).
         if settings.arret_attente_s > 0:
-            await attendre_les_tours(app.state.harness, app.state.store, settings.arret_attente_s)
+            await attendre_les_tours(
+                app.state.harness,
+                app.state.store,
+                settings.arret_attente_s,
+                bilan_dans=settings.work_dir / ".atelier" / "bilans-arret.jsonl",
+            )
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
             try:

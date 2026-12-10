@@ -13,7 +13,7 @@ class _Magasin:
         self.ids = ids
 
     def list_sessions(self, slug=None, *, include_archived=False):  # noqa: ANN001, ANN201
-        return [SimpleNamespace(id=i) for i in self.ids]
+        return [SimpleNamespace(session_id=i) for i in self.ids]
 
 
 class _Harnais:
