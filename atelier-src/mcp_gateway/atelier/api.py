@@ -752,7 +752,7 @@ def build_app(
                 app.state.harness,
                 app.state.store,
                 settings.arret_attente_s,
-                bilan_dans=settings.work_dir / ".atelier" / "bilans-arret.jsonl",
+                bilan_dans=settings.work_dir / ".atelier-etat" / "arrets" / "bilans.jsonl",
             )
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
