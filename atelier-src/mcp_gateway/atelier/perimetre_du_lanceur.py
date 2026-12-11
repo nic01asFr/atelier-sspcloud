@@ -6,7 +6,7 @@ par `atelier_decider`. Il ne répond pas à tout : ce module trace la frontière
 et c'est l'Atelier qui l'applique, pas une consigne.
 
 Dans le périmètre (le lanceur peut accepter) : lire et écrire **dans le dossier
-du projet**, et lancer des commandes locales courantes sur ses fichiers.
+du projet** (et lire, sans écrire, les bilans d'arrêt de l'Atelier), et lancer des commandes locales courantes sur ses fichiers.
 Hors périmètre (reste à la personne) : tout ce qui sort du projet, touche aux
 clés (`.secrets`), au dépôt (`.git`), au réseau, aux envois (`git push`), aux
 suppressions récursives, ou passe par un autre outil (Onyxia, wikichat, web).
@@ -93,6 +93,34 @@ def _dedans(chemin: str, racine: Path) -> bool:
         return False
     relatif = reel.relative_to(base).parts
     return not (relatif and relatif[0] in {".secrets", ".git"})
+
+
+def dossier_des_arrets(racine: Path) -> Path | None:
+    """Le dossier où l'Atelier note ce qui s'est passé à l'arrêt : `<work>/.atelier-etat/arrets`.
+
+    Seule exception à « dans le projet », et en **lecture seule** : c'est ce qui permet à un lanceur de
+    constater un arrêt (identifiants de conversations, durées, jamais de contenu ni de clé). Le reste de
+    `.atelier-etat/` n'en fait pas partie : il porte des jetons (`gardiens/pilotage.jeton`).
+    `None` si la racine n'est pas un dossier de `<work>/projects/`.
+    """
+    if racine.parent.name != "projects":
+        return None
+    return racine.parent.parent / ".atelier-etat" / "arrets"
+
+
+def _dans_les_arrets(chemin: str, racine: Path) -> bool:
+    """Le chemin, résolu, est dans le dossier des bilans d'arrêt (liens et `..` suivis)."""
+    dossier = dossier_des_arrets(racine)
+    if dossier is None or not chemin or "\x00" in chemin:
+        return False
+    brut = os.path.expanduser(chemin)
+    candidat = Path(brut) if os.path.isabs(brut) else racine / brut
+    try:
+        reel = candidat.resolve()
+        base = dossier.resolve()
+    except OSError:
+        return False
+    return base in reel.parents
 
 
 def _mot_local(mot: str, racine: Path) -> str | None:
@@ -194,8 +222,11 @@ def hors_perimetre(demande: Demande, racine: Path) -> str | None:
     chemins = chemins_vises(demande)
     if outil in OUTILS_DE_LECTURE or outil in OUTILS_D_ECRITURE:
         for chemin in chemins:
-            if not _dedans(chemin, racine):
-                return f"chemin hors du projet ou réservé : {chemin}"
+            if _dedans(chemin, racine):
+                continue
+            if outil in OUTILS_DE_LECTURE and _dans_les_arrets(chemin, racine):
+                continue
+            return f"chemin hors du projet ou réservé : {chemin}"
         return None
     if outil == "Bash":
         commande = str(demande.arguments.get("command") or "")

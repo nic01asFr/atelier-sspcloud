@@ -226,3 +226,26 @@ def test_les_contournements_remontent_a_la_personne(commande: str, racine: Path)
 @pytest.mark.parametrize("commande", ACCEPTES)
 def test_les_gestes_courants_restent_acceptes(commande: str, racine: Path) -> None:
     assert hors_perimetre(_d("Bash", command=commande), racine) is None, commande
+
+
+def test_le_lanceur_lit_les_bilans_d_arret_sans_pouvoir_y_ecrire_ni_toucher_au_reste(tmp_path: Path) -> None:
+    """`<work>/.atelier-etat/arrets` se lit ; le reste de `.atelier-etat` (jetons) et l'écriture, non."""
+    projet = tmp_path / "projects" / "p"
+    projet.mkdir(parents=True)
+    arrets = tmp_path / ".atelier-etat" / "arrets"
+    arrets.mkdir(parents=True)
+    (tmp_path / ".atelier-etat" / "gardiens").mkdir()
+    (tmp_path / ".atelier-etat" / "gardiens" / "pilotage.jeton").write_text("x")
+
+    assert hors_perimetre(_d("Read", file_path=str(arrets / "bilans.jsonl")), projet) is None
+    assert hors_perimetre(_d("Write", file_path=str(arrets / "bilans.jsonl")), projet)
+    assert hors_perimetre(_d("Edit", file_path=str(arrets / "bilans.jsonl")), projet)
+    assert hors_perimetre(_d("Read", file_path=str(tmp_path / ".atelier-etat" / "gardiens" / "pilotage.jeton")), projet)
+    assert hors_perimetre(_d("Read", file_path=str(arrets / ".." / "gardiens" / "pilotage.jeton")), projet)
+    assert hors_perimetre(_d("Read", file_path=str(tmp_path / ".atelier" / "bilans-arret.jsonl")), projet)
+    assert hors_perimetre(_d("Bash", command=f"cat {arrets.as_posix()}/bilans.jsonl"), projet)  # le shell reste borné au projet
+
+
+def test_sans_dossier_projects_aucune_exception(racine: Path) -> None:
+    """Une racine qui n'est pas `<work>/projects/<slug>` n'ouvre aucun dossier de bilans."""
+    assert hors_perimetre(_d("Read", file_path=str(racine.parent / ".atelier-etat" / "arrets" / "x")), racine)
