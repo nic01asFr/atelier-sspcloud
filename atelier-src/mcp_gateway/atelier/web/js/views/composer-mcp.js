@@ -13,7 +13,8 @@ function healthBadgeClass(health) {
 function healthLabel(health) {
   if (health === "connected") return "connecté";
   if (health === "stdio-local") return "stdio";
-  if (health?.startsWith("error")) return health.replace("error: ", "erreur");
+  // Le mot seul : le message complet, au survol, chassait le nom du service.
+  if (health?.startsWith("error")) return "erreur";
   return health || "—";
 }
 
@@ -190,6 +191,7 @@ export function createComposerMcpView(ctx) {
         const badgeEl = document.createElement("span");
         badgeEl.className = healthBadgeClass(c.health);
         badgeEl.textContent = healthLabel(c.health);
+        badgeEl.title = String(c.health || "").replace("error: ", "");
         li.appendChild(badgeEl);
         ul.appendChild(li);
       }

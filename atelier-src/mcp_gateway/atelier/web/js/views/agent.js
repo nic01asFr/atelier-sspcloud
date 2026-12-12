@@ -942,9 +942,12 @@ export function createAgentView(ctx) {
       li.className = "mcp-empty";
       // « Aucun agent » sonnerait faux quand la liste en montre plus bas :
       // ce rang-ci est vide, pas la page.
-      li.textContent = agents.length
-        ? "Aucun agent de projet — utilisez + pour en créer un."
-        : "Aucun agent — utilisez + pour en créer un.";
+      // Tant que rien n'est arrivé, on ne sait pas s'il y en a.
+      li.textContent = !ov
+        ? "Lecture des agents…"
+        : agents.length
+          ? "Aucun agent de projet — utilisez + pour en créer un."
+          : "Aucun agent — utilisez + pour en créer un.";
       ul.appendChild(li);
     }
     for (const agent of travail) {

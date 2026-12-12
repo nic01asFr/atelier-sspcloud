@@ -592,7 +592,7 @@ export function createChatController(ctx) {
       writeQuery?.();
       return;
     }
-    let slug = state.pendingProjectSlug || "";
+    let slug = S.projetDAccueil(state);
     // Le projet créé par « Nouveau projet » n'a pas été renommé : il prend le nom
     // du premier message, comme un projet créé à l'envoi.
     const projetExistant = slug ? (state.projects || []).find((p) => p.slug === slug) : null;

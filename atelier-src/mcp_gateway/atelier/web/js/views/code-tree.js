@@ -243,6 +243,8 @@ ${project.path} (${project.slug})`;
       titleBtn.addEventListener("click", () => {
         S.ensureExpanded(state, project.slug);
         S.setSlug(state, project.slug);
+        // Le clic dans la liste l'emporte sur un choix plus ancien du menu.
+        S.setPendingProjectSlug(state, null);
         writeQuery();
         render();
       });
