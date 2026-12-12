@@ -22,6 +22,7 @@ le tour en cours.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import inspect
 import json
@@ -178,6 +179,10 @@ def _bloc(ev: AtelierEvent) -> dict[str, Any]:
         if valeur:
             sortie[champ] = valeur
     return sortie
+
+
+# Les outils synchrones qui attendent qu'il se passe quelque chose.
+OUTILS_QUI_PATIENTENT = frozenset({"atelier_suivre"})
 
 
 class OutilsAtelier:
@@ -520,7 +525,12 @@ class OutilsAtelier:
         if not nom.startswith("atelier_") or gestionnaire is None:
             return None
         try:
-            resultat = gestionnaire(arguments or {})
+            if nom in OUTILS_QUI_PATIENTENT:
+                # Ils attendent en bloquant : hors de la boucle, sinon tout le
+                # service s'arrête le temps de l'attente.
+                resultat = await asyncio.to_thread(gestionnaire, arguments or {})
+            else:
+                resultat = gestionnaire(arguments or {})
             if inspect.isawaitable(resultat):
                 resultat = await resultat
             # T10 : un transcript, un suivi, un dernier texte peuvent porter un
