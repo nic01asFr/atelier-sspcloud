@@ -1,6 +1,6 @@
 # Applications de bureau de l'Atelier : un standard pour travailler comme en local
 
-Statut : **déclaration de travail** (12/12/2026). Rien n'est construit. Ce qui
+Statut : **déclaration de travail** (12/12/2026), mise à jour le même jour : la copie directe est retenue pour les fichiers. Rien n'est construit. Ce qui
 est dit « lu » l'a été dans les dépôts ou sur le pod le même jour ; le reste est
 proposé et attend l'accord de Nicolas.
 
@@ -46,24 +46,47 @@ Constats :
 
 ## Le standard proposé : trois contrats
 
-### 1. Le dossier des projets est monté dans l'application
+### 1. Les fichiers d'un projet sont copiés directement entre l'Atelier et l'application
 
-Le service voit `/home/onyxia/work/projects` (le dossier des projets de
-l'Atelier), **et rien d'autre** de l'Atelier : ni `.secrets`, ni réglages, ni
-conversations. Un projet y a le même chemin pour l'agent et pour l'application.
+**Retenu (12/12/2026) : la copie directe, pilotée par l'Atelier.**
 
-Comment, selon ce que SSPCloud permet (à trancher par l'essai
+- Chaque application garde, sur son propre volume, **un dossier par projet**
+  (Blender : `/projects/<slug>/`). C'est le dossier de travail de l'instance
+  du projet.
+- L'Atelier **dépose** dans ce dossier ce que le projet lui donne (entrées,
+  scripts) et **rapatrie** dans le dossier du projet ce que l'application
+  produit (fichiers de travail, rendus, exports, comptes rendus), sous un
+  sous-dossier fixe du projet (proposé : `apps/<connecteur>/`).
+- Le transfert passe par l'**adresse interne** du service dans le namespace,
+  avec le **jeton du connecteur déjà en place** : ni S3, ni accès qui expire,
+  ni nouveau secret.
+- Il se fait **en flux** (pas en base64 comme l'API de fichiers actuelle de
+  Blender), **seulement ce qui a changé** (empreinte et taille comparées), et
+  les fichiers lourds ne sont rapatriés que sur demande ou au-delà d'un seuil
+  déclaré.
+- Moments de synchronisation : à l'ouverture de la session du projet, après
+  chaque appel d'outil qui écrit, et à la demande (outils `deposer` /
+  `rapatrier`, que l'agent n'a presque jamais à appeler).
+- Le service expose pour cela une interface commune (liste avec empreintes,
+  lecture et écriture en flux, bornées au dossier du projet). C'est la même
+  pour Blender, QGIS et n8n.
+
+L'agent et la personne retrouvent ainsi les fichiers du projet des deux côtés
+sans y penser, avec un délai de quelques secondes : ce n'est pas un dossier
+unique, mais l'usage est celui du local.
+
+**Voies écartées, et pourquoi** (essai
 [`exploitation/essai-volume-partage`](../exploitation/essai-volume-partage/README.md)) :
 
-| Voie | Condition | Effet |
-|---|---|---|
-| **A. Volume partagé** | une classe `ReadWriteMany` (CephFS) accordée | les projets vivent sur ce volume, monté par l'Atelier et par chaque application ; vrai « comme en local » |
-| B. Même machine | aucune ; affinité de pod sur le volume RWO de l'Atelier | fonctionne, mais l'Atelier peut rester bloqué au redémarrage si sa machine change : **déconseillé** |
-| C. Copie | aucune | synchro entre le volume de l'Atelier et celui du service, pilotée par l'Atelier ; plus lent, pas tout à fait « local » |
+| Voie | Pourquoi pas |
+|---|---|
+| Volume partagé entre pods | refusé par SSPCloud le 12/12 : le stockage par défaut (`rook-ceph-block`) ne partage qu'en disque brut ; aucune classe CephFS connue. **À reprendre** si l'équipe SSPCloud en propose une : l'interface de l'agent et de l'application ne changerait pas |
+| Même machine (affinité sur le volume de l'Atelier) | l'Atelier pourrait rester bloqué au redémarrage si sa machine change |
+| S3 comme lieu d'échange | les accès injectés par Onyxia expirent 7 jours après la création du service (constaté, `qgis-sspcloud/OPS.md`) : panne chaque semaine sans geste humain. S3 reste possible pour une livraison ponctuelle |
+| S3 monté comme dossier | le pod n'a ni `/dev/fuse` ni le droit système requis (constaté sur le pod Blender) |
 
-La voie A impose une migration : le dossier `projects/` de l'Atelier passe du
-volume actuel à un volume partagé. Elle touche le chart (fichiers protégés) et
-se fait avec Nicolas, sauvegarde faite.
+Le service ne voit jamais le volume de l'Atelier : ni `.secrets`, ni réglages,
+ni conversations. Il ne reçoit que ce que l'Atelier lui dépose.
 
 ### 2. Le connecteur déclare ce qu'il sait faire
 
@@ -73,7 +96,7 @@ Le connecteur annonce déjà son bureau à l'Atelier (`atelier.vues` lu par
 ```json
 "atelier": {
   "vues": [{"nom": "bureau", "genre": "bureau", "par_projet": true}],
-  "projets": {"monte": "/home/onyxia/work/projects", "mode": "partage"}
+  "projets": {"echange": "/v1/projets/{slug}/fichiers", "lourds_au_dela_mo": 50}
 }
 ```
 
@@ -102,10 +125,10 @@ même scène, ce qui est voulu.
 
 | Lot | Contenu | Qui | Dépend de |
 |---|---|---|---|
-| L0 | Essai du volume partagé | Nicolas lance (droits Kubernetes) ; je lis | — |
-| L1 | Contrat écrit (déclaration du connecteur, en-tête projet, chemins) et tests côté Atelier | moi | L0 |
-| L2 | Blender : une instance et un bureau par projet, plafond, arrêt à l'inactivité, mémoire du pod relevée | moi, dans `BlenderRemoteMCP` | L1 |
-| L3 | Atelier : passer le projet, ouvrir le bureau du projet, monter ou synchroniser `projects/` | moi ; chart et volume avec Nicolas | L0, L1 |
+| L0 | Essai du volume partagé | fait le 12/12 : refusé, voir l'essai | — |
+| L1 | Contrat écrit (déclaration du connecteur, en-tête projet, interface d'échange de fichiers) et tests côté Atelier | moi | — |
+| L2 | Blender : une instance, un bureau et un dossier par projet, interface d'échange en flux, plafond, arrêt à l'inactivité, mémoire du pod relevée | moi, dans `BlenderRemoteMCP` | L1 |
+| L3 | Atelier : passer le projet, ouvrir le bureau du projet, synchroniser `apps/<connecteur>/` | moi | L1 |
 | L4 | QGIS puis n8n alignés sur le contrat | moi, avec les dépôts concernés | L1 |
 | L5 | Outils dédiés de l'agent « bâti 3D » par-dessus (variantes et compositions) | moi | L2, L3 |
 
@@ -120,9 +143,10 @@ même scène, ce qui est voulu.
 
 ## Questions ouvertes (à Nicolas)
 
-1. Voie A, B ou C, selon le résultat de L0.
+1. Demander à l'équipe SSPCloud s'il existe une classe de stockage partageable
+   (CephFS ou autre) : si oui, la voie du volume partagé revient.
 2. Quota mémoire du pod Blender : jusqu'où le monter (12 Go proposés).
-3. Un service voit-il **tous** les projets montés, ou seulement celui en cours
-   (sous-dossier monté à la demande, plus sûr mais impose un redémarrage du
-   service) ?
+3. Où ranger dans le projet ce qui vient d'une application : `apps/<connecteur>/`
+   proposé ; et faut-il versionner ces fichiers dans le git du projet, ou les
+   ignorer par défaut (rendus, fichiers lourds) ?
 4. Ordre : Blender d'abord (besoin du projet `bati-3d`), puis QGIS, puis n8n ?
