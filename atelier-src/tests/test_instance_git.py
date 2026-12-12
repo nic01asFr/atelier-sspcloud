@@ -40,7 +40,7 @@ def test_aucune_cle_ne_peut_entrer(reglages) -> None:  # noqa: ANN001
     reglages.secrets_dir.mkdir(parents=True, exist_ok=True)
     (reglages.secrets_dir / "fournisseurs.json").write_text(json.dumps(
         {"albert2": {"nom": "Albert 2", "base_url": "https://x/v1", "outils_natifs": ["m"],
-                     "cle": "sk-ABCDEFGHIJKLMNOPQRSTUVWX", "authorization": "Bearer abcdefghijklmnopqrstuvwxyz"}}))
+                     "cle": "sk-" "ABCDEFGHIJKLMNOPQRSTUVWX", "authorization": "Bearer abcdefghijklmnopqrstuvwxyz"}}))
     assert instance_git.noter(reglages, "Fournisseur")
     exporte = (instance_git.dossier(reglages) / instance_git.FOURNISSEURS).read_text()
     assert "sk-" not in exporte and "Bearer" not in exporte and "Albert 2" in exporte

@@ -252,7 +252,7 @@ def test_une_commande_reversible_rend_sa_carte_et_journalise_son_acteur(tmp_path
 
 
 def test_le_journal_n_ecrit_aucun_secret(tmp_path: Path) -> None:
-    secret = "sk-valeur-secrete-0123456789"
+    secret = "sk-" "valeur-secrete-0123456789"
     journal = Journal(tmp_path / "journal", secrets=lambda: [secret])
     journal.ecrire(
         Evenement(

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createGithubActions, filtrerLesDepots, ilYA, rendreGithub } from "../mcp_gateway/atelier/web/js/views/github.js";
 import { createReglagesActions } from "../mcp_gateway/atelier/web/js/views/reglages.js";
 
-const JETON = "github_pat_A1b2C3d4E5f6G7h8A1b2C3d4E5f6G7h8";
+const JETON = "github_pat_" + "A1b2C3d4E5f6G7h8A1b2C3d4E5f6G7h8";
 
 const DEPOTS = [
   { nom: "octo/projet", description: "Cartes des sentiers", prive: true },
