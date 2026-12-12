@@ -75,6 +75,9 @@ log = logging.getLogger("atelier.apps.bureaux")
 GENRES = ("bureau", "application")
 CHEMINS = ("retire", "garde")
 POSES = ("cookie", "entete", "requete")
+# Le bureau d'un projet vit sous `<prefixe de la vue>/p/<slug>/`.
+SOUS_CHEMIN_PROJET = "/p"
+SLUG_DE_PROJET = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
 _NOM_VUE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _NOM_JETON = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _CHEMIN = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$")
@@ -130,33 +133,57 @@ class VueService:
         Pour un bureau, la page `vnc.html` de noVNC, que websockify sert à côté
         de son WebSocket, reliée à ce WebSocket par `path` (relatif à l'hôte).
         """
+        return self._accueil_sous(self.prefixe)
+
+    def _accueil_sous(self, racine: str) -> str:
         if self.genre == "bureau":
             requete = urlencode(
                 {
                     "autoconnect": "true",
                     "resize": "scale",
                     "reconnect": "true",
-                    "path": (self.prefixe + self.vnc).lstrip("/"),
+                    "path": (racine + self.vnc).lstrip("/"),
                 }
             )
-            return f"{self.prefixe}/vnc.html?{requete}"
-        return self.prefixe + self.accueil
+            return f"{racine}/vnc.html?{requete}"
+        return racine + self.accueil
+
+    def accueil_du_projet(self, slug: str) -> str:
+        """L'accueil du bureau d'un projet : `<prefixe>/p/<slug>/…` ; sans slug ou sans `par_projet`, l'accueil commun."""
+        if slug and not SLUG_DE_PROJET.match(slug):
+            raise DeclarationInvalide(f"projet invalide : {slug[:60]!r}")
+        if not slug or not self.par_projet:
+            return self.adresse_accueil
+        return self._accueil_sous(f"{self.prefixe}{SOUS_CHEMIN_PROJET}/{slug}")
 
     def chemin_amont(self, chemin_public: str) -> str:
-        """Le chemin que l'amont reçoit pour un chemin de l'hôte."""
+        """Le chemin que l'amont reçoit pour un chemin de l'hôte.
+
+        Pour une vue `par_projet`, `<prefixe>/p/<slug>/…` devient `/projets/<slug>/…`
+        (docs/vision/apps-bureau-contrat.md, section 5).
+        """
+        if self.par_projet:
+            reste = chemin_public[len(self.prefixe):]
+            if reste.startswith(SOUS_CHEMIN_PROJET + "/"):
+                slug, _, suite = reste[len(SOUS_CHEMIN_PROJET) + 1:].partition("/")
+                if SLUG_DE_PROJET.match(slug):
+                    return f"/projets/{slug}/{suite}"
         if self.chemin == "garde":
             return chemin_public
         return chemin_public[len(self.prefixe):] or "/"
 
     def fiche(self) -> dict[str, Any]:
         """Ce que l'interface en voit : ni amont, ni jeton."""
-        return {
+        fiche: dict[str, Any] = {
             "connecteur": self.connecteur,
             "nom": self.nom,
             "genre": self.genre,
             "titre": self.titre,
             "ouvrir": f"/v1/bureaux/{quote(self.connecteur, safe='')}/{quote(self.nom, safe='')}/ouvrir",
         }
+        if self.par_projet:
+            fiche["par_projet"] = True
+        return fiche
 
 
 # ── Lecture des déclarations ────────────────────────────────────────────

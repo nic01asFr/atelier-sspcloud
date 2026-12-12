@@ -7,7 +7,9 @@ raison, sans jamais casser la lecture des autres.
 
 from __future__ import annotations
 
-from mcp_gateway.atelier.apps.bureaux import Jeton, lire_vue
+import pytest
+
+from mcp_gateway.atelier.apps.bureaux import DeclarationInvalide, Jeton, lire_vue
 from mcp_gateway.atelier.apps.services_par_projet import ServiceParProjet, services_par_projet
 
 DECLARATION = {
@@ -77,3 +79,50 @@ def test_vue_par_projet_lue():
 
 def test_vue_sans_par_projet_faux():
     assert lire_vue("blender", VUE).par_projet is False
+
+
+# ── Le bureau du projet (contrat, section 5) ─────────────────────────────
+
+
+def _vue(par_projet: bool = True):
+    brut = {"nom": "bureau", "genre": "bureau", "amont": "http://blender-remote-mcp:6080"}
+    if par_projet:
+        brut["par_projet"] = True
+    return lire_vue("blender", brut)
+
+
+def test_accueil_du_bureau_du_projet() -> None:
+    adresse = _vue().accueil_du_projet("bati-3d")
+    assert adresse.startswith("/_services/blender/bureau/p/bati-3d/vnc.html?")
+    assert "path=_services%2Fblender%2Fbureau%2Fp%2Fbati-3d%2Fwebsockify" in adresse
+
+
+def test_chemin_amont_du_projet() -> None:
+    vue = _vue()
+    assert vue.chemin_amont("/_services/blender/bureau/p/bati-3d/websockify") == "/projets/bati-3d/websockify"
+    assert vue.chemin_amont("/_services/blender/bureau/p/bati-3d") == "/projets/bati-3d/"
+    # Hors du sous-chemin d'un projet : comme aujourd'hui.
+    assert vue.chemin_amont("/_services/blender/bureau/websockify") == "/websockify"
+
+
+def test_vue_sans_par_projet_ignore_le_projet() -> None:
+    vue = _vue(par_projet=False)
+    assert vue.accueil_du_projet("bati-3d") == vue.adresse_accueil
+    assert vue.accueil_du_projet("") == vue.adresse_accueil
+    assert vue.chemin_amont("/_services/blender/bureau/p/bati-3d/websockify") == "/p/bati-3d/websockify"
+
+
+@pytest.mark.parametrize("slug", ["../x", "A B", "x/y", "-x", "a" * 101])
+def test_slug_invalide_refuse(slug: str) -> None:
+    with pytest.raises(DeclarationInvalide):
+        _vue().accueil_du_projet(slug)
+
+
+def test_chemin_amont_slug_invalide_garde_le_sous_chemin_hors_projet() -> None:
+    # Un slug hostile dans le chemin ne devient jamais /projets/<…> chez l'amont.
+    assert not _vue().chemin_amont("/_services/blender/bureau/p/..%2Fx/websockify").startswith("/projets/")
+
+
+def test_fiche_annonce_par_projet_seulement_s_il_est_vrai() -> None:
+    assert _vue().fiche()["par_projet"] is True
+    assert "par_projet" not in _vue(par_projet=False).fiche()

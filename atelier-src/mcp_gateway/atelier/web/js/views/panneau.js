@@ -91,15 +91,21 @@ export function decisionDuNavigateur({ ouvert, actif, catalogue, replie }) {
   return "signaler";
 }
 
-/** L'onglet d'un service, tiré de sa fiche du catalogue. */
-export function vueDeService(fiche) {
+/**
+ * L'onglet d'un service, tiré de sa fiche du catalogue. Un service qui
+ * travaille par projet (`par_projet`) s'ouvre sur le projet de la conversation
+ * affichée : un onglet par projet.
+ */
+export function vueDeService(fiche, projet = "") {
+  const projetDuBureau = fiche.par_projet && projet ? projet : "";
   return {
-    id: `s_${fiche.connecteur}_${fiche.nom}`,
+    id: `s_${fiche.connecteur}_${fiche.nom}${projetDuBureau ? `_p_${projetDuBureau}` : ""}`,
     genre: fiche.genre,
     connecteur: fiche.connecteur,
     nom: fiche.nom,
     titre: fiche.titre || `${fiche.connecteur} : ${fiche.nom}`,
     par: "personne",
+    ...(projetDuBureau ? { projetDuBureau } : {}),
   };
 }
 
@@ -110,7 +116,8 @@ export function adresseDeLaVue(vue) {
   }
   if (estUnService(vue)) {
     if (!vue.nom) return "";
-    return `/v1/bureaux/${encodeURIComponent(vue.connecteur)}/${encodeURIComponent(vue.nom)}/ouvrir`;
+    const base = `/v1/bureaux/${encodeURIComponent(vue.connecteur)}/${encodeURIComponent(vue.nom)}/ouvrir`;
+    return vue.projetDuBureau ? `${base}?projet=${encodeURIComponent(vue.projetDuBureau)}` : base;
   }
   if (!vue || !vue.projet || !vue.nom) return "";
   const base = `/v1/apps/${encodeURIComponent(vue.projet)}/${encodeURIComponent(vue.nom)}/ouvrir`;
@@ -450,7 +457,7 @@ export function createPanneauView(ctx) {
           ligne.appendChild(el("span", "apps-nom", f.titre || f.nom));
           ligne.appendChild(el("span", "apps-etat", f.genre === "bureau" ? "bureau" : "éditeur"));
           const b = bouton("Montrer", "Afficher dans le panneau, à côté du fil", () =>
-            montrer(vueDeService(f), { recharger: false }),
+            montrer(vueDeService(f, dansLAssistant() ? "" : projetDeLaConversation()), { recharger: false }),
           );
           if (!etat.expose) b.setAttribute("disabled", "");
           ligne.appendChild(b);

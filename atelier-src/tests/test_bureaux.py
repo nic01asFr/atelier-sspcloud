@@ -784,3 +784,24 @@ def test_une_session_de_connecteur_ne_couvre_que_lui(tmp_path: Path) -> None:
     assert session.couvre("connecteur:qgis")
     assert not session.couvre("connecteur:blender") and not session.couvre("demo")
     assert not session.couvre("qgis")
+
+
+def test_route_ouvrir_avec_projet(atelier: TestClient) -> None:
+    pool = {
+        "blender": {
+            "enabled": True,
+            "url": "http://blender-remote-mcp:8100/mcp",
+            "atelier": {"vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://blender-remote-mcp:6080", "par_projet": True}]},
+        }
+    }
+    settings = atelier.app.state.settings
+    atelier.app.state.apps.bureaux = Bureaux(lambda: pool, settings.secrets_dir / "apps")
+    atelier.post("/v1/auth/cookie", headers=_porteur(atelier))
+    r = atelier.get("/v1/bureaux/blender/bureau/ouvrir?projet=bati-3d", follow_redirects=False)
+    assert r.status_code == 302, r.text
+    code = atelier.app.state.apps.passage.consommer_code(parse_qs(urlsplit(r.headers["location"]).query)["code"][0])
+    assert code.destination.startswith("/_services/blender/bureau/p/bati-3d/vnc.html?")
+    assert atelier.get("/v1/bureaux/blender/bureau/ouvrir?projet=..%2Fx", follow_redirects=False).status_code == 400
+    sans = atelier.get("/v1/bureaux/blender/bureau/ouvrir", follow_redirects=False)
+    code = atelier.app.state.apps.passage.consommer_code(parse_qs(urlsplit(sans.headers["location"]).query)["code"][0])
+    assert code.destination.startswith("/_services/blender/bureau/vnc.html?")
