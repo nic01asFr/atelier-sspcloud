@@ -152,6 +152,17 @@ def test_le_jeton_n_apparait_pas_dans_la_reponse(monte: _Monte) -> None:
     assert JETON not in str(reponse.charge)
 
 
+def test_la_synchro_de_fin_de_tour_est_branchee(monte: _Monte) -> None:
+    synchro = monte.app.state.store.synchro_des_apps
+    taches: list[Any] = []
+    synchro._lancer = taches.append
+    monte.service.fichiers["rendus/a.png"] = b"image"
+    synchro.apres_le_tour("bati-3d", monte.projet, None)
+    assert len(taches) == 1
+    taches[0]()
+    assert (monte.projet / "apps" / "blender" / "rendus" / "a.png").read_bytes() == b"image"
+
+
 def test_outils_pas_encore_dans_le_profil_code() -> None:
     """`commandes/profils.py` est en zone protégée : l'ajout au profil `code` revient à Nicolas.
 

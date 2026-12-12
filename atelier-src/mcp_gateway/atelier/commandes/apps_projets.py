@@ -100,7 +100,27 @@ def _effet(titre: str, slug: str, connecteur: str, bilan: BilanSynchro) -> Effet
     return Effet(charge=charge, objet_id=slug, titre=titre, resume=resume, apres={"copies": bilan.copies})
 
 
+def _connecteurs_declarants(app: Any) -> set[str]:
+    bureaux = _bureaux(app)
+    return set(services_par_projet(bureaux.pool(), boucle_locale=bureaux.boucle_locale)[0])
+
+
+def brancher_la_synchro_de_fin_de_tour(app: Any) -> None:
+    """Le magasin des conversations rapatrie en fin de tour (`SessionStore._synchroniser_les_apps`)."""
+    from mcp_gateway.atelier.apps.synchro_fin_de_tour import SynchroFinDeTour
+
+    store = getattr(app.state, "store", None)
+    if store is None:
+        return
+    store.synchro_des_apps = SynchroFinDeTour(
+        lambda connecteur: client_pour(app, connecteur),
+        lambda: _connecteurs_declarants(app),
+    )
+
+
 def inscrire_l_echange_des_apps(app: Any, catalogue: Catalogue) -> None:
+    brancher_la_synchro_de_fin_de_tour(app)
+
     async def rapatrier_cmd(ctx: Contexte, args: dict[str, Any]) -> Effet:
         connecteur = _connecteur(args)
         demandes = _chemins(args, "demandes", requis=False)
