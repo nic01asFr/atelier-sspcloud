@@ -15,6 +15,9 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -69,3 +72,22 @@ class SurveillanceDeLaBoucle:
             cadre = sys._current_frames().get(self._fil_de_la_boucle)
             pile = "".join(traceback.format_stack(cadre, limit=15)) if cadre else "pile inconnue"
             log.warning("boucle bloquée depuis plus de %.1f s :\n%s", self._seuil_s, pile)
+
+
+Vie = Callable[[Any], AbstractAsyncContextManager[None]]
+
+
+def avec_surveillance_de_la_boucle(vie: Vie) -> Vie:
+    """La vie du service, surveillée du démarrage à l'arrêt."""
+
+    @asynccontextmanager
+    async def surveillee(app: Any) -> AsyncIterator[None]:
+        surveillance = SurveillanceDeLaBoucle()
+        surveillance.demarrer()
+        try:
+            async with vie(app):
+                yield
+        finally:
+            await surveillance.arreter()
+
+    return surveillee

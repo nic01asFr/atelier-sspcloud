@@ -57,7 +57,7 @@ from mcp_gateway.atelier.mcp_registry import mask_server_entry
 from mcp_gateway.atelier.mcp_sync import sync_summary
 from mcp_gateway.atelier.projects import ProjectStore
 from mcp_gateway.atelier.sessions import SessionStore
-from mcp_gateway.atelier.veille_boucle import SurveillanceDeLaBoucle
+from mcp_gateway.atelier.veille_boucle import avec_surveillance_de_la_boucle
 from mcp_gateway.atelier.ui_settings import (
     LANGUES,
     langue as langue_atelier,
@@ -655,9 +655,6 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # Posée en premier : le démarrage est justement le moment à surveiller.
-        veille_de_la_boucle = SurveillanceDeLaBoucle()
-        veille_de_la_boucle.demarrer()
         # Avant tout : un service qui redémarre ne doit pas hériter d'états
         # que plus aucun processus ne porte.
         try:
@@ -758,7 +755,6 @@ def build_app(
                 settings.arret_attente_s,
                 bilan_dans=settings.work_dir / ".atelier-etat" / "arrets" / "bilans.jsonl",
             )
-        await veille_de_la_boucle.arreter()
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
             try:
@@ -778,7 +774,7 @@ def build_app(
             if base is not None:
                 base.close()
 
-    app = FastAPI(title="Atelier", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Atelier", version=__version__, lifespan=avec_surveillance_de_la_boucle(lifespan))
     app.state.settings = settings
     # Ce que le flux OAuth lit dans l'état : la clé que le propriétaire tape
     # pour consentir, et l'adresse publique qu'annoncent ses métadonnées.
