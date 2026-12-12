@@ -190,6 +190,9 @@ class OutilsAtelier:
         # Les applications des projets (`apps.service.ServiceApps`) : absentes,
         # les outils `atelier_app*` ne sont pas annoncés.
         self.apps = apps
+        # La porte unique des décisions, posée par l'API : elle sait relancer un
+        # tour endormi, ce que l'outil seul ne sait pas faire.
+        self.trancher: Any = None
         self._suivis: dict[str, _Suivi] = {}
         self._verrou = threading.Lock()
 
@@ -869,6 +872,17 @@ class OutilsAtelier:
             # Refuser est le geste sûr : le lanceur le peut toujours, sans quoi un
             # agent bloqué sur une demande hors périmètre n'attendrait que la personne.
             self._garder_le_perimetre_du_lanceur(demande)
+
+        if not vivante and self.trancher is not None:
+            # Plus aucun tour n'attend (veille, redémarrage) : effacer la question
+            # perdrait la réponse. La porte de l'écran relance le travail.
+            rendu = self.trancher(request_id, choix, args)
+            return {
+                "demande": request_id,
+                "decision": choix,
+                "regles_retenues": rendu["regles"],
+                "tour_repris": rendu["reprise"],
+            }
 
         pour_toujours = (
             demande.genre != "question"

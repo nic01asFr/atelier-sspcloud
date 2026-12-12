@@ -346,6 +346,23 @@ def test_repondre_a_une_veille_relance_le_travail(atelier: TestClient) -> None:
     assert [r.portee for r in harnais.decisions.regles(sid)] == ["une_fois"]
 
 
+def test_atelier_decider_sur_une_veille_relance_comme_le_bouton(atelier: TestClient) -> None:
+    """Régression : par l'outil, la réponse à une question endormie l'effaçait sans rien relancer."""
+    sid = _conversation(atelier)
+    _en_veille(atelier, sid, request_id="r-outil")
+    harnais = atelier.app.state.harness
+
+    rendu = atelier.app.state.commandes.outils._outil_decider(
+        {"demande": "r-outil", "decision": "allow"}
+    )
+
+    assert rendu["tour_repris"] is True
+    assert _attendre(lambda: len(harnais.appels) >= 1), "aucun tour n'est reparti"
+    assert "Relance exactement" in harnais.appels[-1]["message"]
+    assert _restantes(atelier, sid) == []
+    assert [r.portee for r in harnais.decisions.regles(sid)] == ["une_fois"]
+
+
 def test_refuser_une_veille_relance_aussi_mais_sans_rien_accorder(atelier: TestClient) -> None:
     sid = _conversation(atelier)
     _en_veille(atelier, sid)
