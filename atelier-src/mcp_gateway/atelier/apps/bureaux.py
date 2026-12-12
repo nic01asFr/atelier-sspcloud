@@ -156,18 +156,21 @@ class VueService:
             return self.adresse_accueil
         return self._accueil_sous(f"{self.prefixe}{SOUS_CHEMIN_PROJET}/{slug}")
 
-    def chemin_amont(self, chemin_public: str) -> str:
-        """Le chemin que l'amont reçoit pour un chemin de l'hôte.
+    def chemin_amont(self, chemin_public: str) -> str | None:
+        """Le chemin que l'amont reçoit pour un chemin de l'hôte ; `None` : à refuser.
 
         Pour une vue `par_projet`, `<prefixe>/p/<slug>/…` devient `/projets/<slug>/…`
-        (docs/vision/apps-bureau-contrat.md, section 5).
+        (docs/vision/apps-bureau-contrat.md, section 5). Un slug invalide, ou un
+        morceau `.` ou `..` (le chemin reçu est déjà décodé), est refusé : rien ne
+        sort de `/projets/<slug>/`.
         """
         if self.par_projet:
             reste = chemin_public[len(self.prefixe):]
             if reste.startswith(SOUS_CHEMIN_PROJET + "/"):
                 slug, _, suite = reste[len(SOUS_CHEMIN_PROJET) + 1:].partition("/")
-                if SLUG_DE_PROJET.match(slug):
-                    return f"/projets/{slug}/{suite}"
+                if not SLUG_DE_PROJET.match(slug) or any(m in (".", "..") for m in suite.split("/")):
+                    return None
+                return f"/projets/{slug}/{suite}"
         if self.chemin == "garde":
             return chemin_public
         return chemin_public[len(self.prefixe):] or "/"

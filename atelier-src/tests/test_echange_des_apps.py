@@ -207,3 +207,54 @@ def test_service_injoignable_erreur_sans_exception(projet: Path) -> None:
     client = ClientEchange(SERVICE, JETON, transport=httpx.MockTransport(tombe))
     bilan = rapatrier(client, "bati-3d", projet, "blender")
     assert bilan.erreur and JETON not in bilan.erreur
+
+
+# ── Relecture finale : erreurs disque et liens ──────────────────────────
+
+
+def _lier(lien: Path, cible: Path) -> None:
+    """Un lien de dossier : symbolique, ou jonction sous Windows sans droit ; sinon le test est sauté."""
+    try:
+        os.symlink(cible, lien, target_is_directory=True)
+        return
+    except (OSError, NotImplementedError):
+        pass
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(cible), str(lien))
+    except (ImportError, OSError):
+        pytest.skip("ni lien symbolique ni jonction possible ici")
+
+
+def test_une_erreur_disque_n_arrete_pas_la_synchro(service: FauxService, client: ClientEchange, projet: Path) -> None:
+    service.fichiers["a"] = b"fichier"
+    service.fichiers["a/b"] = b"sous un fichier"
+    service.fichiers["c.png"] = b"image"
+    bilan = rapatrier(client, "bati-3d", projet, "blender")
+    assert "a" in bilan.copies and "c.png" in bilan.copies
+    assert bilan.erreur
+
+
+def test_un_lien_dans_le_miroir_ne_fait_rien_creer_dehors(
+    service: FauxService, client: ClientEchange, projet: Path
+) -> None:
+    dehors = projet.parent / "dehors"
+    dehors.mkdir()
+    (projet / "apps" / "blender").mkdir(parents=True)
+    _lier(projet / "apps" / "blender" / "x", dehors)
+    service.fichiers["x/y/z"] = b"intrus"
+    bilan = rapatrier(client, "bati-3d", projet, "blender")
+    assert bilan.refuses == ["x/y/z"]
+    assert list(dehors.iterdir()) == []
+
+
+def test_un_miroir_qui_est_un_lien_est_refuse(service: FauxService, client: ClientEchange, projet: Path) -> None:
+    dehors = projet.parent / "dehors"
+    dehors.mkdir()
+    (projet / "apps").mkdir()
+    _lier(projet / "apps" / "blender", dehors)
+    service.fichiers["a.png"] = b"image"
+    bilan = rapatrier(client, "bati-3d", projet, "blender")
+    assert bilan.erreur and bilan.copies == []
+    assert list(dehors.iterdir()) == []

@@ -483,6 +483,8 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             entetes = [(k, v) for k, v in entetes if k.lower() != "accept-encoding"]
             entetes.append(("Accept-Encoding", "identity"))
         chemin = vue.chemin_amont(request.url.path)
+        if chemin is None:
+            return PlainTextResponse("chemin refusé", status_code=404)
         url = vue.amont + quote(chemin, safe="/%:@!$&'()*+,;=~-._") + (f"?{requete}" if requete else "")
         annonce = request.headers.get("content-length")
         a_un_corps = bool(annonce and annonce != "0") or "transfer-encoding" in request.headers
@@ -556,6 +558,9 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
         if vue.jeton is not None:
             entetes, requete = bx.poser_jeton(entetes, requete, vue.jeton, valeur)
         chemin = vue.chemin_amont(websocket.url.path)
+        if chemin is None:
+            await websocket.close(code=px.FERME_NON_DECLARE)
+            return
         schema = "wss" if vue.amont.startswith("https:") else "ws"
         url = f"{schema}://{vue.amont.split('://', 1)[1]}{quote(chemin, safe='/%:@!$&()*+,;=~-._')}"
         if requete:

@@ -120,9 +120,22 @@ def test_slug_invalide_refuse(slug: str) -> None:
 
 def test_chemin_amont_slug_invalide_garde_le_sous_chemin_hors_projet() -> None:
     # Un slug hostile dans le chemin ne devient jamais /projets/<…> chez l'amont.
-    assert not _vue().chemin_amont("/_services/blender/bureau/p/..%2Fx/websockify").startswith("/projets/")
+    assert not (_vue().chemin_amont("/_services/blender/bureau/p/..%2Fx/websockify") or "").startswith("/projets/")
 
 
 def test_fiche_annonce_par_projet_seulement_s_il_est_vrai() -> None:
     assert _vue().fiche()["par_projet"] is True
     assert "par_projet" not in _vue(par_projet=False).fiche()
+
+
+@pytest.mark.parametrize(
+    "chemin",
+    [
+        "/_services/blender/bureau/p/bati-3d/../../x",
+        "/_services/blender/bureau/p/bati-3d/a/./b",
+        "/_services/blender/bureau/p/BAD/x",
+        "/_services/blender/bureau/p/../x",
+    ],
+)
+def test_le_relais_du_projet_refuse_ce_qui_sortirait(chemin: str) -> None:
+    assert _vue().chemin_amont(chemin) is None

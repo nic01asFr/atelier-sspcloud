@@ -182,7 +182,9 @@ class ClientEchange:
 
 def _assurer_gitignore(dossier_projet: Path) -> None:
     chemin = dossier_projet / ".gitignore"
-    texte = chemin.read_text(encoding="utf-8") if chemin.is_file() else ""
+    if chemin.is_symlink():
+        return
+    texte = chemin.read_text(encoding="utf-8", errors="replace") if chemin.is_file() else ""
     lignes = {l.strip() for l in texte.splitlines()}
     if {f"{DOSSIER_DES_APPS}/", f"/{DOSSIER_DES_APPS}/", DOSSIER_DES_APPS, f"/{DOSSIER_DES_APPS}"} & lignes:
         return
@@ -214,8 +216,18 @@ def rapatrier(
     except ErreurEchange as exc:
         bilan.erreur = str(exc)
         return bilan
-    _assurer_gitignore(dossier_projet)
     racine = dossier_projet / DOSSIER_DES_APPS / connecteur
+    attendue = dossier_projet.resolve() / DOSSIER_DES_APPS / connecteur
+    try:
+        racine.mkdir(parents=True, exist_ok=True)
+        if racine.resolve() != attendue:
+            # `apps` ou `apps/<connecteur>` est un lien : rien n'y est écrit.
+            bilan.erreur = f"{DOSSIER_DES_APPS}/{connecteur} n'est pas un dossier du projet (lien) : rien copié"
+            return bilan
+        _assurer_gitignore(dossier_projet)
+    except OSError as exc:
+        bilan.erreur = f"{DOSSIER_DES_APPS}/{connecteur} : {type(exc).__name__}"
+        return bilan
     voulus = set(demandes or [])
     erreurs: list[str] = []
     for distant in distants:
@@ -225,21 +237,32 @@ def rapatrier(
             bilan.refuses.append(distant.chemin)
             continue
         cible = racine.joinpath(*chemin.split("/"))
-        if cible.is_file() and not cible.is_symlink() and _sha_du_fichier(cible) == distant.sha256.lower():
-            bilan.inchanges.append(chemin)
-            continue
-        if distant.taille > client.seuil and chemin not in voulus:
-            bilan.laisses.append({"chemin": chemin, "taille": distant.taille})
-            continue
-        cible.parent.mkdir(parents=True, exist_ok=True)
-        if not _sous(racine, cible.parent):
-            bilan.refuses.append(distant.chemin)
-            continue
         try:
+            # Avant de créer quoi que ce soit : le plus proche ancêtre qui existe
+            # doit rester dans le miroir (un lien posé dedans n'y mène pas dehors).
+            ancetre = cible.parent
+            while not ancetre.exists() and ancetre != racine:
+                ancetre = ancetre.parent
+            if not _sous(attendue, ancetre) or (cible.exists() and not _sous(attendue, cible)):
+                bilan.refuses.append(distant.chemin)
+                continue
+            if cible.is_file() and _sha_du_fichier(cible) == distant.sha256.lower():
+                bilan.inchanges.append(chemin)
+                continue
+            if distant.taille > client.seuil and chemin not in voulus:
+                bilan.laisses.append({"chemin": chemin, "taille": distant.taille})
+                continue
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            if not _sous(attendue, cible.parent):
+                bilan.refuses.append(distant.chemin)
+                continue
             client.telecharger(slug, chemin, cible, attendu=distant.sha256)
             bilan.copies.append(chemin)
         except ErreurEchange as exc:
             erreurs.append(str(exc))
+        except OSError as exc:
+            # Un fichier qui ne s'écrit pas (un dossier à sa place, disque plein…) n'arrête pas les autres.
+            erreurs.append(f"{connecteur} : {chemin} — {type(exc).__name__}")
     bilan.erreur = " ; ".join(erreurs)
     return bilan
 
@@ -270,6 +293,8 @@ def deposer(
             bilan.copies.append(chemin)
         except ErreurEchange as exc:
             erreurs.append(str(exc))
+        except OSError as exc:
+            erreurs.append(f"{chemin} — {type(exc).__name__}")
     bilan.erreur = " ; ".join(erreurs)
     return bilan
 
