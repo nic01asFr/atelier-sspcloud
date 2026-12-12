@@ -3052,6 +3052,22 @@ def build_app(
         app.include_router(routes_push)
     enregistrer_les_commandes(app)
     enregistrer_les_lancements(app)
+
+    # `atelier_decider` passe par la même porte que l'écran quand le tour dort.
+    def trancher_depuis_l_outil(
+        request_id: str, choix: str, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        return appliquer_la_decision(
+            request_id,
+            DecisionBody(
+                decision=choix,
+                portee=args.get("portee") or "une_fois",
+                motif=args.get("motif") or "",
+                reponses=args.get("reponses") or [],
+            ),
+        )
+
+    app.state.commandes.outils.trancher = trancher_depuis_l_outil
     # Un agent lancé qui finit ou se bloque : la personne en est prévenue.
     # Et son lanceur, quand c'est un agent, reçoit ses demandes et sa fin
     # (`relais_au_lanceur`) : il n'a pas à aller les chercher.
