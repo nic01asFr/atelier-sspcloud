@@ -426,7 +426,7 @@ const BAS_DU_FIL = 1e9;
       hint.className = "empty-hint";
       hint.textContent = S.estAssistant(state)
         ? LIBELLES_ASSISTANT.vide
-        : state.pendingProjectSlug
+        : S.projetDAccueil(state)
         ? "Écrivez votre premier message pour démarrer la conversation."
         : "Écrivez votre premier message — un projet sera créé pour l’accueillir.";
       thread.replaceChildren(hint);
