@@ -1,0 +1,286 @@
+"""L'échange de fichiers entre l'Atelier et un service de bureau (docs/vision/apps-bureau-contrat.md).
+
+Tout passe en flux : un fichier n'est jamais entier en mémoire. Les fichiers
+venus du service vont sous `<projet>/apps/<connecteur>/`, un miroir où le
+service gagne. Le jeton du service n'apparaît dans aucun bilan ni message.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Iterator
+from urllib.parse import quote
+
+import httpx
+
+from mcp_gateway.atelier.apps.bureaux import poser_jeton
+from mcp_gateway.atelier.apps.services_par_projet import MARQUE_SLUG, ServiceParProjet
+
+MORCEAU = 1024 * 1024
+DOSSIER_DES_APPS = "apps"
+_LECTEUR = re.compile(r"^[A-Za-z]:")
+
+
+class CheminRefuse(ValueError):
+    """Un chemin qui sortirait du dossier du projet."""
+
+
+class ErreurEchange(Exception):
+    """Une requête d'échange qui n'a pas abouti. Le message ne porte jamais le jeton."""
+
+
+def chemin_sur(chemin: str) -> str:
+    """Un chemin relatif, `/` comme séparateur, sans `..`, `.`, morceau vide, ni racine."""
+    if not isinstance(chemin, str) or not chemin or "\\" in chemin or "\x00" in chemin:
+        raise CheminRefuse(f"chemin refusé : {chemin!r}")
+    if chemin.startswith("/") or _LECTEUR.match(chemin):
+        raise CheminRefuse(f"chemin absolu refusé : {chemin!r}")
+    morceaux = chemin.split("/")
+    if any(m in ("", ".", "..") for m in morceaux):
+        raise CheminRefuse(f"chemin refusé : {chemin!r}")
+    return "/".join(morceaux)
+
+
+@dataclass(frozen=True)
+class FichierDistant:
+    chemin: str
+    taille: int
+    sha256: str
+
+
+@dataclass
+class BilanSynchro:
+    copies: list[str] = field(default_factory=list)
+    inchanges: list[str] = field(default_factory=list)
+    laisses: list[dict[str, int | str]] = field(default_factory=list)
+    refuses: list[str] = field(default_factory=list)
+    erreur: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _sha_du_fichier(chemin: Path) -> str:
+    empreinte = hashlib.sha256()
+    with chemin.open("rb") as flux:
+        for morceau in iter(lambda: flux.read(MORCEAU), b""):
+            empreinte.update(morceau)
+    return empreinte.hexdigest()
+
+
+def _morceaux(chemin: Path) -> Iterator[bytes]:
+    with chemin.open("rb") as flux:
+        yield from iter(lambda: flux.read(MORCEAU), b"")
+
+
+class ClientEchange:
+    """L'interface d'échange d'un service, vue de l'Atelier."""
+
+    def __init__(
+        self,
+        service: ServiceParProjet,
+        jeton: str,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        delai_s: float = 30.0,
+    ) -> None:
+        self.service = service
+        self._jeton = jeton
+        self._client = httpx.Client(transport=transport, timeout=delai_s, follow_redirects=False)
+
+    @property
+    def seuil(self) -> int:
+        return self.service.lourds_au_dela_octets
+
+    def fermer(self) -> None:
+        self._client.close()
+
+    def _requete(self, slug: str, chemin: str = "") -> tuple[str, dict[str, str], str]:
+        base = self.service.amont.rstrip("/") + self.service.echange.replace(MARQUE_SLUG, quote(slug, safe=""))
+        url = base + ("/" + quote(chemin, safe="/") if chemin else "")
+        entetes: list[tuple[str, str]] = []
+        requete = ""
+        if self.service.jeton is not None and self._jeton:
+            entetes, requete = poser_jeton([], "", self.service.jeton, self._jeton)
+        return url, dict(entetes), requete
+
+    def _echec(self, methode: str, chemin: str, raison: str) -> ErreurEchange:
+        texte = f"{self.service.connecteur} : {methode} {chemin or '(liste)'} — {raison}"
+        return ErreurEchange(texte.replace(self._jeton, "***") if self._jeton else texte)
+
+    def lister(self, slug: str) -> list[FichierDistant]:
+        url, entetes, requete = self._requete(slug)
+        try:
+            reponse = self._client.get(url, headers=entetes, params=requete or None)
+        except httpx.HTTPError as exc:
+            raise self._echec("GET", "", type(exc).__name__) from None
+        if reponse.status_code != 200:
+            raise self._echec("GET", "", f"HTTP {reponse.status_code}")
+        try:
+            brut = reponse.json().get("fichiers")
+        except (ValueError, AttributeError):
+            raise self._echec("GET", "", "réponse illisible") from None
+        if not isinstance(brut, list):
+            raise self._echec("GET", "", "réponse sans liste de fichiers")
+        fichiers: list[FichierDistant] = []
+        for f in brut:
+            if not isinstance(f, dict):
+                continue
+            taille = f.get("taille")
+            fichiers.append(
+                FichierDistant(
+                    chemin=str(f.get("chemin") if f.get("chemin") is not None else ""),
+                    taille=taille if isinstance(taille, int) and not isinstance(taille, bool) else 0,
+                    sha256=str(f.get("sha256") or ""),
+                )
+            )
+        return fichiers
+
+    def telecharger(self, slug: str, chemin: str, cible: Path, *, attendu: str = "") -> str:
+        """Écrit en flux dans un fichier provisoire voisin, vérifie le sha256, puis remplace la cible."""
+        chemin = chemin_sur(chemin)
+        url, entetes, requete = self._requete(slug, chemin)
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        provisoire = cible.with_name(f".{cible.name}.{uuid.uuid4().hex}.partiel")
+        empreinte = hashlib.sha256()
+        try:
+            with self._client.stream("GET", url, headers=entetes, params=requete or None) as reponse:
+                if reponse.status_code != 200:
+                    raise self._echec("GET", chemin, f"HTTP {reponse.status_code}")
+                annonce = attendu or reponse.headers.get("x-sha256", "")
+                with provisoire.open("wb") as flux:
+                    for morceau in reponse.iter_bytes(MORCEAU):
+                        empreinte.update(morceau)
+                        flux.write(morceau)
+            sha = empreinte.hexdigest()
+            if annonce and sha != annonce.lower():
+                raise self._echec("GET", chemin, "sha256 différent de celui annoncé")
+            os.replace(provisoire, cible)
+            return sha
+        except httpx.HTTPError as exc:
+            raise self._echec("GET", chemin, type(exc).__name__) from None
+        finally:
+            provisoire.unlink(missing_ok=True)
+
+    def envoyer(self, slug: str, source: Path, chemin: str) -> None:
+        """Dépose `source` chez le service sous `chemin`, en flux, avec `X-Sha256`."""
+        chemin = chemin_sur(chemin)
+        url, entetes, requete = self._requete(slug, chemin)
+        entetes["X-Sha256"] = _sha_du_fichier(source)
+        try:
+            reponse = self._client.put(url, headers=entetes, params=requete or None, content=_morceaux(source))
+        except httpx.HTTPError as exc:
+            raise self._echec("PUT", chemin, type(exc).__name__) from None
+        if reponse.status_code not in (200, 201, 204):
+            raise self._echec("PUT", chemin, f"HTTP {reponse.status_code}")
+
+
+def _assurer_gitignore(dossier_projet: Path) -> None:
+    chemin = dossier_projet / ".gitignore"
+    texte = chemin.read_text(encoding="utf-8") if chemin.is_file() else ""
+    lignes = {l.strip() for l in texte.splitlines()}
+    if {f"{DOSSIER_DES_APPS}/", f"/{DOSSIER_DES_APPS}/", DOSSIER_DES_APPS, f"/{DOSSIER_DES_APPS}"} & lignes:
+        return
+    if texte and not texte.endswith("\n"):
+        texte += "\n"
+    chemin.write_text(f"{texte}{DOSSIER_DES_APPS}/\n", encoding="utf-8")
+
+
+def _sous(racine: Path, chemin: Path) -> bool:
+    try:
+        chemin.resolve().relative_to(racine.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def rapatrier(
+    client: ClientEchange,
+    slug: str,
+    dossier_projet: Path,
+    connecteur: str,
+    *,
+    demandes: list[str] | None = None,
+) -> BilanSynchro:
+    """Le miroir `<projet>/apps/<connecteur>/` remis à l'état du service, par différence."""
+    bilan = BilanSynchro()
+    try:
+        distants = client.lister(slug)
+    except ErreurEchange as exc:
+        bilan.erreur = str(exc)
+        return bilan
+    _assurer_gitignore(dossier_projet)
+    racine = dossier_projet / DOSSIER_DES_APPS / connecteur
+    voulus = set(demandes or [])
+    erreurs: list[str] = []
+    for distant in distants:
+        try:
+            chemin = chemin_sur(distant.chemin)
+        except CheminRefuse:
+            bilan.refuses.append(distant.chemin)
+            continue
+        cible = racine.joinpath(*chemin.split("/"))
+        if cible.is_file() and not cible.is_symlink() and _sha_du_fichier(cible) == distant.sha256.lower():
+            bilan.inchanges.append(chemin)
+            continue
+        if distant.taille > client.seuil and chemin not in voulus:
+            bilan.laisses.append({"chemin": chemin, "taille": distant.taille})
+            continue
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        if not _sous(racine, cible.parent):
+            bilan.refuses.append(distant.chemin)
+            continue
+        try:
+            client.telecharger(slug, chemin, cible, attendu=distant.sha256)
+            bilan.copies.append(chemin)
+        except ErreurEchange as exc:
+            erreurs.append(str(exc))
+    bilan.erreur = " ; ".join(erreurs)
+    return bilan
+
+
+def deposer(
+    client: ClientEchange,
+    slug: str,
+    dossier_projet: Path,
+    fichiers: list[str],
+) -> BilanSynchro:
+    """Envoie au service des fichiers du projet, sous le même chemin chez lui."""
+    bilan = BilanSynchro()
+    racine = dossier_projet.resolve()
+    erreurs: list[str] = []
+    for demande in fichiers:
+        try:
+            chemin = chemin_sur(demande)
+        except CheminRefuse:
+            bilan.refuses.append(demande)
+            continue
+        source = dossier_projet.joinpath(*chemin.split("/"))
+        reel = source.resolve()
+        if not _sous(racine, reel) or not reel.is_file():
+            bilan.refuses.append(demande)
+            continue
+        try:
+            client.envoyer(slug, reel, chemin)
+            bilan.copies.append(chemin)
+        except ErreurEchange as exc:
+            erreurs.append(str(exc))
+    bilan.erreur = " ; ".join(erreurs)
+    return bilan
+
+
+__all__ = [
+    "BilanSynchro",
+    "CheminRefuse",
+    "ClientEchange",
+    "ErreurEchange",
+    "FichierDistant",
+    "chemin_sur",
+    "deposer",
+    "rapatrier",
+]
