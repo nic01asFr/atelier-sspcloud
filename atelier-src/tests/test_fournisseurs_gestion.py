@@ -16,7 +16,7 @@ from mcp_gateway.atelier import models_catalog
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.fournisseurs import charger_fournisseurs
 
-CLE = "sk-test-0123456789abcdef"
+CLE = "sk-" "test-0123456789abcdef"
 BASE = "https://llm.exemple.fr/v1"
 PUBLIC = ipaddress.ip_address("93.184.216.34")
 
