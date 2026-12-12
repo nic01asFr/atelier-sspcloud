@@ -127,5 +127,16 @@ class IntegratedMcpStore:
             out[entry.server_id] = _avec_son_transport(cfg)
         return out
 
+    def connecteurs_par_projet(self) -> set[str]:
+        """Les connecteurs actifs qui travaillent par projet (`atelier.projets` dans leur entrée)."""
+        noms: set[str] = set()
+        for entry in list_registry_servers(self._conn):
+            if not is_registry_enabled(self._conn, entry.server_id):
+                continue
+            atelier = entry.config.get("atelier")
+            if isinstance(atelier, dict) and isinstance(atelier.get("projets"), dict):
+                noms.add(entry.server_id)
+        return noms
+
     def masked_export(self) -> dict[str, dict[str, Any]]:
         return self.list_servers(mask=True)

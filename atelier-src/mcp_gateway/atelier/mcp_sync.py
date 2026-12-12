@@ -552,12 +552,17 @@ def compute_binding_merged(
     if onyxia is not None:
         merged[SERVICE_ONYXIA] = onyxia
     merged = integrer_wikichat(integrer_le_navigateur(merged, settings), settings)
+    # Les connecteurs qui travaillent par projet reçoivent le projet en en-tête
+    # (docs/vision/apps-bureau-contrat.md, section 2) ; les autres, rien.
+    par_projet = _connecteurs_par_projet(settings) if profil == "code" and slug else set()
     sortie: dict[str, dict[str, Any]] = {SERVICE_ATELIER: declaration_atelier(settings, profil, slug)}
     for nom, cfg in merged.items():
         if nom == SERVICE_ATELIER:
             continue
         if est_wikichat(nom, cfg, settings):
             sortie[nom] = declaration_wikichat_du_profil(settings, profil, slug)
+        elif nom in par_projet and isinstance(cfg, dict):
+            sortie[nom] = {**cfg, "headers": {**(cfg.get("headers") or {}), ENTETE_PROJET: slug}}
         else:
             sortie[nom] = cfg
     return sortie
@@ -1418,6 +1423,14 @@ def _pool_enabled(settings: AtelierSettings) -> dict[str, dict[str, Any]]:
     try:
         store = IntegratedMcpStore(conn)
         return store.enabled_mcp_servers()
+    finally:
+        conn.close()
+
+
+def _connecteurs_par_projet(settings: AtelierSettings) -> set[str]:
+    conn = connect(settings.gateway_db_path)
+    try:
+        return IntegratedMcpStore(conn).connecteurs_par_projet()
     finally:
         conn.close()
 
