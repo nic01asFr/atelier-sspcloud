@@ -177,9 +177,11 @@ def enregistrer(app: Any) -> Catalogue:
     from mcp_gateway.atelier.commandes.instance import inscrire_l_instance, noter_apres_commande
     from mcp_gateway.atelier.commandes.deploiement import inscrire_le_deploiement
     from mcp_gateway.atelier.commandes.routes import construire_le_routeur
+    from mcp_gateway.atelier.commandes.apps_projets import inscrire_l_echange_des_apps
 
     catalogue = construire(app)
     inscrire_le_deploiement(app, catalogue)
+    inscrire_l_echange_des_apps(app, catalogue)
     inscrire_les_creations(app, catalogue)
     inscrire_la_carte(app, catalogue)
     inscrire_la_memoire(app, catalogue)

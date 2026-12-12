@@ -445,40 +445,59 @@ class Bureaux:
         _, vues, erreurs = self._etat()
         return {"vues": [v.fiche() for v in vues.values()], "refusees": erreurs}
 
+    @property
+    def boucle_locale(self) -> bool:
+        return self._boucle_locale
+
+    def pool(self) -> dict[str, Any]:
+        """Le pool tel que les bureaux le voient (même cache, secrets compris : jamais vers l'interface)."""
+        return self._etat()[0]
+
+    def variables(self) -> dict[str, str]:
+        return self._variables() if self._variables else {}
+
     def valeur_du_jeton(self, vue: VueService) -> str:
         """La valeur du jeton, lue à l'instant, pour la requête en cours seulement."""
-        jeton = vue.jeton
-        if jeton is None:
+        if vue.jeton is None:
             return ""
-        if jeton.depuis == "secret":
-            try:
-                return lire_secret(self.dossier_secrets, jeton.source)
-            except SecretIllisible as exc:
-                raise DeclarationInvalide(str(exc)) from None
-        pool = self._etat()[0]
-        entree = pool.get(vue.connecteur) or {}
-        entetes = entree.get("headers") if isinstance(entree, dict) else None
-        valeur = ""
-        if isinstance(entetes, dict):
-            for nom, v in entetes.items():
-                if str(nom).lower() == jeton.source.lower() and isinstance(v, str):
-                    valeur = v
-                    break
-        valeur = self._developper(valeur)
-        valeur = _sans_schema(valeur)
-        if not valeur:
-            raise DeclarationInvalide(
-                f"{vue.connecteur} : pas d'en-tête {jeton.source} dans l'entrée du connecteur"
-            )
-        return valeur
+        entree = self._etat()[0].get(vue.connecteur) or {}
+        return jeton_de_l_entree(
+            entree, vue.jeton, self.dossier_secrets, self.variables(), connecteur=vue.connecteur
+        )
 
-    def _developper(self, valeur: str) -> str:
-        """Une référence `${VAR}` du pool, développée ; une valeur, telle quelle."""
-        m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", valeur.strip())
-        if not m:
-            return valeur
-        variables = self._variables() if self._variables else {}
-        return variables.get(m.group(1), "")
+
+def jeton_de_l_entree(
+    entree: dict[str, Any],
+    jeton: Jeton,
+    dossier_secrets: Path,
+    variables: dict[str, str],
+    *,
+    connecteur: str = "",
+) -> str:
+    """La valeur du jeton que désigne `jeton` : un secret, ou un en-tête de l'entrée du pool.
+
+    Une référence `${VAR}` de l'en-tête est développée par `variables` ; le
+    schéma (`Bearer`) est retiré. `DeclarationInvalide` si rien n'est trouvé.
+    """
+    if jeton.depuis == "secret":
+        try:
+            return lire_secret(dossier_secrets, jeton.source)
+        except SecretIllisible as exc:
+            raise DeclarationInvalide(str(exc)) from None
+    entetes = entree.get("headers") if isinstance(entree, dict) else None
+    valeur = ""
+    if isinstance(entetes, dict):
+        for nom, v in entetes.items():
+            if str(nom).lower() == jeton.source.lower() and isinstance(v, str):
+                valeur = v
+                break
+    m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", valeur.strip())
+    if m:
+        valeur = variables.get(m.group(1), "")
+    valeur = _sans_schema(valeur)
+    if not valeur:
+        raise DeclarationInvalide(f"{connecteur} : pas d'en-tête {jeton.source} dans l'entrée du connecteur")
+    return valeur
 
 
 __all__ = [
@@ -488,6 +507,7 @@ __all__ = [
     "VueService",
     "caviarder",
     "entetes_sans_jeton",
+    "jeton_de_l_entree",
     "lire_vue",
     "motifs_du_jeton",
     "poser_jeton",
