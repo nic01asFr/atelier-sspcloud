@@ -698,7 +698,7 @@ const BAS_DU_FIL = 1e9;
       : null;
     const slug = enConversation
       ? state.slug || current?.slug || ""
-      : state.pendingProjectSlug || "";
+      : S.projetDAccueil(state);
     const project = state.projects.find((p) => p.slug === slug);
 
     if (S.estAssistant(state)) {
@@ -754,7 +754,7 @@ const BAS_DU_FIL = 1e9;
           opt.textContent = p.title || p.slug;
           selectEl.appendChild(opt);
         }
-        const voulu = state.pendingProjectSlug || "";
+        const voulu = S.projetDAccueil(state);
         selectEl.value = [...selectEl.options].some((o) => o.value === voulu)
           ? voulu
           : avant && [...selectEl.options].some((o) => o.value === avant)

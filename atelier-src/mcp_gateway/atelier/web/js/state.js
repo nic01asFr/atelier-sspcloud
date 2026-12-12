@@ -644,6 +644,13 @@ export function orphanCodeSessions(state) {
   return codeSessions(state).filter((s) => !slugs.has(s.slug));
 }
 
+/** Le projet qui recevra le premier message : le menu d'accueil s'il a été
+ * réglé (« » veut dire « en créer un »), sinon celui qu'on regarde dans la liste. */
+export function projetDAccueil(state) {
+  if (state.pendingProjectSlug != null) return state.pendingProjectSlug;
+  return codeProjects(state).some((p) => p.slug === state.slug) ? state.slug : "";
+}
+
 export function setPendingProjectSlug(state, slug) {
   state.pendingProjectSlug = slug == null ? null : String(slug);
 }

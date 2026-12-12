@@ -102,8 +102,10 @@ function renderSidebarItem(entry, { kind, selectedId, upstream, actions, titre, 
   name.textContent = titre || entry.name || entry.id;
   const badge = document.createElement("span");
   badge.className = badgeClass(entry, key, upstream);
-  badge.textContent = badgeLabel(entry, key, upstream, compte);
-  badge.title = badge.textContent;
+  // Sur la carte, le mot suffit : le message complet prenait la place du nom.
+  const libelle = badgeLabel(entry, key, upstream, compte);
+  badge.textContent = badge.className.includes("mcp-badge-err") ? "erreur" : libelle;
+  badge.title = libelle;
   const titleRow = document.createElement("div");
   titleRow.className = "agent-card-title-row";
   titleRow.appendChild(dot);
