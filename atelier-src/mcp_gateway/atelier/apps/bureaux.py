@@ -110,6 +110,8 @@ class VueService:
     accueil: str
     chemin: str
     jeton: Jeton | None
+    # Le service sert un bureau par projet (docs/vision/apps-bureau-contrat.md).
+    par_projet: bool = False
 
     @property
     def prefixe(self) -> str:
@@ -243,7 +245,12 @@ def lire_vue(connecteur: str, brut: Any, *, boucle_locale: bool = False) -> VueS
         vnc = _chemin_valide(vnc, "vnc")
     accueil = _chemin_valide(str(brut.get("accueil") or "/"), "accueil")
     titre = str(brut.get("titre") or "").strip()[:80] or f"{connecteur} : {nom}"
-    return VueService(connecteur, nom, genre, titre, amont, vnc, accueil, chemin, _jeton(brut.get("jeton")))
+    par_projet = brut.get("par_projet", False)
+    if not isinstance(par_projet, bool):
+        raise DeclarationInvalide("par_projet : vrai ou faux")
+    return VueService(
+        connecteur, nom, genre, titre, amont, vnc, accueil, chemin, _jeton(brut.get("jeton")), par_projet
+    )
 
 
 def vues_du_pool(
