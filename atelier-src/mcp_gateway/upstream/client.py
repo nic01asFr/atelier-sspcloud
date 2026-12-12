@@ -306,11 +306,21 @@ class UpstreamClient:
                 return await self._sse_call_tool(tool_name, arguments)
 
         mcp_url = self._mcp_endpoint()
-        return await self._streamable_call(
-            mcp_url,
-            "tools/call",
-            {"name": tool_name, "arguments": arguments},
-        )
+        params = {"name": tool_name, "arguments": arguments}
+        try:
+            return await self._streamable_call(mcp_url, "tools/call", params)
+        except httpx.HTTPStatusError as exc:
+            # 400 ou 404 avec une session : le serveur ne la reconnaît plus, et
+            # il a refusé avant d'exécuter. On en ouvre une autre, une fois.
+            if not self.session_id or exc.response.status_code not in (400, 404):
+                raise
+            logger.info("Upstream %s : session refusée — réouverture", self.server_id)
+            self.session_id = None
+            if not await self.connect():
+                raise UpstreamError(
+                    f"{self.server_id} injoignable : {self.error or 'session refusée'}"
+                ) from exc
+            return await self._streamable_call(self._mcp_endpoint(), "tools/call", params)
 
     async def close(self) -> None:
         await self._reset_sse()
