@@ -511,6 +511,16 @@ class SessionRecord:
         return rec
 
 
+def _connecteurs_du_dossier(dossier: Path) -> set[str] | None:
+    """Les serveurs du `.mcp.json` d'un projet ; `None` s'il n'en a pas (il hérite du pool)."""
+    try:
+        donnees = json.loads((dossier / ".mcp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    serveurs = donnees.get("mcpServers") if isinstance(donnees, dict) else None
+    return set(serveurs) if isinstance(serveurs, dict) else None
+
+
 class SessionStore:
     def __init__(self, settings: AtelierSettings, harness: Harness) -> None:
         self.settings = settings
@@ -1543,6 +1553,27 @@ class SessionStore:
         if rec.claude_session_id:
             courante.claude_session_id = rec.claude_session_id
         self.save(courante)
+        self._synchroniser_les_apps(courante)
+
+    # Posé par `commandes.apps_projets` au montage ; absent : rien en fin de tour.
+    synchro_des_apps: Any = None
+
+    def _synchroniser_les_apps(self, rec: Any) -> None:
+        """Rapatrie en arrière-plan ce que les applications de bureau ont pour le projet du tour."""
+        synchro = getattr(self, "synchro_des_apps", None)
+        slug = str(getattr(rec, "slug", "") or "")
+        if synchro is None or not slug:
+            return
+        try:
+            masque = getattr(self.settings, "masque_par_l_assistant", None)
+            if callable(masque) and masque(slug):
+                return
+            dossier = Path(self.settings.projects_dir) / slug
+            if not dossier.is_dir():
+                return
+            synchro.apres_le_tour(slug, dossier, _connecteurs_du_dossier(dossier))
+        except Exception as exc:  # noqa: BLE001 — la fin d'un tour ne casse jamais pour une synchro
+            log.warning("synchro des apps non lancée pour %s : %s", slug, type(exc).__name__)
 
     def _mettre_en_file(self, session_id: str, message: str) -> TurnResult:
         """Le message attend : il partira dans le tour en cours, dès qu'il aura fini.

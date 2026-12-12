@@ -26,6 +26,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
+from mcp_gateway.atelier.apps.bureaux import DeclarationInvalide
 from mcp_gateway.atelier.apps.manifeste import ManifesteInvalide
 from mcp_gateway.atelier.apps.passage import (
     connecteur_de_portee,
@@ -119,14 +120,23 @@ def enregistrer_routes_apps(
         return {"expose": service.expose, **service.bureaux.fiches()}
 
     @router.get("/bureaux/{connecteur}/{vue}/ouvrir", response_model=None)
-    def bureaux_ouvrir(connecteur: str, vue: str, request: Request, _owner: str = Depends(require_owner_nav)):
-        """Ouvre la vue d'un service : un code de la portée de ce seul connecteur."""
+    def bureaux_ouvrir(
+        connecteur: str, vue: str, request: Request, projet: str = "", _owner: str = Depends(require_owner_nav)
+    ):
+        """Ouvre la vue d'un service : un code de la portée de ce seul connecteur.
+
+        `projet` : le bureau de ce projet si la vue est `par_projet`, l'accueil commun sinon.
+        """
         trouvee = service.bureaux.vue(connecteur, vue)
         if trouvee is None:
             raise HTTPException(404, "service inconnu")
         if not service.expose:
             raise HTTPException(409, "un service ne s'ouvre que sur l'hôte des applications (ATELIER_APPS_PUBLIC_URL vide)")
-        return renvoi_par_code(service, sid_ou_refus(request), trouvee.portee, trouvee.adresse_accueil)
+        try:
+            accueil = trouvee.accueil_du_projet(projet.strip())
+        except DeclarationInvalide as exc:
+            raise HTTPException(400, str(exc)) from None
+        return renvoi_par_code(service, sid_ou_refus(request), trouvee.portee, accueil)
 
     @router.get("/apps")
     def apps_liste(slug: str | None = None, _owner: str = Depends(require_owner)) -> dict[str, Any]:

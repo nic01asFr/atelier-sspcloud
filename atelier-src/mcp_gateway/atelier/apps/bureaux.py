@@ -75,6 +75,9 @@ log = logging.getLogger("atelier.apps.bureaux")
 GENRES = ("bureau", "application")
 CHEMINS = ("retire", "garde")
 POSES = ("cookie", "entete", "requete")
+# Le bureau d'un projet vit sous `<prefixe de la vue>/p/<slug>/`.
+SOUS_CHEMIN_PROJET = "/p"
+SLUG_DE_PROJET = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
 _NOM_VUE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _NOM_JETON = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _CHEMIN = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$")
@@ -110,6 +113,8 @@ class VueService:
     accueil: str
     chemin: str
     jeton: Jeton | None
+    # Le service sert un bureau par projet (docs/vision/apps-bureau-contrat.md).
+    par_projet: bool = False
 
     @property
     def prefixe(self) -> str:
@@ -128,33 +133,60 @@ class VueService:
         Pour un bureau, la page `vnc.html` de noVNC, que websockify sert à côté
         de son WebSocket, reliée à ce WebSocket par `path` (relatif à l'hôte).
         """
+        return self._accueil_sous(self.prefixe)
+
+    def _accueil_sous(self, racine: str) -> str:
         if self.genre == "bureau":
             requete = urlencode(
                 {
                     "autoconnect": "true",
                     "resize": "scale",
                     "reconnect": "true",
-                    "path": (self.prefixe + self.vnc).lstrip("/"),
+                    "path": (racine + self.vnc).lstrip("/"),
                 }
             )
-            return f"{self.prefixe}/vnc.html?{requete}"
-        return self.prefixe + self.accueil
+            return f"{racine}/vnc.html?{requete}"
+        return racine + self.accueil
 
-    def chemin_amont(self, chemin_public: str) -> str:
-        """Le chemin que l'amont reçoit pour un chemin de l'hôte."""
+    def accueil_du_projet(self, slug: str) -> str:
+        """L'accueil du bureau d'un projet : `<prefixe>/p/<slug>/…` ; sans slug ou sans `par_projet`, l'accueil commun."""
+        if slug and not SLUG_DE_PROJET.match(slug):
+            raise DeclarationInvalide(f"projet invalide : {slug[:60]!r}")
+        if not slug or not self.par_projet:
+            return self.adresse_accueil
+        return self._accueil_sous(f"{self.prefixe}{SOUS_CHEMIN_PROJET}/{slug}")
+
+    def chemin_amont(self, chemin_public: str) -> str | None:
+        """Le chemin que l'amont reçoit pour un chemin de l'hôte ; `None` : à refuser.
+
+        Pour une vue `par_projet`, `<prefixe>/p/<slug>/…` devient `/projets/<slug>/…`
+        (docs/vision/apps-bureau-contrat.md, section 5). Un slug invalide, ou un
+        morceau `.` ou `..` (le chemin reçu est déjà décodé), est refusé : rien ne
+        sort de `/projets/<slug>/`.
+        """
+        if self.par_projet:
+            reste = chemin_public[len(self.prefixe):]
+            if reste.startswith(SOUS_CHEMIN_PROJET + "/"):
+                slug, _, suite = reste[len(SOUS_CHEMIN_PROJET) + 1:].partition("/")
+                if not SLUG_DE_PROJET.match(slug) or any(m in (".", "..") for m in suite.split("/")):
+                    return None
+                return f"/projets/{slug}/{suite}"
         if self.chemin == "garde":
             return chemin_public
         return chemin_public[len(self.prefixe):] or "/"
 
     def fiche(self) -> dict[str, Any]:
         """Ce que l'interface en voit : ni amont, ni jeton."""
-        return {
+        fiche: dict[str, Any] = {
             "connecteur": self.connecteur,
             "nom": self.nom,
             "genre": self.genre,
             "titre": self.titre,
             "ouvrir": f"/v1/bureaux/{quote(self.connecteur, safe='')}/{quote(self.nom, safe='')}/ouvrir",
         }
+        if self.par_projet:
+            fiche["par_projet"] = True
+        return fiche
 
 
 # ── Lecture des déclarations ────────────────────────────────────────────
@@ -243,7 +275,12 @@ def lire_vue(connecteur: str, brut: Any, *, boucle_locale: bool = False) -> VueS
         vnc = _chemin_valide(vnc, "vnc")
     accueil = _chemin_valide(str(brut.get("accueil") or "/"), "accueil")
     titre = str(brut.get("titre") or "").strip()[:80] or f"{connecteur} : {nom}"
-    return VueService(connecteur, nom, genre, titre, amont, vnc, accueil, chemin, _jeton(brut.get("jeton")))
+    par_projet = brut.get("par_projet", False)
+    if not isinstance(par_projet, bool):
+        raise DeclarationInvalide("par_projet : vrai ou faux")
+    return VueService(
+        connecteur, nom, genre, titre, amont, vnc, accueil, chemin, _jeton(brut.get("jeton")), par_projet
+    )
 
 
 def vues_du_pool(
@@ -438,40 +475,59 @@ class Bureaux:
         _, vues, erreurs = self._etat()
         return {"vues": [v.fiche() for v in vues.values()], "refusees": erreurs}
 
+    @property
+    def boucle_locale(self) -> bool:
+        return self._boucle_locale
+
+    def pool(self) -> dict[str, Any]:
+        """Le pool tel que les bureaux le voient (même cache, secrets compris : jamais vers l'interface)."""
+        return self._etat()[0]
+
+    def variables(self) -> dict[str, str]:
+        return self._variables() if self._variables else {}
+
     def valeur_du_jeton(self, vue: VueService) -> str:
         """La valeur du jeton, lue à l'instant, pour la requête en cours seulement."""
-        jeton = vue.jeton
-        if jeton is None:
+        if vue.jeton is None:
             return ""
-        if jeton.depuis == "secret":
-            try:
-                return lire_secret(self.dossier_secrets, jeton.source)
-            except SecretIllisible as exc:
-                raise DeclarationInvalide(str(exc)) from None
-        pool = self._etat()[0]
-        entree = pool.get(vue.connecteur) or {}
-        entetes = entree.get("headers") if isinstance(entree, dict) else None
-        valeur = ""
-        if isinstance(entetes, dict):
-            for nom, v in entetes.items():
-                if str(nom).lower() == jeton.source.lower() and isinstance(v, str):
-                    valeur = v
-                    break
-        valeur = self._developper(valeur)
-        valeur = _sans_schema(valeur)
-        if not valeur:
-            raise DeclarationInvalide(
-                f"{vue.connecteur} : pas d'en-tête {jeton.source} dans l'entrée du connecteur"
-            )
-        return valeur
+        entree = self._etat()[0].get(vue.connecteur) or {}
+        return jeton_de_l_entree(
+            entree, vue.jeton, self.dossier_secrets, self.variables(), connecteur=vue.connecteur
+        )
 
-    def _developper(self, valeur: str) -> str:
-        """Une référence `${VAR}` du pool, développée ; une valeur, telle quelle."""
-        m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", valeur.strip())
-        if not m:
-            return valeur
-        variables = self._variables() if self._variables else {}
-        return variables.get(m.group(1), "")
+
+def jeton_de_l_entree(
+    entree: dict[str, Any],
+    jeton: Jeton,
+    dossier_secrets: Path,
+    variables: dict[str, str],
+    *,
+    connecteur: str = "",
+) -> str:
+    """La valeur du jeton que désigne `jeton` : un secret, ou un en-tête de l'entrée du pool.
+
+    Une référence `${VAR}` de l'en-tête est développée par `variables` ; le
+    schéma (`Bearer`) est retiré. `DeclarationInvalide` si rien n'est trouvé.
+    """
+    if jeton.depuis == "secret":
+        try:
+            return lire_secret(dossier_secrets, jeton.source)
+        except SecretIllisible as exc:
+            raise DeclarationInvalide(str(exc)) from None
+    entetes = entree.get("headers") if isinstance(entree, dict) else None
+    valeur = ""
+    if isinstance(entetes, dict):
+        for nom, v in entetes.items():
+            if str(nom).lower() == jeton.source.lower() and isinstance(v, str):
+                valeur = v
+                break
+    m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", valeur.strip())
+    if m:
+        valeur = variables.get(m.group(1), "")
+    valeur = _sans_schema(valeur)
+    if not valeur:
+        raise DeclarationInvalide(f"{connecteur} : pas d'en-tête {jeton.source} dans l'entrée du connecteur")
+    return valeur
 
 
 __all__ = [
@@ -481,6 +537,7 @@ __all__ = [
     "VueService",
     "caviarder",
     "entetes_sans_jeton",
+    "jeton_de_l_entree",
     "lire_vue",
     "motifs_du_jeton",
     "poser_jeton",
