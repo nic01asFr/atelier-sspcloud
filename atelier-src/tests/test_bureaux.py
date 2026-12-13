@@ -805,3 +805,92 @@ def test_route_ouvrir_avec_projet(atelier: TestClient) -> None:
     sans = atelier.get("/v1/bureaux/blender/bureau/ouvrir", follow_redirects=False)
     code = atelier.app.state.apps.passage.consommer_code(parse_qs(urlsplit(sans.headers["location"]).query)["code"][0])
     assert code.destination.startswith("/_services/blender/bureau/vnc.html?")
+
+
+# ── Un bureau commun qui suit le projet (une scène par projet chez le service) ──
+
+_JETON_BLENDER = "jeton-blender-0123456789"
+
+
+def _blender_qui_suit_le_projet(atelier: TestClient, service: Any) -> None:
+    pool = {
+        "blender": {
+            "enabled": True,
+            "url": "http://blender-remote-mcp:8100/mcp",
+            "headers": {"Authorization": f"Bearer {_JETON_BLENDER}"},
+            "atelier": {
+                "vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://blender-remote-mcp:6080"}],
+                "projets": {
+                    "amont": "http://blender-remote-mcp:8100",
+                    "echange": "/v1/projets/{slug}/fichiers",
+                    "jeton": {"depuis": "entete:Authorization", "pose": "entete:Authorization"},
+                },
+            },
+        }
+    }
+    settings = atelier.app.state.settings
+    atelier.app.state.apps.bureaux = Bureaux(lambda: pool, settings.secrets_dir / "apps")
+    atelier.app.state.transport_des_apps = httpx.MockTransport(service)
+    atelier.post("/v1/auth/cookie", headers=_porteur(atelier))
+
+
+def test_la_fiche_d_un_bureau_dit_qu_il_suit_le_projet(tmp_path: Path) -> None:
+    pool = {
+        "blender": {"atelier": {
+            "vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://blender-remote-mcp:6080"}],
+            "projets": {"amont": "http://blender-remote-mcp:8100", "echange": "/v1/projets/{slug}/fichiers"},
+        }},
+        "qgis": {"atelier": {"vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://qgis:6080"}]}},
+    }
+    fiches = {f["connecteur"]: f for f in Bureaux(lambda: pool, tmp_path).fiches()["vues"]}
+    assert fiches["blender"].get("suit_le_projet") is True
+    assert "suit_le_projet" not in fiches["qgis"]
+
+
+def test_ouvrir_le_bureau_depuis_un_projet_ouvre_sa_scene(atelier: TestClient) -> None:
+    ouverts: list[str] = []
+
+    def blender(requete: httpx.Request) -> httpx.Response:
+        assert requete.headers.get("authorization") == f"Bearer {_JETON_BLENDER}"
+        ouverts.append(requete.url.path)
+        return httpx.Response(200, json={"projet": "bati-3d", "bascule": True})
+
+    _blender_qui_suit_le_projet(atelier, blender)
+    r = atelier.get("/v1/bureaux/blender/bureau/ouvrir?projet=bati-3d", follow_redirects=False)
+    assert r.status_code == 302, r.text
+    assert ouverts == ["/v1/projets/bati-3d/ouvrir"]
+    code = atelier.app.state.apps.passage.consommer_code(parse_qs(urlsplit(r.headers["location"]).query)["code"][0])
+    # Le bureau reste le bureau commun : c'est la scène ouverte qui a changé.
+    assert code.destination.startswith("/_services/blender/bureau/vnc.html?")
+
+
+def test_ouvrir_le_bureau_sans_projet_ne_touche_pas_a_la_scene(atelier: TestClient) -> None:
+    ouverts: list[str] = []
+    _blender_qui_suit_le_projet(atelier, lambda r: ouverts.append(r.url.path) or httpx.Response(200, json={}))
+    r = atelier.get("/v1/bureaux/blender/bureau/ouvrir", follow_redirects=False)
+    assert r.status_code == 302
+    assert ouverts == []
+
+
+def test_un_autre_projet_a_la_main_la_personne_est_prevenue(atelier: TestClient) -> None:
+    def blender(requete: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            409, json={"erreur": "Blender travaille sur projet-a", "occupe_par": "projet-a", "reessayer_dans_s": 300}
+        )
+
+    _blender_qui_suit_le_projet(atelier, blender)
+    r = atelier.get("/v1/bureaux/blender/bureau/ouvrir?projet=bati-3d", follow_redirects=False)
+    assert r.status_code == 200
+    assert "projet-a" in r.text and "bati-3d" in r.text
+    # Le lien ouvre quand même le bureau (sur la scène de projet-a).
+    assert "/_atelier/entree?code=" in r.text or "code=" in r.text
+    assert _JETON_BLENDER not in r.text
+
+
+def test_service_injoignable_le_bureau_s_ouvre_quand_meme(atelier: TestClient) -> None:
+    def blender(requete: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("injoignable")
+
+    _blender_qui_suit_le_projet(atelier, blender)
+    r = atelier.get("/v1/bureaux/blender/bureau/ouvrir?projet=bati-3d", follow_redirects=False)
+    assert r.status_code == 302

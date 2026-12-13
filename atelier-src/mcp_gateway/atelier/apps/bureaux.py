@@ -472,8 +472,26 @@ class Bureaux:
         return list(self._etat()[1].values())
 
     def fiches(self) -> dict[str, Any]:
-        _, vues, erreurs = self._etat()
-        return {"vues": [v.fiche() for v in vues.values()], "refusees": erreurs}
+        """Les vues pour l'interface. `suit_le_projet` : un bureau commun dont le service
+        ouvre le projet de la conversation avant de s'afficher (une scène par projet)."""
+        from mcp_gateway.atelier.apps.services_par_projet import services_par_projet
+
+        pool, vues, erreurs = self._etat()
+        suivent = set(services_par_projet(pool, boucle_locale=self._boucle_locale)[0])
+        fiches = []
+        for v in vues.values():
+            fiche = v.fiche()
+            if v.genre == "bureau" and not v.par_projet and v.connecteur in suivent:
+                fiche["suit_le_projet"] = True
+            fiches.append(fiche)
+        return {"vues": fiches, "refusees": erreurs}
+
+    def suit_le_projet(self, vue: VueService) -> bool:
+        from mcp_gateway.atelier.apps.services_par_projet import services_par_projet
+
+        if vue.genre != "bureau" or vue.par_projet:
+            return False
+        return vue.connecteur in services_par_projet(self._etat()[0], boucle_locale=self._boucle_locale)[0]
 
     @property
     def boucle_locale(self) -> bool:

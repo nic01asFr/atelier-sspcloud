@@ -109,6 +109,39 @@ class ClientEchange:
             entetes, requete = poser_jeton([], "", self.service.jeton, self._jeton)
         return url, dict(entetes), requete
 
+    def ouvrir(self, slug: str) -> dict[str, Any]:
+        """Demande au service d'ouvrir le projet (Blender : sa scène), pour que le bureau le montre.
+
+        L'adresse suit celle de l'échange : `…/{slug}/fichiers` → `…/{slug}/ouvrir`
+        (docs/vision/apps-bureau-contrat.md, section 5). Un service dont l'échange
+        n'a pas cette forme n'a pas d'ouverture : rien n'est appelé.
+        Rend `{"ouvert": True, …}`, ou `{"ouvert": False, "occupe_par", "reessayer_dans_s", "message"}`
+        quand un autre projet a la main ; `ErreurEchange` (sans le jeton) sinon.
+        """
+        if not self.service.echange.endswith(f"{MARQUE_SLUG}/fichiers"):
+            return {"ouvert": False, "sans_ouverture": True}
+        url, entetes, requete = self._requete(slug)
+        url = url[: -len("/fichiers")] + "/ouvrir"
+        try:
+            reponse = self._client.post(url, headers=entetes, params=requete or None)
+        except httpx.HTTPError as exc:
+            raise self._echec("POST", "ouvrir", type(exc).__name__) from None
+        try:
+            corps = reponse.json()
+        except ValueError:
+            corps = {}
+        corps = corps if isinstance(corps, dict) else {}
+        if reponse.status_code == 200:
+            return {"ouvert": True, **{k: corps[k] for k in ("fichier", "bascule") if k in corps}}
+        if reponse.status_code == 409 and corps.get("occupe_par"):
+            return {
+                "ouvert": False,
+                "occupe_par": str(corps.get("occupe_par"))[:100],
+                "reessayer_dans_s": corps.get("reessayer_dans_s"),
+                "message": str(corps.get("erreur") or "")[:300],
+            }
+        raise self._echec("POST", "ouvrir", f"HTTP {reponse.status_code}")
+
     def _echec(self, methode: str, chemin: str, raison: str) -> ErreurEchange:
         texte = f"{self.service.connecteur} : {methode} {chemin or '(liste)'} — {raison}"
         return ErreurEchange(texte.replace(self._jeton, "***") if self._jeton else texte)

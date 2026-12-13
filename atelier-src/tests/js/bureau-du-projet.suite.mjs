@@ -36,6 +36,14 @@ const COMMUN = { connecteur: "qgis", nom: "bureau", genre: "bureau", titre: "QGI
     "deux projets, deux onglets",
   );
   egal(vueDeService(COMMUN, "bati-3d").id, "s_qgis_bureau", "l'onglet d'un service commun ne change pas");
+  // Un bureau commun dont le service ouvre la scène du projet (Blender partagé).
+  const SUIT = { connecteur: "blender", nom: "bureau", genre: "bureau", titre: "Blender", suit_le_projet: true };
+  egal(
+    adresseDeLaVue(vueDeService(SUIT, "bati-3d")),
+    "/v1/bureaux/blender/bureau/ouvrir?projet=bati-3d",
+    "un bureau qui suit le projet l'ouvre sur celui de la conversation",
+  );
+  egal(adresseDeLaVue(vueDeService(SUIT, "")), "/v1/bureaux/blender/bureau/ouvrir", "hors projet : rien à ouvrir");
   egal(
     adresseDeLaVue(vueDeService(PAR_PROJET, "a b")),
     "/v1/bureaux/blender/bureau/ouvrir?projet=a%20b",
