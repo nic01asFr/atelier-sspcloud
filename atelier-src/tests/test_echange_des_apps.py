@@ -49,6 +49,8 @@ class FauxService:
         self.sha_menteur: dict[str, str] = {}
         self.statut: int = 200
         self.lectures: list[str] = []
+        self.ouvertures: list[str] = []
+        self.occupe_par: str = ""
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         if self.statut != 200:
@@ -56,6 +58,17 @@ class FauxService:
         if requete.headers.get("authorization") != f"Bearer {JETON}":
             return httpx.Response(401, text="jeton")
         chemin_url = unquote(requete.url.path)
+        if requete.method == "POST" and chemin_url.endswith("/ouvrir"):
+            slug = chemin_url.split("/")[-2]
+            if self.occupe_par:
+                return httpx.Response(
+                    409,
+                    json={"erreur": f"Blender travaille sur {self.occupe_par}", "occupe_par": self.occupe_par,
+                          "reessayer_dans_s": 120},
+                )
+            self.ouvertures.append(slug)
+            return httpx.Response(200, json={"projet": slug, "fichier": f"/projects/atelier/{slug}/{slug}.blend",
+                                             "bascule": True})
         if not chemin_url.startswith(PREFIXE):
             return httpx.Response(404)
         reste = chemin_url[len(PREFIXE):].lstrip("/")
@@ -258,3 +271,39 @@ def test_un_miroir_qui_est_un_lien_est_refuse(service: FauxService, client: Clie
     bilan = rapatrier(client, "bati-3d", projet, "blender")
     assert bilan.erreur and bilan.copies == []
     assert list(dehors.iterdir()) == []
+
+
+# ── Ouvrir le projet chez le service (le bureau montre sa scène) ─────────────
+
+def test_ouvrir_le_projet_chez_le_service(service: FauxService, client: ClientEchange) -> None:
+    r = client.ouvrir("bati-3d")
+    assert r["ouvert"] is True
+    assert service.ouvertures == ["bati-3d"]
+
+
+def test_ouvrir_un_projet_quand_un_autre_a_la_main(service: FauxService, client: ClientEchange) -> None:
+    service.occupe_par = "projet-a"
+    r = client.ouvrir("bati-3d")
+    assert r["ouvert"] is False
+    assert r["occupe_par"] == "projet-a"
+    assert r["reessayer_dans_s"] == 120
+    assert service.ouvertures == []
+
+
+def test_ouvrir_service_en_panne_erreur_sans_jeton(service: FauxService, client: ClientEchange) -> None:
+    from mcp_gateway.atelier.apps.echange import ErreurEchange
+
+    service.statut = 500
+    with pytest.raises(ErreurEchange) as exc:
+        client.ouvrir("bati-3d")
+    assert JETON not in str(exc.value)
+
+
+def test_ouvrir_sans_interface_d_ouverture_ne_fait_rien() -> None:
+    from dataclasses import replace
+
+    autre = replace(SERVICE, echange="/v2/espace/{slug}/donnees")
+    appels: list[httpx.Request] = []
+    client = ClientEchange(autre, JETON, transport=httpx.MockTransport(lambda r: appels.append(r) or httpx.Response(200)))
+    assert client.ouvrir("bati-3d") == {"ouvert": False, "sans_ouverture": True}
+    assert appels == []

@@ -19,6 +19,7 @@ L'écran du navigateur d'une conversation s'ouvre par `/v1/ecran/<id>/ouvrir`
 
 from __future__ import annotations
 
+import html
 import logging
 from typing import Any, Callable
 from urllib.parse import quote
@@ -63,6 +64,48 @@ def renvoi_par_code(service: ServiceApps, sid: str, portee: str, destination: st
         302,
         headers=ENTETES_PASSAGE,
     )
+
+
+def _ouvrir_le_projet_chez_le_service(request: Request, connecteur: str, slug: str) -> dict[str, Any] | None:
+    """Le service ouvre le projet (Blender : sa scène) avant que son bureau ne s'affiche.
+
+    Rend la réponse « occupé » quand un autre projet a la main, None sinon. Un
+    service injoignable ou en erreur n'empêche pas le bureau de s'ouvrir : il
+    montre alors ce qui est ouvert, comme avant.
+    """
+    from mcp_gateway.atelier.apps.echange import ErreurEchange
+    from mcp_gateway.atelier.commandes.apps_projets import client_pour
+    from mcp_gateway.atelier.commandes.modele import Refus
+
+    try:
+        client = client_pour(request.app, connecteur)
+    except Refus as exc:
+        log.info("bureau %s : ouverture du projet impossible (%s)", connecteur, exc)
+        return None
+    try:
+        reponse = client.ouvrir(slug)
+    except ErreurEchange as exc:
+        log.warning("bureau %s : ouverture du projet %s impossible (%s)", connecteur, slug, exc)
+        return None
+    finally:
+        client.fermer()
+    return reponse if reponse.get("occupe_par") else None
+
+
+def _page_projet_occupe(connecteur: str, slug: str, occupe: dict[str, Any], lien: str) -> HTMLResponse:
+    autre = html.escape(str(occupe.get("occupe_par")))
+    attente = occupe.get("reessayer_dans_s")
+    minutes = f" Il sera libre dans {max(1, round(int(attente) / 60))} min environ." if isinstance(attente, int) else ""
+    corps = (
+        "<!doctype html><meta charset='utf-8'><title>Bureau occupé</title>"
+        "<body style='font-family:system-ui;max-width:34rem;margin:3rem auto;line-height:1.5'>"
+        f"<h1 style='font-size:1.2rem'>{html.escape(connecteur)} travaille sur un autre projet</h1>"
+        f"<p>Le projet <b>{autre}</b> l'utilise en ce moment : sa scène reste ouverte pour ne pas "
+        f"interrompre son travail. Celle de <b>{html.escape(slug)}</b> n'a pas été ouverte.{minutes}</p>"
+        f"<p><a href='{html.escape(lien, quote=True)}'>Ouvrir quand même le bureau</a> "
+        f"(il montrera la scène de {autre}).</p></body>"
+    )
+    return HTMLResponse(corps, headers=ENTETES_PASSAGE)
 
 
 def enregistrer_routes_apps(
@@ -132,11 +175,17 @@ def enregistrer_routes_apps(
             raise HTTPException(404, "service inconnu")
         if not service.expose:
             raise HTTPException(409, "un service ne s'ouvre que sur l'hôte des applications (ATELIER_APPS_PUBLIC_URL vide)")
+        slug = projet.strip()
         try:
-            accueil = trouvee.accueil_du_projet(projet.strip())
+            accueil = trouvee.accueil_du_projet(slug)
         except DeclarationInvalide as exc:
             raise HTTPException(400, str(exc)) from None
-        return renvoi_par_code(service, sid_ou_refus(request), trouvee.portee, accueil)
+        renvoi = renvoi_par_code(service, sid_ou_refus(request), trouvee.portee, accueil)
+        if slug and service.bureaux.suit_le_projet(trouvee):
+            occupe = _ouvrir_le_projet_chez_le_service(request, connecteur, slug)
+            if occupe:
+                return _page_projet_occupe(connecteur, slug, occupe, renvoi.headers["location"])
+        return renvoi
 
     @router.get("/apps")
     def apps_liste(slug: str | None = None, _owner: str = Depends(require_owner)) -> dict[str, Any]:

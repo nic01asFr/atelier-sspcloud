@@ -94,10 +94,12 @@ export function decisionDuNavigateur({ ouvert, actif, catalogue, replie }) {
 /**
  * L'onglet d'un service, tiré de sa fiche du catalogue. Un service qui
  * travaille par projet (`par_projet`) s'ouvre sur le projet de la conversation
- * affichée : un onglet par projet.
+ * affichée : un onglet par projet. Un bureau commun qui suit le projet
+ * (`suit_le_projet` : le service ouvre la scène du projet avant de s'afficher)
+ * aussi.
  */
 export function vueDeService(fiche, projet = "") {
-  const projetDuBureau = fiche.par_projet && projet ? projet : "";
+  const projetDuBureau = (fiche.par_projet || fiche.suit_le_projet) && projet ? projet : "";
   return {
     id: `s_${fiche.connecteur}_${fiche.nom}${projetDuBureau ? `_p_${projetDuBureau}` : ""}`,
     genre: fiche.genre,

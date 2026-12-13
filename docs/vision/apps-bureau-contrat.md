@@ -60,3 +60,14 @@ Le jeton du connecteur authentifie chaque requête.
 
 L'Atelier relaie `/_services/<c>/<vue>/p/<slug>/…` vers `/projets/<slug>/…` chez l'amont.
 Le panneau ouvre le bureau du projet de la conversation.
+
+Un service à instance unique (Blender aujourd'hui) garde un bureau commun et ouvre
+la scène du projet : quand le bureau s'ouvre depuis une conversation d'un projet,
+l'Atelier appelle `POST <amont>/v1/projets/{slug}/ouvrir` (l'adresse de l'échange,
+`/fichiers` remplacé par `/ouvrir`), avec le jeton de l'échange.
+
+- `200` : la scène du projet est ouverte ; le bureau commun la montre.
+- `409` avec `occupe_par` et `reessayer_dans_s` : un autre projet a la main. Rien
+  n'a changé ; la personne en est prévenue et peut ouvrir le bureau quand même.
+- Le service enregistre la scène quittée avant toute bascule et n'écrase jamais
+  le travail d'un autre projet (côté Blender : `src/scene_projet.py`).
