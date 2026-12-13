@@ -564,7 +564,9 @@ def compute_binding_merged(
         elif nom in par_projet and isinstance(cfg, dict):
             sortie[nom] = {**cfg, "headers": {**(cfg.get("headers") or {}), ENTETE_PROJET: slug}}
         else:
-            sortie[nom] = cfg
+            # Un en-tête de projet resté dans le dossier n'est pas repris : seul
+            # un connecteur qui travaille par projet le reçoit.
+            sortie[nom] = _avec_l_entete_projet_du_profil(cfg, {}) if isinstance(cfg, dict) else cfg
     return sortie
 
 
@@ -601,10 +603,32 @@ def configuration_du_profil(
         elif not herite and isinstance(deja.get(nom), dict) and set(deja[nom]) - {"enabled"} and not est_onyxia(nom):
             config = dict(deja[nom])
             config.pop("enabled", None)
-            sortie[nom] = _migrer_les_secrets(nom, config, pool.get(nom), chemin)
+            config = _migrer_les_secrets(nom, config, pool.get(nom), chemin)
+            sortie[nom] = _avec_l_entete_projet_du_profil(config, cfg)
         else:
             sortie[nom], _ = en_references(nom, cfg)
     return sortie
+
+
+def _avec_l_entete_projet_du_profil(config: dict[str, Any], calcule: dict[str, Any]) -> dict[str, Any]:
+    """L'en-tête `X-Atelier-Projet` suit le profil, jamais la description gardée du dossier.
+
+    Un projet qui a choisi ses connecteurs garde la description de son `.mcp.json`
+    (ses références de secrets) ; l'en-tête du projet, lui, est celui que calcule
+    le profil : posé s'il y est, au bon slug, retiré sinon.
+    """
+    voulu = (calcule.get("headers") or {}).get(ENTETE_PROJET)
+    entetes = config.get("headers")
+    entetes = dict(entetes) if isinstance(entetes, dict) else {}
+    if not voulu and ENTETE_PROJET not in entetes:
+        return config
+    if voulu:
+        entetes[ENTETE_PROJET] = voulu
+    else:
+        entetes.pop(ENTETE_PROJET, None)
+    if entetes:
+        return {**config, "headers": entetes}
+    return {k: v for k, v in config.items() if k != "headers"}
 
 
 def assurer_l_atelier(servers: dict[str, Any], settings: AtelierSettings) -> dict[str, Any]:

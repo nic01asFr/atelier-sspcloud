@@ -69,6 +69,54 @@ def test_entete_dans_le_mcp_json_du_projet(reglages: AtelierSettings) -> None:
     assert "jeton-blender" not in (projet / ".mcp.json").read_text(encoding="utf-8")
 
 
+def _projet_qui_a_choisi(reglages: AtelierSettings, slug: str, blender: dict) -> Path:
+    """Un projet dont le `.mcp.json` décrit déjà Blender : un choix explicite, pas un héritage."""
+    projet = reglages.projects_dir / slug
+    projet.mkdir(parents=True)
+    (projet / ".mcp.json").write_text(json.dumps({"mcpServers": {"blender": blender}}), encoding="utf-8")
+    return projet
+
+
+def test_entete_garde_quand_le_projet_a_deja_choisi_blender(reglages: AtelierSettings) -> None:
+    # Constaté le 13/12 dans bati-3d : le `.mcp.json` du projet décrivait Blender,
+    # sa description était reprise telle quelle, sans l'en-tête ; Blender ne savait
+    # pas de quel projet il s'agissait (PROJET_DIR non défini).
+    _pool(reglages, blender={**BLENDER, "atelier": {"projets": PROJETS}})
+    projet = _projet_qui_a_choisi(
+        reglages,
+        "bati-3d",
+        {"type": "http", "url": BLENDER["url"], "headers": {"Authorization": "${ATELIER_MCP_BLENDER_AUTH}"}},
+    )
+    lier_le_projet(reglages, projet)
+    ecrit = json.loads((projet / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert ecrit["blender"]["headers"][ENTETE] == "bati-3d"
+    assert ecrit["blender"]["headers"]["Authorization"] == "${ATELIER_MCP_BLENDER_AUTH}"
+
+
+def test_entete_d_un_autre_projet_remplace_par_le_bon(reglages: AtelierSettings) -> None:
+    _pool(reglages, blender={**BLENDER, "atelier": {"projets": PROJETS}})
+    projet = _projet_qui_a_choisi(
+        reglages,
+        "bati-3d",
+        {"type": "http", "url": BLENDER["url"], "headers": {ENTETE: "ancien-projet"}},
+    )
+    lier_le_projet(reglages, projet)
+    ecrit = json.loads((projet / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert ecrit["blender"]["headers"][ENTETE] == "bati-3d"
+
+
+def test_entete_retire_si_le_connecteur_ne_travaille_plus_par_projet(reglages: AtelierSettings) -> None:
+    _pool(reglages, blender=dict(BLENDER))
+    projet = _projet_qui_a_choisi(
+        reglages,
+        "bati-3d",
+        {"type": "http", "url": BLENDER["url"], "headers": {ENTETE: "bati-3d"}},
+    )
+    lier_le_projet(reglages, projet)
+    ecrit = json.loads((projet / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert ENTETE not in (ecrit["blender"].get("headers") or {})
+
+
 def test_pas_d_entete_sans_declaration(reglages: AtelierSettings) -> None:
     _pool(reglages, blender=dict(BLENDER))
     projet = reglages.projects_dir / "bati-3d"
