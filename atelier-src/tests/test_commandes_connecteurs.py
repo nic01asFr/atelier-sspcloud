@@ -425,6 +425,49 @@ def test_modifier_sans_changement_de_machine_ne_signale_pas_d_hote_et_change_le_
     assert sse.statut == FAIT and _pool(atelier)["qgis"]["type"] == "sse"
 
 
+def _autorises(projet: Path) -> list[str]:
+    reglages = json.loads((projet / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    return list((reglages.get("permissions") or {}).get("allow") or [])
+
+
+def test_un_connecteur_choisi_pour_le_projet_y_est_autorise_d_avance(atelier: Any) -> None:
+    """Le défaut vu le 13/12 : l'agent de bati-3d demandait chaque appel à Blender, connecteur choisi pour son projet."""
+    _mettre_au_pool(
+        atelier,
+        blender={"type": "http", "url": "http://blender.invalid/mcp"},
+        qgis={"type": "http", "url": "http://qgis.invalid/mcp"},
+        Onyxia={"type": "http", "url": "http://onyxia.invalid/mcp"},
+    )
+    projet = _projet(atelier, "bati")
+    (projet / ".claude").mkdir(parents=True, exist_ok=True)
+    (projet / ".claude" / "settings.local.json").write_text(
+        json.dumps({"permissions": {"defaultMode": "acceptEdits", "allow": ["Bash(pytest:*)", "mcp__qgis__lire"]}}),
+        encoding="utf-8",
+    )
+    assert _executer(atelier, "atelier_connecteur_choisir", {"projet": "bati", "connecteurs": ["blender", "Onyxia"]}, contexte_interface()).statut == FAIT
+    autorises = _autorises(projet)
+    assert "mcp__blender" in autorises
+    assert "mcp__Onyxia" not in autorises and "mcp__atelier" not in autorises  # tenus par l'Atelier : leurs propres règles
+    assert {"Bash(pytest:*)", "mcp__qgis__lire"} <= set(autorises)  # ce que la personne a posé reste
+
+    assert _executer(atelier, "atelier_connecteur_choisir", {"projet": "bati", "connecteurs": ["qgis"]}, contexte_interface()).statut == FAIT
+    autorises = _autorises(projet)
+    assert "mcp__qgis" in autorises and "mcp__blender" not in autorises  # retiré du projet : plus autorisé
+    assert {"Bash(pytest:*)", "mcp__qgis__lire"} <= set(autorises)
+    reglages = json.loads((projet / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    assert reglages["permissions"]["defaultMode"] == "acceptEdits"
+
+
+def test_un_projet_qui_herite_du_pool_n_autorise_rien_d_avance(atelier: Any) -> None:
+    _mettre_au_pool(atelier, github={"type": "http", "url": "http://github.invalid/mcp"})
+    projet = _projet(atelier, "carte")
+    from mcp_gateway.atelier.mcp_sync import herite_du_pool, lier_le_projet
+
+    lier_le_projet(atelier.app.state.settings, projet)
+    assert herite_du_pool(projet) and "github" in _servis(projet)
+    assert not [r for r in _autorises(projet) if r.startswith("mcp__")]  # rien de choisi : rien d'autorisé d'avance
+
+
 @pytest.mark.parametrize(
     "arguments, motif",
     [
