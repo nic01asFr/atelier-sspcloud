@@ -75,6 +75,48 @@ def sans_cle_atelier(cfg: dict[str, Any]) -> dict[str, Any]:
     return sortie
 
 
+def cle_atelier_valide(connecteur: str, brut: Any) -> dict[str, Any] | None:
+    """La clé `atelier` d'une entrée, validée comme l'Atelier la lira ; `None` (ou `{}`) la retire.
+
+    Les vues suivent `apps/bureaux.lire_vue`, les projets
+    `apps/services_par_projet.lire_service_par_projet` : une déclaration que
+    l'Atelier écarterait au moment de s'en servir est refusée dès la saisie.
+    """
+    from mcp_gateway.atelier.apps.bureaux import DeclarationInvalide, lire_vue
+    from mcp_gateway.atelier.apps.services_par_projet import lire_service_par_projet
+
+    if brut is None or brut == {}:
+        return None
+    if not isinstance(brut, dict):
+        raise Refus(f"{CLE_ATELIER} : un objet, par exemple {{vues: [...], projets: {{...}}}}")
+    try:
+        cle = json.loads(json.dumps(brut))
+    except (TypeError, ValueError):
+        raise Refus(f"{CLE_ATELIER} : du JSON simple attendu") from None
+    inconnues = sorted(set(cle) - {"vues", "projets"})
+    if inconnues:
+        raise Refus(f"{CLE_ATELIER} : clé inconnue {inconnues} (seulement vues et projets)")
+    try:
+        if "vues" in cle:
+            if not isinstance(cle["vues"], list):
+                raise Refus(f"{CLE_ATELIER}.vues : une liste attendue")
+            for vue in cle["vues"]:
+                lire_vue(connecteur, vue)
+        if "projets" in cle:
+            lire_service_par_projet(connecteur, cle["projets"])
+    except DeclarationInvalide as exc:
+        raise Refus(f"{CLE_ATELIER} : {exc}") from None
+    return cle
+
+
+def resume_cle_atelier(cle: Any) -> dict[str, Any] | None:
+    """Ce qu'on dit d'une clé `atelier` dans une réponse ou au journal : des comptes, jamais d'adresse interne."""
+    if not isinstance(cle, dict):
+        return None
+    vues = cle.get("vues")
+    return {"vues": len(vues) if isinstance(vues, list) else 0, "projets": isinstance(cle.get("projets"), dict)}
+
+
 def _secrets_de_l_adresse(url: str) -> list[str]:
     from mcp_gateway.atelier.mcp_secrets import est_un_nom_secret
 
@@ -570,31 +612,59 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         from mcp_gateway.registry import update_registry_server_config
 
         nom = nom_valide(args)
-        autres = set(args) - {"nom", "url", "transport"}
+        autres = set(args) - {"nom", "url", "transport", CLE_ATELIER}
         if autres:
-            raise Refus(f"modifier : seulement l'adresse (url) et le transport ; pas {sorted(autres)}")
-        if not texte(args, "url", maximum=500) and not texte(args, "transport", maximum=10):
-            raise Refus("modifier : donnez l'adresse (url) ou le transport à changer")
+            raise Refus(f"modifier : seulement l'adresse (url), le transport et la clé atelier ; pas {sorted(autres)}")
+        change_adresse = bool(texte(args, "url", maximum=500) or texte(args, "transport", maximum=10))
+        change_atelier = CLE_ATELIER in args
+        if not change_adresse and not change_atelier:
+            raise Refus("modifier : donnez l'adresse (url), le transport ou la clé atelier à changer")
+        nouvelle_cle = cle_atelier_valide(nom, args.get(CLE_ATELIER)) if change_atelier else None
         conn = ouvrir()
         try:
             e = entree(conn, nom)
             if e is None:
                 raise Refus(f"connecteur inconnu : {nom}")
             cfg = dict(e.config)
-            if "url" not in cfg:
-                raise Refus(f"{nom} est un serveur local : on ne modifie ici que l'adresse et le transport d'un service distant")
-            actuel = cfg.get("type") if cfg.get("type") in ("http", "sse") else None
-            valide = declaration(
-                ctx, {"url": texte(args, "url", maximum=500) or cfg["url"], "transport": texte(args, "transport", maximum=10) or actuel}
-            )
-            avant = {"url": cfg["url"], "transport": cfg.get("type")}
-            apres = {"url": valide["url"], "transport": valide["type"]}
-            if avant == apres:
-                raise Refus(f"{nom} a déjà cette adresse et ce transport : rien à modifier")
-            update_registry_server_config(conn, nom, {**cfg, "type": valide["type"], "url": valide["url"]})
+            nouveau = dict(cfg)
+            avant: dict[str, Any] = {}
+            apres: dict[str, Any] = {}
+            if change_adresse:
+                if "url" not in cfg:
+                    raise Refus(f"{nom} est un serveur local : on ne modifie ici que l'adresse et le transport d'un service distant")
+                actuel = cfg.get("type") if cfg.get("type") in ("http", "sse") else None
+                valide = declaration(
+                    ctx, {"url": texte(args, "url", maximum=500) or cfg["url"], "transport": texte(args, "transport", maximum=10) or actuel}
+                )
+                if {"url": cfg["url"], "transport": cfg.get("type")} != {"url": valide["url"], "transport": valide["type"]}:
+                    avant.update(url=cfg["url"], transport=cfg.get("type"))
+                    apres.update(url=valide["url"], transport=valide["type"])
+                    nouveau.update(type=valide["type"], url=valide["url"])
+            if change_atelier and nouvelle_cle != cfg.get(CLE_ATELIER):
+                avant[CLE_ATELIER] = resume_cle_atelier(cfg.get(CLE_ATELIER))
+                apres[CLE_ATELIER] = resume_cle_atelier(nouvelle_cle)
+                if nouvelle_cle is None:
+                    nouveau.pop(CLE_ATELIER, None)
+                else:
+                    nouveau[CLE_ATELIER] = nouvelle_cle
+            if not apres:
+                raise Refus(f"{nom} a déjà cette déclaration : rien à modifier")
+            update_registry_server_config(conn, nom, nouveau)
             accords = ((cfg.get("_metadata") or {}).get(_MARQUE) or {}).get("accords") or {}
         finally:
             conn.close()
+        if "url" not in apres:
+            synchro = synchroniser()
+            return Effet(
+                charge={"connecteur": nom, "avant": avant, "apres": apres},
+                objet_id=nom,
+                titre="Connecteur modifié",
+                resume=f"{nom} : déclaration de l'Atelier mise à jour (vues, projets)",
+                voir="/?vue=connecteurs",
+                preuve={"synchro": synchro},
+                avant=avant,
+                apres=apres,
+            )
         hote_change = urlsplit(avant["url"]).netloc != urlsplit(apres["url"]).netloc
         avertissement = (
             f"L'hôte change : les secrets accordés à {nom} ({', '.join(sorted(accords))}) seront envoyés à {urlsplit(apres['url']).netloc}."
@@ -819,23 +889,31 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         Commande(
             nom=MODIFIER,
             description=(
-                "Change l'adresse et le transport d'un connecteur distant sans le retirer : ses secrets accordés et son état restent. "
+                "Change l'adresse et le transport d'un connecteur distant, ou la clé atelier (vues relayées, projets) "
+                "de n'importe quel connecteur, sans le retirer : ses secrets accordés et son état restent. "
                 "Réservée à la personne ; aucun secret en argument."
             ),
             objet="connecteur",
             classe=RESERVEE,
             regles=[
                 "jamais par un modèle : changer l'adresse d'un connecteur qui porte un secret l'enverrait à un autre hôte",
-                "seulement l'adresse et le transport d'un service distant ; les secrets restent à « Accorder un secret »",
+                "l'adresse et le transport d'un service distant, et la clé atelier ; les secrets restent à « Accorder un secret »",
+                "la clé atelier est validée comme l'Atelier la lira (vues, projets) ; null la retire",
                 "l'ancienne et la nouvelle adresse sont au journal ; un changement d'hôte avec secret accordé est signalé",
+                "de la clé atelier, le journal ne garde que des comptes, jamais une adresse interne",
             ],
             executer=modifier,
+            arguments_au_journal=sans_cle_atelier,
             schema={
                 "type": "object",
                 "properties": {
                     "nom": {"type": "string"},
                     "url": {"type": "string", "description": "La nouvelle adresse (http ou https)."},
                     "transport": {"type": "string", "enum": ["http", "sse"]},
+                    "atelier": {
+                        "type": ["object", "null"],
+                        "description": "La clé atelier entière (vues, projets) ; null la retire.",
+                    },
                 },
                 "required": ["nom"],
             },

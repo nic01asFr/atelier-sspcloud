@@ -64,31 +64,85 @@ export function champsPourAccorder(entry, noms) {
   ];
 }
 
-/** Les champs de la fenêtre « Modifier » : l'adresse et le transport actuels. */
+/** Un service distant a une adresse ; un serveur local (stdio) n'a que sa déclaration de l'Atelier à modifier. */
+function estDistant(entry) {
+  return Boolean(entry?.config?.url || entry?.url) && !entry?.config?.command;
+}
+
+/** Un JSON aux clés triées : deux déclarations égales s'écrivent pareil, quelle que soit l'indentation. */
+function canonique(valeur) {
+  if (Array.isArray(valeur)) return `[${valeur.map(canonique).join(",")}]`;
+  if (valeur && typeof valeur === "object") {
+    return `{${Object.keys(valeur).sort().map((k) => `${JSON.stringify(k)}:${canonique(valeur[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(valeur);
+}
+
+/** Les champs de la fenêtre « Modifier » : l'adresse et le transport actuels, et la déclaration de l'Atelier. */
 export function champsPourModifier(entry) {
   const type = entry?.config?.type;
-  return [
-    {
-      name: "url", label: "Adresse", type: "text", value: entry?.config?.url || entry?.url || "", required: true, full: true,
-      placeholder: "https://…", hint: "http:// ou https://. La barre finale compte pour certains services.",
-    },
-    {
-      name: "transport", label: "Transport", type: "select", value: type === "sse" ? "sse" : "http",
-      options: [{ value: "http", label: "http (streamable)" }, { value: "sse", label: "sse" }],
-      hint: "Presque toujours http ; sse pour un ancien service à flux d’événements.",
-    },
-  ];
+  const actuelle = entry?.config?.atelier;
+  const champs = [];
+  if (estDistant(entry)) {
+    champs.push(
+      {
+        name: "url", label: "Adresse", type: "text", value: entry?.config?.url || entry?.url || "", required: true, full: true,
+        placeholder: "https://…", hint: "http:// ou https://. La barre finale compte pour certains services.",
+      },
+      {
+        name: "transport", label: "Transport", type: "select", value: type === "sse" ? "sse" : "http",
+        options: [{ value: "http", label: "http (streamable)" }, { value: "sse", label: "sse" }],
+        hint: "Presque toujours http ; sse pour un ancien service à flux d’événements.",
+      }
+    );
+  }
+  champs.push({
+    name: "atelier",
+    label: "Déclaration de l’Atelier (JSON)",
+    type: "textarea",
+    rows: 14,
+    value: actuelle && typeof actuelle === "object" ? JSON.stringify(actuelle, null, 2) : "",
+    placeholder: '{"vues": [...], "projets": {...}}',
+    hint:
+      "Bureaux relayés (vues) et échange de fichiers par projet (projets) : docs/vision/apps-bureau-contrat.md. " +
+      "Un jeton s’y désigne (entete:Authorization), il ne s’y écrit jamais. Vide : la déclaration est retirée.",
+    full: true,
+  });
+  return champs;
+}
+
+/** La déclaration saisie : `null` pour une zone vide ; lève sur un JSON illisible ou qui n'est pas un objet. */
+function declarationSaisie(texteSaisi) {
+  const brut = String(texteSaisi || "").trim();
+  if (!brut) return null;
+  let valeur;
+  try {
+    valeur = JSON.parse(brut);
+  } catch {
+    throw new Error("La déclaration de l’Atelier n’est pas du JSON valide.");
+  }
+  if (!valeur || typeof valeur !== "object" || Array.isArray(valeur)) {
+    throw new Error("La déclaration de l’Atelier est un objet : {\"vues\": [...], \"projets\": {...}}.");
+  }
+  return valeur;
 }
 
 /** Les arguments de la commande de modification ; seuls les champs qui changent partent. */
 export function argumentsDeModification(entry, data) {
-  const url = String(data?.url || "").trim();
-  if (!/^https?:\/\//.test(url)) throw new Error("L’adresse commence par http:// ou https://.");
   const args = { nom: entry.id || entry.name };
-  if (url !== (entry?.config?.url || entry?.url || "")) args.url = url;
-  const transport = String(data?.transport || "").trim();
-  if (transport && transport !== (entry?.config?.type === "sse" ? "sse" : "http")) args.transport = transport;
-  if (!args.url && !args.transport) throw new Error("Rien à modifier : l’adresse et le transport sont déjà ceux-là.");
+  if (estDistant(entry)) {
+    const url = String(data?.url || "").trim();
+    if (!/^https?:\/\//.test(url)) throw new Error("L’adresse commence par http:// ou https://.");
+    if (url !== (entry?.config?.url || entry?.url || "")) args.url = url;
+    const transport = String(data?.transport || "").trim();
+    if (transport && transport !== (entry?.config?.type === "sse" ? "sse" : "http")) args.transport = transport;
+  }
+  const saisie = declarationSaisie(data?.atelier);
+  const actuelle = entry?.config?.atelier && typeof entry.config.atelier === "object" ? entry.config.atelier : null;
+  if (canonique(saisie) !== canonique(actuelle)) args.atelier = saisie;
+  if (!args.url && !args.transport && !("atelier" in args)) {
+    throw new Error("Rien à modifier : l’adresse, le transport et la déclaration de l’Atelier sont déjà ceux-là.");
+  }
   return args;
 }
 
@@ -191,16 +245,15 @@ export function createAccordsActions(ctx) {
   }
 
   /**
-   * Changer l'adresse ou le transport d'un service distant sans le supprimer : ses secrets accordés et son état restent.
-   * La fenêtre prévient qu'un secret accordé part vers la nouvelle adresse.
+   * Changer l'adresse ou le transport d'un service distant, ou sa déclaration de l'Atelier (vues, projets), sans le
+   * supprimer : ses secrets accordés et son état restent. La fenêtre prévient qu'un secret accordé part vers la nouvelle adresse.
    */
   function modifierConnecteur(entry) {
-    const nom = entry.id || entry.name;
     ctx.openModal(state, {
       title: `Modifier « ${entry.name || entry.id} »`,
       lead:
-        "Change l’adresse ou le transport sans supprimer le connecteur : les secrets déjà accordés et l’état restent. " +
-        "Un secret accordé est envoyé à la nouvelle adresse : ne la changez que pour un hôte de confiance.",
+        "Change le connecteur sans le supprimer : les secrets déjà accordés et l’état restent. " +
+        (estDistant(entry) ? "Un secret accordé est envoyé à la nouvelle adresse : ne la changez que pour un hôte de confiance." : ""),
       submitLabel: "Modifier",
       fields: champsPourModifier(entry),
       onSubmit: async (data) => {
