@@ -235,10 +235,46 @@ function fausseRoute() {
   accords.modifierConnecteur(distant);
   porte(ouverte.title, "Modifier « github »", "la fenêtre nomme le connecteur");
   porte(ouverte.lead, "secret accordé est envoyé à la nouvelle adresse", "elle prévient qu'un secret accordé suit l'adresse");
-  verifier(!ouverte.fields.some((c) => c.type === "password" || c.type === "textarea"), "aucun champ où coller un secret");
-  await ouverte.onSubmit({ url: "https://api.githubcopilot.com/mcp/", transport: "http" });
+  verifier(!ouverte.fields.some((c) => c.type === "password"), "aucun champ de mot de passe");
+  egal(ouverte.fields.filter((c) => c.type === "textarea").map((c) => c.name), ["atelier"], "la seule zone de texte est la déclaration de l'Atelier");
+  await ouverte.onSubmit({ url: "https://api.githubcopilot.com/mcp/", transport: "http", atelier: "" });
   egal(route.appels.at(-1), ["atelier_connecteur_modifier", { nom: "github", url: "https://api.githubcopilot.com/mcp/" }], "Modifier appelle la commande réservée, avec ce qui change");
   egal(relu, 1, "les connecteurs se relisent");
+}
+
+// ── Modifier la déclaration de l'Atelier (vues, projets) d'un connecteur ─
+{
+  const vues = { vues: [{ nom: "bureau", genre: "bureau", amont: "http://blender-remote-mcp:6080" }] };
+  const projets = { amont: "http://blender-remote-mcp:8100", echange: "/v1/projets/{slug}/fichiers" };
+  const blender = { id: "blender", name: "Blender MCP", config: { type: "http", url: "https://blender.example/mcp", atelier: vues } };
+  const champ = champsPourModifier(blender).find((c) => c.name === "atelier");
+  egal(champ.type, "textarea", "la déclaration se lit et s'écrit en JSON");
+  egal(JSON.parse(champ.value), vues, "la déclaration actuelle est proposée");
+  const memes = { url: "https://blender.example/mcp", transport: "http" };
+
+  egal(
+    argumentsDeModification(blender, { ...memes, atelier: JSON.stringify({ ...vues, projets }) }),
+    { nom: "blender", atelier: { ...vues, projets } },
+    "la déclaration seule part quand elle change"
+  );
+  let refus = "";
+  try { argumentsDeModification(blender, { ...memes, atelier: JSON.stringify(vues, null, 4) }); } catch (e) { refus = e.message; }
+  porte(refus, "Rien à modifier", "la même déclaration autrement indentée ne change rien");
+  egal(argumentsDeModification(blender, { ...memes, atelier: "  " }), { nom: "blender", atelier: null }, "vider la zone retire la déclaration");
+  refus = "";
+  try { argumentsDeModification(blender, { ...memes, atelier: "{vues:" }); } catch (e) { refus = e.message; }
+  porte(refus, "JSON", "un JSON illisible ne part pas");
+  refus = "";
+  try { argumentsDeModification(blender, { ...memes, atelier: "[1]" }); } catch (e) { refus = e.message; }
+  porte(refus, "objet", "une liste n'est pas une déclaration");
+
+  const sansAtelier = { id: "qgis", config: { type: "http", url: "https://qgis.example/mcp" } };
+  egal(champsPourModifier(sansAtelier).find((c) => c.name === "atelier").value, "", "sans déclaration, la zone est vide");
+  egal(argumentsDeModification(sansAtelier, { url: "https://qgis.example/mcp/", transport: "http", atelier: "" }), { nom: "qgis", url: "https://qgis.example/mcp/" }, "zone vide sans déclaration : rien ne part pour elle");
+
+  const local = { id: "outil", config: { command: "node" } };
+  egal(champsPourModifier(local).map((c) => c.name), ["atelier"], "un serveur local n'a que la déclaration de l'Atelier à modifier");
+  egal(argumentsDeModification(local, { atelier: JSON.stringify(vues) }), { nom: "outil", atelier: vues }, "un serveur local : sans adresse");
 }
 
 // ── « À valider » et le journal parlent de ces commandes ───────────────

@@ -452,6 +452,73 @@ def test_modifier_refuse_un_serveur_local(atelier: Any) -> None:
 # ── La clé `atelier` d'une entrée du pool (vues relayées, équipe B) ─────
 
 VUES = {"vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://blender-remote-mcp:6080", "vnc": "/websockify"}]}
+PROJETS = {
+    "amont": "http://blender-remote-mcp:8100",
+    "echange": "/v1/projets/{slug}/fichiers",
+    "lourds_au_dela_mo": 50,
+    "jeton": {"depuis": "entete:Authorization", "pose": "entete:Authorization"},
+}
+JETON_BLENDER = "Bearer jeton-blender-0123456789abcdef"
+
+
+def _blender_au_pool(atelier: Any) -> None:
+    _mettre_au_pool(
+        atelier,
+        blender={"type": "http", "url": "http://blender.invalid/mcp", "headers": {"Authorization": JETON_BLENDER}, "atelier": VUES},
+    )
+
+
+def test_modifier_pose_la_cle_atelier_d_un_connecteur_existant_sans_toucher_a_son_secret(atelier: Any) -> None:
+    """Le défaut vu le 13/12 : un connecteur déjà au pool ne pouvait pas recevoir `atelier.projets`."""
+    _blender_au_pool(atelier)
+    nouvelle = {**VUES, "projets": PROJETS}
+
+    refus = _executer(atelier, "atelier_connecteur_modifier", {"nom": "blender", "atelier": nouvelle})
+    assert refus.statut == REFUSE and "réservée" in refus.charge["erreur"]  # jamais par un modèle
+    assert "projets" not in _pool(atelier)["blender"]["atelier"]
+
+    fait = _executer(atelier, "atelier_connecteur_modifier", {"nom": "blender", "atelier": nouvelle}, contexte_interface())
+    assert fait.statut == FAIT, fait.charge
+    entree = _pool(atelier)["blender"]
+    assert entree["atelier"] == nouvelle
+    assert entree["headers"]["Authorization"] == JETON_BLENDER and entree["url"] == "http://blender.invalid/mcp"
+    assert JETON_BLENDER not in json.dumps(fait.charge)
+    assert fait.charge["apres"]["atelier"] == {"vues": 1, "projets": True}  # un résumé, pas la déclaration
+    journal = json.dumps(atelier.app.state.commandes.journal.lire(commande="atelier_connecteur_modifier", limite=5))
+    assert JETON_BLENDER not in journal and "blender-remote-mcp" not in journal  # ni secret ni adresse interne au journal
+
+
+def test_modifier_retire_la_cle_atelier_avec_null(atelier: Any) -> None:
+    _blender_au_pool(atelier)
+    fait = _executer(atelier, "atelier_connecteur_modifier", {"nom": "blender", "atelier": None}, contexte_interface())
+    assert fait.statut == FAIT, fait.charge
+    assert "atelier" not in _pool(atelier)["blender"]
+
+
+def test_modifier_la_cle_atelier_d_un_serveur_local(atelier: Any) -> None:
+    _mettre_au_pool(atelier, outil={"command": "node", "args": ["serveur.js"]})
+    fait = _executer(atelier, "atelier_connecteur_modifier", {"nom": "outil", "atelier": VUES}, contexte_interface())
+    assert fait.statut == FAIT, fait.charge
+    assert _pool(atelier)["outil"]["atelier"] == VUES and _pool(atelier)["outil"]["command"] == "node"
+
+
+@pytest.mark.parametrize(
+    "atelier_, motif",
+    [
+        ("pas un objet", "un objet"),
+        ({"vues": "bureau"}, "vues : une liste"),
+        ({**VUES, "jeton": "Bearer xyz"}, "inconnue"),
+        ({"vues": [{"nom": "bureau", "genre": "bureau", "amont": "http://localhost:6080"}]}, "amont refusé"),
+        ({"projets": {**PROJETS, "echange": "/v1/fichiers"}}, "{slug}"),
+        ({"projets": {**PROJETS, "jeton": {"depuis": "entete:Authorization", "pose": "Bearer xyz"}}}, "jeton.pose"),
+        (VUES, "rien à modifier"),
+    ],
+)
+def test_modifier_refuse_une_cle_atelier_invalide(atelier: Any, atelier_: Any, motif: str) -> None:
+    _blender_au_pool(atelier)
+    reponse = _executer(atelier, "atelier_connecteur_modifier", {"nom": "blender", "atelier": atelier_}, contexte_interface())
+    assert reponse.statut == REFUSE and motif in reponse.charge["erreur"], reponse.charge
+    assert _pool(atelier)["blender"]["atelier"] == VUES  # rien n'a changé
 
 
 def test_un_modele_ne_pose_pas_la_cle_atelier(atelier: Any, sondes: list[str]) -> None:
