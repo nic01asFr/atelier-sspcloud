@@ -1146,6 +1146,13 @@ def lier_le_projet(
             )
     approuver_les_serveurs_du_projet(cwd, sorted(ecrits), adresses_directes_d_onyxia(_pool_enabled(settings)))
     approuver_dans_les_reglages_du_dossier(cwd, sorted(ecrits))
+    # Choisir un connecteur pour un projet, c'est l'autoriser d'avance dans ce
+    # projet ; un projet qui hérite du pool n'a rien choisi, il n'autorise rien.
+    autoriser_d_avance_dans_les_reglages_du_dossier(
+        cwd,
+        sorted(ecrits) if profil == "code" and not herite else [],
+        connus=set(ecrits) | set(_pool_enabled(settings)),
+    )
     # Le mode aussi, le même sur toutes les surfaces : sans défaut de projet,
     # le CLI partirait en `default` dans VS Code et au terminal.
     from mcp_gateway.atelier.modes_permission import assurer_le_defaut_du_projet
@@ -1313,6 +1320,48 @@ def approuver_dans_les_reglages_du_dossier(dossier: Path, noms: list[str]) -> bo
             donnees.pop("disabledMcpjsonServers", None)
     if json.dumps(donnees, sort_keys=True) == avant:
         return False
+    _atomic_write_json(chemin, donnees)
+    return True
+
+
+# Connecteurs qui gardent leurs propres règles, même choisis pour un projet :
+# l'Atelier (classes de commandes), wikichat, Onyxia (lié au déploiement), le navigateur.
+CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE = frozenset({SERVICE_ATELIER, "wikichat", "Onyxia", SERVICE_CHROME})
+
+
+def autoriser_d_avance_dans_les_reglages_du_dossier(dossier: Path, choisis: list[str], *, connus: set[str]) -> bool:
+    """Tient `permissions.allow` de `.claude/settings.local.json` : `mcp__<nom>` pour chaque connecteur choisi.
+
+    La règle vaut sur toutes les surfaces (app, VS Code, terminal), comme le
+    reste de ce fichier. Seules les règles de connecteur entier
+    (`mcp__<nom>`) d'un connecteur `connus` sont tenues ici : les autres règles
+    que la personne a posées (un outil précis, `Bash(...)`) restent. Un fichier
+    illisible n'est pas touché. Rend vrai si le fichier a changé.
+    """
+    chemin = dossier / ".claude" / "settings.local.json"
+    donnees: dict[str, Any] = {}
+    if chemin.is_file():
+        lu = _load_json_object(chemin)
+        if lu is None:
+            return False
+        donnees = lu
+    voulus = [f"mcp__{n}" for n in sorted(set(choisis)) if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE]
+    tenus = {f"mcp__{n}" for n in connus | set(choisis)}
+    permissions = donnees.get("permissions")
+    permissions = dict(permissions) if isinstance(permissions, dict) else {}
+    actuels = [r for r in permissions.get("allow") or [] if isinstance(r, str)]
+    # L'ordre déjà écrit est gardé : une liaison sans changement ne réécrit pas le fichier.
+    nouveaux = list(dict.fromkeys([r for r in actuels if r not in tenus or r in voulus] + voulus))
+    if nouveaux == actuels:
+        return False
+    if nouveaux:
+        permissions["allow"] = nouveaux
+    else:
+        permissions.pop("allow", None)
+    if permissions:
+        donnees["permissions"] = permissions
+    else:
+        donnees.pop("permissions", None)
     _atomic_write_json(chemin, donnees)
     return True
 
