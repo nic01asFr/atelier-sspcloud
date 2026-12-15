@@ -45,12 +45,12 @@ VERSION_CODE_SERVER="${CODE_SERVER_VERSION:-4.135.0}"
 VERSION_NODE="${NODE_VERSION:-22.23.2}"
 VERSION_CHROME_MCP="${CHROME_MCP_VERSION:-1.10.1}"
 PASSERELLE_LLM="${ANTHROPIC_BASE_URL:-https://llm.lab.sspcloud.fr/api}"
-MODELE="${ATELIER_MODELE:-qwen3-6-35b-moe}"
+MODELE="${ATELIER_MODELE:-qwen4-35b-moe}"
 # gemma4-26b-moe n'est plus ni au créneau opus ni parmi les replis : mesuré le
 # 25/09/2026, il échoue dès le premier tour de Claude Code (« 'None' has no
 # attribute 'split' »). Le créneau opus prend le modèle principal, le seul
 # qui tienne des tours longs ; qwen3-8-27b reste le repli et le créneau haiku.
-MODELE_OPUS="${ATELIER_MODELE_OPUS:-qwen3-6-35b-moe}"
+MODELE_OPUS="${ATELIER_MODELE_OPUS:-qwen4-35b-moe}"
 MODELES_DE_REPLI="${ATELIER_MODELES_DE_REPLI:-qwen3-8-27b}"
 PORT_ATELIER="${ATELIER_PORT:-8787}"
 PORT_CODE_SERVER=8080

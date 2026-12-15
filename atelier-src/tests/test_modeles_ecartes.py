@@ -36,7 +36,7 @@ def test_un_pod_ancien_est_corrige(reglages, tmp_path: Path) -> None:
     )
     _merge_claude_settings_file(chemin, reglages)
     ecrit = json.loads(chemin.read_text(encoding="utf-8"))
-    assert ecrit["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] == MODELE_PRINCIPAL == "qwen3-6-35b-moe"
+    assert ecrit["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] == MODELE_PRINCIPAL == "qwen4-35b-moe"
     assert ecrit["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "qwen3-8-27b"
     assert ecrit["fallbackModel"] == ["qwen3-8-27b"]
     assert "gemma4-26b-moe" not in json.dumps(ecrit)
@@ -65,7 +65,16 @@ def test_l_installation_ne_le_pose_plus() -> None:
     texte = INIT.read_text(encoding="utf-8")
     lignes = [l for l in texte.splitlines() if l.startswith(("MODELE_OPUS=", "MODELES_DE_REPLI="))]
     assert lignes == [
-        'MODELE_OPUS="${ATELIER_MODELE_OPUS:-qwen3-6-35b-moe}"',
+        'MODELE_OPUS="${ATELIER_MODELE_OPUS:-qwen4-35b-moe}"',
         'MODELES_DE_REPLI="${ATELIER_MODELES_DE_REPLI:-qwen3-8-27b}"',
     ]
     assert '"ANTHROPIC_DEFAULT_OPUS_MODEL": "$MODELE_OPUS"' in texte
+
+
+def test_le_script_et_la_config_ont_le_meme_modele_principal() -> None:
+    """qwen3-6-35b-moe n'est plus servi depuis le 13/12/2026 (400 « Model not
+    found ») : chaque tour par défaut tombait en silence sur le repli. Le défaut
+    du script d'installation et celui de l'Atelier doivent rester le même."""
+    texte = INIT.read_text(encoding="utf-8")
+    assert f'MODELE="${{ATELIER_MODELE:-{MODELE_PRINCIPAL}}}"' in texte
+    assert MODELE_PRINCIPAL == "qwen4-35b-moe"
