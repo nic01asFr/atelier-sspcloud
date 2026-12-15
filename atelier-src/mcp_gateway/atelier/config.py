@@ -59,7 +59,7 @@ def fenetre_minimale() -> int:
 
 
 # Le modèle principal, qui tient aussi le créneau opus.
-MODELE_PRINCIPAL = "qwen3-6-35b-moe"
+MODELE_PRINCIPAL = "qwen4-35b-moe"
 # Les modèles qu'on ne propose plus à Claude Code, ni en créneau ni en repli.
 # gemma4-26b-moe : mesuré le 25 septembre 2026, il échoue dès le premier tour
 # (« 'None' has no attribute 'split' ») — le mettre au créneau opus ou dans les
