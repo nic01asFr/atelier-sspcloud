@@ -35,10 +35,16 @@ from pathlib import Path
 from typing import Any
 
 from mcp_gateway.atelier import projets_aide
+from mcp_gateway.atelier.agents_parametres import (
+    RegistreDesParametres,
+    obligatoires_sans_defaut,
+    schema_des_parametres,
+    verifier_la_consigne,
+)
 from mcp_gateway.atelier.commandes import structure
 from mcp_gateway.atelier.commandes.catalogue import Catalogue
 from mcp_gateway.atelier.commandes.creations import entier, liste_de_noms, services_de, texte
-from mcp_gateway.atelier.commandes.modele import RESERVEE, REVERSIBLE, Commande, Contexte, Effet, Refus
+from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, RESERVEE, REVERSIBLE, Commande, Contexte, Effet, Refus
 
 log = logging.getLogger("atelier.commandes")
 
@@ -47,6 +53,7 @@ MODIFIER = "atelier_agent_modifier"
 SUPPRIMER = "atelier_agent_supprimer"
 ACTIVER = "atelier_agent_activer"
 DESACTIVER = "atelier_agent_desactiver"
+LANCER = "atelier_agent_lancer"
 
 A_LA_DEMANDE = "0 0 31 2 *"
 PREFIXE_ID = "agent-"
@@ -61,7 +68,12 @@ TOURS_MAX = 100
 PAR_JOUR_MAX = 24
 PAUSE_PAR_DEFAUT = 3600
 
-_CHAMPS_MODIFIABLES = ("nom", "consigne", "description", "horaire", "budget", "outils", "modele")
+_CHAMPS_MODIFIABLES = (
+    "nom", "consigne", "description", "horaire", "budget", "outils", "modele", "parametres", "duree_min",
+)
+# Rangés côté Atelier (le Pilote perdrait ces champs), jamais envoyés au Pilote.
+_CHAMPS_DE_L_ATELIER = ("parametres", "duree_min")
+DUREE_MAX_MIN = 30
 
 
 def _jeton_mcp(nom: str) -> str:
@@ -102,6 +114,28 @@ def _valeur_de(texte_affiche: Any, motif: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _parametres(valeur: Any) -> dict[str, Any] | None:
+    """Le schéma normalisé des paramètres ; None (ou vide) : aucun paramètre."""
+    if valeur is None or valeur == {}:
+        return None
+    return schema_des_parametres(valeur)
+
+
+def _duree_min(args: dict[str, Any]) -> int | None:
+    return entier(args, "duree_min", minimum=1, maximum=DUREE_MAX_MIN)
+
+
+def _coherence(consigne: str, parametres: dict[str, Any] | None, horaire: str | None) -> None:
+    """La consigne ne cite que des paramètres déclarés ; un obligatoire sans défaut exclut un horaire."""
+    verifier_la_consigne(consigne, parametres)
+    requis = obligatoires_sans_defaut(parametres)
+    if requis and horaire not in (None, A_LA_DEMANDE):
+        raise Refus(
+            f"un horaire ne fournit pas de valeurs : {', '.join(requis)} obligatoire(s) sans défaut. "
+            "Donnez-leur un default, ou laissez l'agent à la demande"
+        )
+
+
 def definition_du_pilote(agent: dict[str, Any]) -> dict[str, Any]:
     """Un agent tel que le Pilote le montre, dans le vocabulaire des commandes.
 
@@ -136,6 +170,7 @@ def definition_du_pilote(agent: dict[str, Any]) -> dict[str, Any]:
 
 def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
     settings = app.state.settings
+    registre = RegistreDesParametres(settings)
 
     def pilote() -> Any:
         acces = services_de(app).pilote
@@ -283,6 +318,9 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         horaire = _horaire(args.get("horaire"))
         budget = _budget(args.get("budget"))
         modele = texte(args, "modele", maximum=80) or ""
+        parametres = _parametres(args.get("parametres"))
+        duree_min = _duree_min(args)
+        _coherence(consigne, parametres, horaire)
         voulu = texte(args, "id", maximum=64)
         tous = await agents_du_pilote()
         if voulu:
@@ -292,7 +330,11 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             if ident in tous:
                 raise Refus(f"un agent porte déjà l'identifiant {ident}")
         else:
-            base = PREFIXE_ID + (structure.slugifier(nom) or "agent")
+            slug = structure.slugifier(nom) or "agent"
+            # « Agent-bati-3d » donnait `agent-agent-bati-3d` : le préfixe n'est pas doublé.
+            if slug.startswith(PREFIXE_ID) and len(slug) > len(PREFIXE_ID):
+                slug = slug[len(PREFIXE_ID):]
+            base = PREFIXE_ID + slug
             ident, n = base[:64], 2
             while ident in tous:
                 suffixe = f"-{n}"
@@ -312,6 +354,11 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             "dossier": str(dossier),
         }
         await ecrire_au_pilote(charge_pilote(ident, definition, actif=False))
+        if parametres is not None or duree_min is not None:
+            registre.ecrire(ident, {"parametres": parametres, "duree_min": duree_min})
+        else:
+            # Un fichier laissé par un agent supprimé ailleurs (vue Agents) ne passe pas au nouveau.
+            registre.supprimer(ident)
         agent = await relu(ident)
         if agent.get("enabled"):
             # Le Pilote n'a pas retenu la naissance désactivée : on corrige
@@ -321,7 +368,15 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             if agent.get("enabled"):
                 raise Refus(f"l'agent {ident} est né actif et n'a pas pu être désactivé : désactivez-le à la main")
         return Effet(
-            charge={"agent": ident, "nom": nom, "actif": False, "projet": projet or None, "dossier": str(dossier)},
+            charge={
+                "agent": ident,
+                "nom": nom,
+                "actif": False,
+                "projet": projet or None,
+                "dossier": str(dossier),
+                "parametres": parametres,
+                "duree_min": duree_min,
+            },
             objet_id=ident,
             titre="Agent créé, désactivé",
             resume=(
@@ -332,7 +387,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             voir=voir(ident),
             preuve=preuve_de(agent),
             avant=None,
-            apres={"agent": ident, **definition, "actif": False},
+            apres={"agent": ident, **definition, "parametres": parametres, "duree_min": duree_min, "actif": False},
             inverse_arguments={"agent": ident},
         )
 
@@ -365,6 +420,20 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             ),
         },
         "modele": {"type": "string", "description": "Facultatif ; défaut : celui du Pilote."},
+        "parametres": {
+            "type": "object",
+            "description": (
+                "Facultatif. JSON Schema restreint des valeurs que reçoit chaque lancement, cité dans la "
+                "consigne par ${input.<nom>}. Chaîne : pattern, enum ou format date (200 caractères), ou "
+                "\"libre\": true (2000 au plus) ; nombre : minimum et maximum ; booléen."
+            ),
+        },
+        "duree_min": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": DUREE_MAX_MIN,
+            "description": "Durée d'un lancement, en minutes (1 à 30). Défaut : celle du lanceur.",
+        },
     }
     catalogue.ajouter(
         Commande(
@@ -401,7 +470,8 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
     async def modifier(ctx: Contexte, args: dict[str, Any]) -> Effet:
         agent = await agent_existant(args)
         ident = str(agent["id"])
-        actuelle = definition_du_pilote(agent)
+        actuelle = {**definition_du_pilote(agent), "parametres": None, "duree_min": None}
+        actuelle.update({k: v for k, v in registre.lire(ident).items() if k in _CHAMPS_DE_L_ATELIER})
         voulue = dict(actuelle)
         if "nom" in args:
             voulue["nom"] = texte(args, "nom", requis=True, maximum=80)
@@ -418,6 +488,12 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             voulue["outils"] = outils_valides(liste_de_noms(args, "outils"), deja=actuelle["outils"])
         if "modele" in args:
             voulue["modele"] = texte(args, "modele", maximum=80) or ""
+        if "parametres" in args:
+            voulue["parametres"] = _parametres(args.get("parametres"))
+        if "duree_min" in args:
+            voulue["duree_min"] = _duree_min(args) if args.get("duree_min") is not None else None
+        if any(k in args for k in ("consigne", "parametres", "horaire")):
+            _coherence(voulue["consigne"], voulue["parametres"], voulue["horaire"])
         if not any(k in args for k in _CHAMPS_MODIFIABLES):
             raise Refus(f"rien à modifier : {', '.join(_CHAMPS_MODIFIABLES)}")
         budget = voulue["budget"]
@@ -430,6 +506,11 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         actif = actuelle["actif"] and ctx.est_la_personne
         if apres or actif != actuelle["actif"]:
             await ecrire_au_pilote(charge_pilote(ident, voulue, actif=actif))
+        if any(k in apres for k in _CHAMPS_DE_L_ATELIER):
+            if voulue["parametres"] is None and voulue["duree_min"] is None:
+                registre.supprimer(ident)
+            else:
+                registre.ecrire(ident, {"parametres": voulue["parametres"], "duree_min": voulue["duree_min"]})
         relu_ = await relu(ident)
         if relu_.get("enabled") and not actif:
             await pilote().ecrire(f"/pilote/api/agent/{ident}/toggle", {})
@@ -486,6 +567,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         agent = await agent_existant(args)
         ident = str(agent["id"])
         definition = definition_du_pilote(agent)
+        propre = registre.lire(ident)
         if definition["actif"] and not ctx.est_la_personne:
             raise Refus(
                 f"{ident} est actif : un modèle ne supprime pas un agent actif. "
@@ -499,6 +581,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             raise Refus(f"suppression refusée par le Pilote : {type(exc).__name__}: {exc}") from None
         if ident in await agents_du_pilote():
             raise Refus(f"l'agent {ident} est toujours dans le Pilote : {retour}")
+        registre.supprimer(ident)
         # L'inverse recrée l'agent, désactivé, sous le même identifiant.
         recreer: dict[str, Any] = {
             "id": ident,
@@ -517,6 +600,9 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 recreer["budget"]["pause_s"] = 60
         if definition["modele"]:
             recreer["modele"] = definition["modele"]
+        for cle in _CHAMPS_DE_L_ATELIER:
+            if propre.get(cle) is not None:
+                recreer[cle] = propre[cle]
         dossier = definition["dossier"]
         try:
             projet = Path(dossier).resolve().relative_to(settings.projects_dir.resolve()).parts[0]
@@ -629,12 +715,78 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         )
     )
 
+    # ── Lancer avec des valeurs ─────────────────────────────────────────
+
+    async def apercu_du_lancement(ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
+        from mcp_gateway.atelier.agents_lancement import preparer_le_lancement
+
+        ident = texte(args, "agent", requis=True, maximum=64) or ""
+        # Un aperçu qui refuse : des valeurs fausses se disent avant le « Oui ».
+        demande, avertissement, _ = await preparer_le_lancement(app, ident, args.get("valeurs"))
+        apercu: dict[str, Any] = {
+            "agent": ident,
+            "projet": demande["projet"],
+            "modele": demande["modele"] or "celui du Pilote",
+            "duree_s": (demande.get("plafonds") or {}).get("duree_s"),
+            "consigne": demande["message"],
+            "branche": None,
+        }
+        if avertissement:
+            apercu["avertissement"] = avertissement
+        return apercu
+
+    async def lancer_avec_des_valeurs(ctx: Contexte, args: dict[str, Any]) -> Effet:
+        from mcp_gateway.atelier.agents_lancement import lancer_l_agent
+
+        ident = texte(args, "agent", requis=True, maximum=64) or ""
+        l = await lancer_l_agent(app, ident, args.get("valeurs"), acteur=ctx.acteur, demandeur=ctx.demandeur)
+        return Effet(
+            charge={"lancement": l.en_dict()},
+            objet_id=l.conversation,
+            titre="Agent lancé",
+            resume=f"{ident} dans {l.projet}, {l.plafonds.get('duree_s')} s au plus",
+            voir=f"/?session={l.conversation}",
+            preuve={"lancement": l.id, "conversation": l.conversation},
+            apres={"lancement": l.id, "etat": l.etat},
+        )
+
+    catalogue.ajouter(
+        Commande(
+            nom=LANCER,
+            description=(
+                "Lance un agent du Pilote dédié à un projet, avec les valeurs de ses paramètres "
+                "(par exemple un identifiant RNB). Les valeurs sont vérifiées, la consigne remplie, "
+                "son budget et son modèle tenus. L'aperçu montre la consigne remplie."
+            ),
+            objet="agent",
+            classe=ENGAGEANTE,
+            executer=lancer_avec_des_valeurs,
+            apercu=apercu_du_lancement,
+            schema={
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Identifiant de l'agent."},
+                    "valeurs": {"type": "object", "description": "Les valeurs de ses paramètres."},
+                },
+                "required": ["agent"],
+            },
+            regles=[
+                "valeurs vérifiées contre les paramètres déclarés ; champ inconnu refusé",
+                "une valeur libre entre dans un bloc de données, jamais dans la consigne même",
+                "budget de l'agent tenu (par jour, pause), quel que soit le chemin",
+                "modèle non servi refusé plutôt que remplacé",
+                "dans le dossier du projet, sans branche",
+            ],
+        )
+    )
+
 
 __all__ = [
     "A_LA_DEMANDE",
     "ACTIVER",
     "CREER",
     "DESACTIVER",
+    "LANCER",
     "MODIFIER",
     "SUPPRIMER",
     "definition_du_pilote",

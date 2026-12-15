@@ -92,6 +92,30 @@ ETATS_FINAUX = (FINI, ECHEC, DELAI, ARRETE, INTERROMPU)
 PREFIXE_GARDIEN = "gardien:"
 BRANCHES_PERMISES = ("gardien/", "agent/")
 _NOM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$")
+
+
+def nom_pour_wikichat(brut: str) -> tuple[str, str]:
+    """Le nom que wikichat recevra, et ce qu'on en dit s'il a fallu le ramener.
+
+    Le nom affiché d'un agent est libre (« Agent bâti 3D ») ; wikichat n'en
+    prend qu'une forme courte. Plutôt que refuser le lancement, on le ramène à
+    cette forme (`agent-bati-3d`). Un nom générique reste refusé.
+    """
+    nom = (brut or "").strip()
+    if not nom:
+        return "", ""
+    note = ""
+    if not _NOM.match(nom):
+        from mcp_gateway.atelier.commandes.structure import slugifier
+
+        court = slugifier(nom)
+        if not court or not _NOM.match(court):
+            raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        note = f"nom « {nom} » transmis à wikichat sous la forme {court}"
+        nom = court
+    if nom_refuse_pour_un_agent(nom):
+        raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+    return nom, note
 _ID = re.compile(r"^lc-[0-9]{8}-[0-9a-f]{8}$")
 DOSSIER_DES_COPIES = Path(".atelier") / "reparations"
 
@@ -238,6 +262,8 @@ class Lancement:
     # La conversation d'agent qui a demandé ce lancement, même quand la personne a
     # confirmé l'aperçu (alors `origine` vaut « personne ») : c'est elle que le relais prévient.
     lanceur: str = ""
+    # Le modèle demandé, pour dire s'il en a servi un autre (repli silencieux du CLI).
+    modele: str = ""
 
     def en_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -246,6 +272,27 @@ class Lancement:
     def depuis(cls, brut: dict[str, Any]) -> "Lancement":
         champs = set(cls.__dataclass_fields__)
         return cls(**{k: v for k, v in brut.items() if k in champs})
+
+
+_ALIAS_DE_MODELE = ("sonnet", "opus", "haiku")
+
+
+def ecart_de_modele(demande: str, fin: dict[str, Any]) -> str:
+    """« modèle demandé X, servi Y » quand le tour n'a pas tourné sur le modèle demandé.
+
+    Mesuré le 15/12 : sur un refus du modèle, le CLI passe sans le dire à son
+    modèle de secours ; seul `fin.modeles` le montre.
+    """
+    from mcp_gateway.atelier.fournisseurs import modele_sspcloud_nu
+
+    demande = (demande or "").strip()
+    servis = [str(m) for m in (fin or {}).get("modeles") or [] if str(m).strip()]
+    if not demande or demande in _ALIAS_DE_MODELE or not servis:
+        return ""
+    voulu = modele_sspcloud_nu(demande)
+    if any(modele_sspcloud_nu(m) == voulu for m in servis):
+        return ""
+    return f"modèle demandé {demande}, servi {', '.join(servis)}"
 
 
 def fin_du_tour(resultat: Any) -> dict[str, Any]:
@@ -801,10 +848,10 @@ class Lanceur:
             raise Refus("message trop long (60 000 caractères au plus)")
         origine = (origine or "").strip()[:160] or acteur
         slug, dossier = self._projet(demande)
-        nom = str(demande.get("nom") or "").strip()
-        if nom and (not _NOM.match(nom) or nom_refuse_pour_un_agent(nom)):
-            raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        nom, note_du_nom = nom_pour_wikichat(str(demande.get("nom") or ""))
         mode, avertissements = self._mode(dossier, demande, origine)
+        if note_du_nom:
+            avertissements.append(note_du_nom)
         avertissements.extend(self._sans_branche_sans_projet(slug, demande))
         duree = self._duree(demande, exiger_duree, avertissements)
         avertissements.extend(
@@ -845,6 +892,7 @@ class Lanceur:
                 acteur=acteur,
                 projet=slug,
                 nom=nom,
+                modele=str(demande.get("modele") or "").strip()[:120],
                 mode=mode,
                 avertissements=avertissements,
                 plafonds={"duree_s": duree, **({"jetons": jetons} if jetons is not None else {})},
@@ -1015,6 +1063,9 @@ class Lanceur:
             lancement.texte = texte[-4000:]
             lancement.erreur = erreur[:500]
             lancement.fin = fin
+            ecart = ecart_de_modele(lancement.modele, fin)
+            if ecart and ecart not in lancement.avertissements:
+                lancement.avertissements.append(ecart)
             lancement.attend = attend if etat == ATTEND else ""
             lancement.fini_le = "" if etat == ATTEND else _maintenant()
             self._ecrire(lancement)

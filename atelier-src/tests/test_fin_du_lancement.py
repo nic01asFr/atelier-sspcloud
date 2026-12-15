@@ -10,7 +10,7 @@ import json
 from types import SimpleNamespace
 
 from mcp_gateway.atelier.events import parse_stream_json_line
-from mcp_gateway.atelier.lancements import Lancement, fin_du_tour
+from mcp_gateway.atelier.lancements import Lancement, ecart_de_modele, fin_du_tour
 
 
 def _resultat(*lignes: dict, code: int = 0) -> SimpleNamespace:
@@ -107,3 +107,21 @@ def test_les_mesures_ne_gardent_aucun_contenu() -> None:
     """Ni le texte de la réponse ni les arguments d'outils : seulement des nombres et des noms de modèles."""
     result = {"type": "result", "subtype": "success", "result": "SECRET", "usage": {"input_tokens": 5}}
     assert "SECRET" not in json.dumps(fin_du_tour(_resultat(result)))
+
+
+def test_un_modele_remplace_est_signale() -> None:
+    """Mesuré le 15/12 : un lancement demandé sur qwen4-35b-moe a tourné entier
+    sur qwen3-8-27b (repli silencieux du CLI), sans que rien ne le dise."""
+    assert ecart_de_modele("qwen3-vl", {"modeles": ["qwen3-8-27b"]}) == "modèle demandé qwen3-vl, servi qwen3-8-27b"
+    assert ecart_de_modele("qwen3-vl", {"modeles": ["qwen3-vl"]}) == ""
+    assert ecart_de_modele("qwen3-vl", {"modeles": ["qwen3-vl", "qwen3-8-27b"]}) == ""
+    assert ecart_de_modele("claude-ssp-qwen3-vl", {"modeles": ["qwen3-vl"]}) == ""
+    assert ecart_de_modele("sonnet", {"modeles": ["qwen3-8-27b"]}) == ""
+    assert ecart_de_modele("", {"modeles": ["qwen3-8-27b"]}) == ""
+    assert ecart_de_modele("qwen3-vl", {}) == ""
+
+
+def test_le_modele_demande_est_garde_dans_le_lancement() -> None:
+    ancien = {"id": "lc-1", "origine": "personne", "acteur": "x", "projet": "p", "etat": "fini"}
+    assert Lancement.depuis(ancien).modele == ""
+    assert Lancement.depuis({**ancien, "modele": "qwen4-35b-moe"}).modele == "qwen4-35b-moe"

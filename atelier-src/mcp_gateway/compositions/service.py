@@ -17,6 +17,7 @@ from mcp_gateway.compositions.executor import (
     new_run_id,
     tool_name_for_composition,
 )
+from mcp_gateway.compositions.entrees import valider_les_entrees
 from mcp_gateway.compositions.validate import validate_for_promotion
 from mcp_gateway.db import log_audit
 
@@ -416,6 +417,8 @@ class CompositionService:
         session_id: str | None = None,
     ) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
+        # Avant toute exécution : des entrées fausses ne jouent aucune étape.
+        inputs = valider_les_entrees(definition.input_schema, inputs or {})
         run_id = new_run_id()
         if persist:
             self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(inputs or {})))
