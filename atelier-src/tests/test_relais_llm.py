@@ -357,6 +357,58 @@ def test_une_liste_d_outils_vide_ne_part_pas(relais: str, amont: Amont) -> None:
     assert recu["corps"]["messages"] == corps["messages"]
 
 
+_IMAGE = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+
+
+def _apres_lecture_d_image(resultat: list[dict[str, Any]], suite: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Un tour où l'agent a lu une image avec Read : la forme que Claude Code envoie."""
+    return {
+        "model": "qwen4-35b-moe",
+        "max_tokens": 100,
+        "messages": [
+            {"role": "user", "content": "lis l'image"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "a.png"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": resultat}, *(suite or [])]},
+        ],
+    }
+
+
+def test_l_image_d_un_resultat_d_outil_part_hors_du_resultat(relais: str, amont: Amont) -> None:
+    """Mesuré le 15/12 : OpenWebUI perd l'image placée dans un `tool_result`
+    (qwen4-35b-moe lit « PIVOINE 47 » dans un message, répond « AUCUNE IMAGE »
+    quand la même image vient de Read). Le relais la met juste après le
+    résultat, dans le même message, où l'amont la transmet."""
+    corps = _apres_lecture_d_image([_IMAGE])
+    r = httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    assert r.status_code == 200
+    recu = [x for x in amont.recus if x["chemin"].startswith("/api/v1/messages")][-1]["corps"]
+    dernier = recu["messages"][-1]["content"]
+    resultat = dernier[0]
+    assert resultat["type"] == "tool_result" and resultat["tool_use_id"] == "t1"
+    assert all(b.get("type") != "image" for b in resultat["content"])
+    assert any("image" in b.get("text", "") for b in resultat["content"])
+    assert dernier[-1] == _IMAGE
+    assert recu["messages"][:2] == corps["messages"][:2]
+
+
+def test_le_texte_d_un_resultat_reste_avec_le_resultat(relais: str, amont: Amont) -> None:
+    corps = _apres_lecture_d_image(
+        [{"type": "text", "text": "avant"}, _IMAGE], suite=[{"type": "text", "text": "et alors ?"}]
+    )
+    httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    dernier = [x for x in amont.recus if x["chemin"].startswith("/api/v1/messages")][-1]["corps"]["messages"][-1]["content"]
+    assert dernier[0]["content"][0] == {"type": "text", "text": "avant"}
+    assert dernier[1] == {"type": "text", "text": "et alors ?"}
+    assert dernier[-1] == _IMAGE
+
+
+def test_un_resultat_sans_image_part_intact(relais: str, amont: Amont) -> None:
+    corps = _apres_lecture_d_image([{"type": "text", "text": "contenu"}])
+    httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    recu = [x for x in amont.recus if x["chemin"].startswith("/api/v1/messages")][-1]["corps"]
+    assert recu["messages"] == corps["messages"]
+
+
 def test_une_liste_d_outils_pleine_part_intacte(relais: str, amont: Amont) -> None:
     outil = {"name": "lire", "description": "", "input_schema": {"type": "object"}}
     corps = {**_requete(stream=False), "tools": [outil]}

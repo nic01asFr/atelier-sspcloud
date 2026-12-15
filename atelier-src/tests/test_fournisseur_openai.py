@@ -86,6 +86,26 @@ def test_une_image_et_une_erreur_d_outil() -> None:
     assert messages[1]["content"][0]["image_url"]["url"] == "data:image/png;base64,AAAA"
 
 
+def test_l_image_lue_par_un_outil_arrive_chez_le_fournisseur() -> None:
+    """Un message `tool` OpenAI ne porte que du texte : l'image d'un résultat
+    d'outil (Read sur un png) y était perdue. Sortie du résultat par le relais,
+    elle part dans le message utilisateur qui suit."""
+    from mcp_gateway.atelier.relais_llm import images_hors_des_resultats
+
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}}
+    corps = {
+        "messages": [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [image]}]},
+        ]
+    }
+    messages = vers_openai(images_hors_des_resultats(corps) or corps, "m")["messages"]
+    assert [m["role"] for m in messages] == ["assistant", "tool", "user"]
+    assert "image" in messages[1]["content"]
+    urls = [p["image_url"]["url"] for p in messages[2]["content"] if p.get("type") == "image_url"]
+    assert urls == ["data:image/png;base64,AAAA"]
+
+
 # -- réponse entière ---------------------------------------------------------
 
 
