@@ -19,7 +19,9 @@ mesuré le 25 septembre : WebFetch appelle le petit modèle avec `"tools": []`,
 que litellm refuse (400 « `tools` must not be an empty array ») — le modèle
 répondait alors de mémoire. Le relais retire ce tableau vide. Mesuré avec son
 prototype (essai B) : l'auto-compaction native part à ~106 000 jetons et la
-conversation garde tout ce qu'elle savait.
+conversation garde tout ce qu'elle savait. Un cinquième, mesuré le 15 décembre :
+une image rendue par un outil (Read sur un png) n'arrivait jamais au modèle ;
+le relais la sort du résultat d'outil (`images_hors_des_resultats`).
 
 Processus à part, pas route de l'Atelier : VS Code, le terminal et les agents
 de wikichat parlent au modèle par lui (`ANTHROPIC_BASE_URL`). Servi par
@@ -111,6 +113,53 @@ def sans_outils_vides(corps: dict[str, Any]) -> dict[str, Any] | None:
     if "tools" not in corps or corps["tools"] != []:
         return None
     return {k: v for k, v in corps.items() if k not in ("tools", "tool_choice")}
+
+
+MENTION_IMAGE = "[image : jointe juste après ce résultat]"
+
+
+def images_hors_des_resultats(corps: dict[str, Any]) -> dict[str, Any] | None:
+    """La requête où chaque image d'un `tool_result` suit le résultat, ou None.
+
+    Mesuré le 15 décembre 2026 : l'adaptateur Anthropic d'OpenWebUI perd une
+    image placée dans un résultat d'outil (qwen4-35b-moe lit « PIVOINE 47 »
+    dans un message, répond « AUCUNE IMAGE » quand la même image vient de
+    Read), et la traduction OpenAI n'en garde que le texte. Un agent ne voyait
+    donc aucune image qu'il lisait. L'image passe à la fin du même message
+    utilisateur (après les résultats, comme l'exige l'API), et le résultat
+    garde une mention à sa place.
+    """
+    messages = corps.get("messages")
+    if not isinstance(messages, list):
+        return None
+    sortie: list[Any] = []
+    deplace = False
+    for message in messages:
+        contenu = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(message, dict) or message.get("role") != "user" or not isinstance(contenu, list):
+            sortie.append(message)
+            continue
+        blocs: list[Any] = []
+        images: list[dict[str, Any]] = []
+        for bloc in contenu:
+            interieur = bloc.get("content") if isinstance(bloc, dict) and bloc.get("type") == "tool_result" else None
+            if not isinstance(interieur, list) or not any(isinstance(b, dict) and b.get("type") == "image" for b in interieur):
+                blocs.append(bloc)
+                continue
+            garde: list[Any] = []
+            for b in interieur:
+                if isinstance(b, dict) and b.get("type") == "image":
+                    images.append(b)
+                    garde.append({"type": "text", "text": MENTION_IMAGE})
+                else:
+                    garde.append(b)
+            blocs.append({**bloc, "content": garde})
+        if images:
+            deplace = True
+            sortie.append({**message, "content": blocs + images})
+        else:
+            sortie.append(message)
+    return {**corps, "messages": sortie} if deplace else None
 
 
 # -- estimation ---------------------------------------------------------
@@ -396,6 +445,11 @@ class RelaisLLM:
             corps["model"] = modele = nu
             brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
         fenetre = fenetre_du_modele(modele)
+        if messages:
+            avec_images = images_hors_des_resultats(corps)
+            if avec_images is not None:
+                corps = avec_images
+                brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
 
         if messages and chemin.rstrip("/").endswith("/count_tokens"):
             # L'amont répond 404 ; Claude Code se rabat alors sur sa propre
