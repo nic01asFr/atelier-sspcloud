@@ -130,6 +130,20 @@ def test_lancement_par_l_atelier_avec_profil_mode_et_plafonds(reglages: AtelierS
         assert all(e["acteur"] == "automate:wikichat:trigger:essai" for e in evenements)
 
 
+def test_un_nom_avec_accents_et_espaces_est_ramene_a_sa_forme_courte(reglages: AtelierSettings) -> None:
+    """Mesuré le 14/12 : « Lancer » un agent du Pilote nommé « Agent bâti 3D »
+    était refusé (« nom d'agent invalide ou générique »). Le nom affiché reste
+    libre ; wikichat reçoit sa forme courte."""
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        r = _lancer(client, projet="alpha", nom="Agent bâti 3D")
+        assert r.status_code == 202, r.text
+        fin = _fin(client, r.json()["lancement"]["id"])
+        assert client.app.state.harness.appels[-1]["agent_name"] == "agent-bati-3d"
+        assert any("agent-bati-3d" in a for a in fin["avertissements"])
+        assert _lancer(client, projet="alpha", nom="session-abc").status_code != 202
+
+
 def test_la_reprise_garde_la_meme_conversation(reglages: AtelierSettings) -> None:
     _projet(reglages, "alpha")
     with _client(reglages) as client:

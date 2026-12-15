@@ -358,3 +358,102 @@ def test_supprimer_puis_annuler_recree_l_agent_desactive(atelier: Any, pilote: F
     assert t["params"]["initial_task"] == "Lire les factures du jour."
     assert t["params"]["servers"] == ["Read"]
     assert (t["max_per_day"], t["params"]["max_turns"]) == (4, 12)
+
+
+# ── Paramètres et durée (lot 1 des agents paramétrés) ─────────────────────
+
+PARAMETRES = {
+    "type": "object",
+    "properties": {
+        "rnb": {"type": "string", "pattern": "^[A-Z0-9]{12}$"},
+        "echantillons": {"type": "integer", "minimum": 4, "maximum": 64, "default": 16},
+    },
+    "required": ["rnb"],
+}
+
+
+def _registre(atelier: Any) -> Any:
+    from mcp_gateway.atelier.agents_parametres import RegistreDesParametres
+
+    return RegistreDesParametres(atelier.app.state.settings)
+
+
+def test_creer_avec_des_parametres_les_range_hors_du_pilote(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, consigne="Rendre ${input.rnb}.", parametres=PARAMETRES, duree_min=20)
+    assert reponse.statut == FAIT, reponse.charge
+    ident = reponse.charge["agent"]
+    lu = _registre(atelier).lire(ident)
+    assert lu["parametres"]["required"] == ["rnb"]
+    assert lu["duree_min"] == 20
+    corps = pilote.appels[0][1]
+    assert "parametres" not in corps and "duree_min" not in corps
+
+
+def test_creer_refuse_une_consigne_qui_cite_un_parametre_inconnu(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, consigne="Rendre ${input.adresse}.", parametres=PARAMETRES)
+    assert reponse.statut == REFUSE
+    assert "adresse" in reponse.charge["erreur"]
+    assert not pilote.triggers
+
+
+def test_une_consigne_qui_cite_un_parametre_sans_parametres_est_refusee(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, consigne="Rendre ${input.rnb}.")
+    assert reponse.statut == REFUSE
+    assert not pilote.triggers
+
+
+def test_un_parametre_obligatoire_interdit_un_horaire(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, consigne="Rendre ${input.rnb}.", parametres=PARAMETRES, horaire="0 8 * * *")
+    assert reponse.statut == REFUSE
+    assert "horaire" in reponse.charge["erreur"]
+    assert not pilote.triggers
+
+
+def test_une_duree_hors_bornes_est_refusee(atelier: Any, pilote: FauxPilote) -> None:
+    assert _creer(atelier, duree_min=31).statut == REFUSE
+    assert _creer(atelier, duree_min=0).statut == REFUSE
+    assert not pilote.triggers
+
+
+def test_l_identifiant_ne_double_pas_le_prefixe(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, nom="Agent-bati-3d")
+    assert reponse.statut == FAIT, reponse.charge
+    assert reponse.charge["agent"] == "agent-bati-3d"
+
+
+def test_un_nom_affiche_avec_accents_et_espaces_reste_libre(atelier: Any, pilote: FauxPilote) -> None:
+    reponse = _creer(atelier, nom="Agent bâti 3D")
+    assert reponse.statut == FAIT, reponse.charge
+    assert reponse.charge["agent"] == "agent-bati-3d"
+    assert pilote.triggers["agent-bati-3d"]["params"]["name"] == "Agent bâti 3D"
+
+
+def test_modifier_les_parametres_par_un_modele_desactive(atelier: Any, pilote: FauxPilote) -> None:
+    ident = _creer(atelier, consigne="Rendre ${input.rnb}.", parametres=PARAMETRES).charge["agent"]
+    _executer(atelier, "atelier_agent_activer", {"agent": ident}, contexte_interface())
+    assert pilote.triggers[ident]["enabled"] is True
+    autres = {**PARAMETRES, "properties": {**PARAMETRES["properties"], "vue": {"type": "string", "enum": ["face"]}}}
+    reponse = _executer(atelier, "atelier_agent_modifier", {"agent": ident, "parametres": autres})
+    assert reponse.statut == FAIT, reponse.charge
+    assert pilote.triggers[ident]["enabled"] is False
+    assert "vue" in _registre(atelier).lire(ident)["parametres"]["properties"]
+    annule = _executer(atelier, "atelier_annuler", {"action": reponse.action})
+    assert annule.statut == FAIT, annule.charge
+    assert "vue" not in _registre(atelier).lire(ident)["parametres"]["properties"]
+
+
+def test_modifier_la_consigne_est_verifiee_contre_les_parametres(atelier: Any, pilote: FauxPilote) -> None:
+    ident = _creer(atelier, consigne="Rendre ${input.rnb}.", parametres=PARAMETRES).charge["agent"]
+    refus = _executer(atelier, "atelier_agent_modifier", {"agent": ident, "consigne": "Rendre ${input.autre}."})
+    assert refus.statut == REFUSE
+
+
+def test_supprimer_efface_les_parametres_et_l_annulation_les_rend(atelier: Any, pilote: FauxPilote) -> None:
+    ident = _creer(atelier, consigne="Rendre ${input.rnb}.", parametres=PARAMETRES, duree_min=10).charge["agent"]
+    reponse = _executer(atelier, "atelier_agent_supprimer", {"agent": ident})
+    assert reponse.statut == FAIT, reponse.charge
+    assert _registre(atelier).lire(ident) == {}
+    annule = _executer(atelier, "atelier_annuler", {"action": reponse.action})
+    assert annule.statut == FAIT, annule.charge
+    lu = _registre(atelier).lire(ident)
+    assert lu["parametres"]["required"] == ["rnb"] and lu["duree_min"] == 10

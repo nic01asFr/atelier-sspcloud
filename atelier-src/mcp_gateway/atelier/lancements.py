@@ -92,6 +92,30 @@ ETATS_FINAUX = (FINI, ECHEC, DELAI, ARRETE, INTERROMPU)
 PREFIXE_GARDIEN = "gardien:"
 BRANCHES_PERMISES = ("gardien/", "agent/")
 _NOM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$")
+
+
+def nom_pour_wikichat(brut: str) -> tuple[str, str]:
+    """Le nom que wikichat recevra, et ce qu'on en dit s'il a fallu le ramener.
+
+    Le nom affiché d'un agent est libre (« Agent bâti 3D ») ; wikichat n'en
+    prend qu'une forme courte. Plutôt que refuser le lancement, on le ramène à
+    cette forme (`agent-bati-3d`). Un nom générique reste refusé.
+    """
+    nom = (brut or "").strip()
+    if not nom:
+        return "", ""
+    note = ""
+    if not _NOM.match(nom):
+        from mcp_gateway.atelier.commandes.structure import slugifier
+
+        court = slugifier(nom)
+        if not court or not _NOM.match(court):
+            raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        note = f"nom « {nom} » transmis à wikichat sous la forme {court}"
+        nom = court
+    if nom_refuse_pour_un_agent(nom):
+        raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+    return nom, note
 _ID = re.compile(r"^lc-[0-9]{8}-[0-9a-f]{8}$")
 DOSSIER_DES_COPIES = Path(".atelier") / "reparations"
 
@@ -801,10 +825,10 @@ class Lanceur:
             raise Refus("message trop long (60 000 caractères au plus)")
         origine = (origine or "").strip()[:160] or acteur
         slug, dossier = self._projet(demande)
-        nom = str(demande.get("nom") or "").strip()
-        if nom and (not _NOM.match(nom) or nom_refuse_pour_un_agent(nom)):
-            raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        nom, note_du_nom = nom_pour_wikichat(str(demande.get("nom") or ""))
         mode, avertissements = self._mode(dossier, demande, origine)
+        if note_du_nom:
+            avertissements.append(note_du_nom)
         avertissements.extend(self._sans_branche_sans_projet(slug, demande))
         duree = self._duree(demande, exiger_duree, avertissements)
         avertissements.extend(
