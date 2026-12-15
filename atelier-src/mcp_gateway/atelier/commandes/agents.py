@@ -44,7 +44,7 @@ from mcp_gateway.atelier.agents_parametres import (
 from mcp_gateway.atelier.commandes import structure
 from mcp_gateway.atelier.commandes.catalogue import Catalogue
 from mcp_gateway.atelier.commandes.creations import entier, liste_de_noms, services_de, texte
-from mcp_gateway.atelier.commandes.modele import RESERVEE, REVERSIBLE, Commande, Contexte, Effet, Refus
+from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, RESERVEE, REVERSIBLE, Commande, Contexte, Effet, Refus
 
 log = logging.getLogger("atelier.commandes")
 
@@ -53,6 +53,7 @@ MODIFIER = "atelier_agent_modifier"
 SUPPRIMER = "atelier_agent_supprimer"
 ACTIVER = "atelier_agent_activer"
 DESACTIVER = "atelier_agent_desactiver"
+LANCER = "atelier_agent_lancer"
 
 A_LA_DEMANDE = "0 0 31 2 *"
 PREFIXE_ID = "agent-"
@@ -711,12 +712,78 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         )
     )
 
+    # ── Lancer avec des valeurs ─────────────────────────────────────────
+
+    async def apercu_du_lancement(ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
+        from mcp_gateway.atelier.agents_lancement import preparer_le_lancement
+
+        ident = texte(args, "agent", requis=True, maximum=64) or ""
+        # Un aperçu qui refuse : des valeurs fausses se disent avant le « Oui ».
+        demande, avertissement = await preparer_le_lancement(app, ident, args.get("valeurs"))
+        apercu: dict[str, Any] = {
+            "agent": ident,
+            "projet": demande["projet"],
+            "modele": demande["modele"] or "celui du Pilote",
+            "duree_s": (demande.get("plafonds") or {}).get("duree_s"),
+            "consigne": demande["message"],
+            "branche": None,
+        }
+        if avertissement:
+            apercu["avertissement"] = avertissement
+        return apercu
+
+    async def lancer_avec_des_valeurs(ctx: Contexte, args: dict[str, Any]) -> Effet:
+        from mcp_gateway.atelier.agents_lancement import lancer_l_agent
+
+        ident = texte(args, "agent", requis=True, maximum=64) or ""
+        l = await lancer_l_agent(app, ident, args.get("valeurs"), acteur=ctx.acteur, demandeur=ctx.demandeur)
+        return Effet(
+            charge={"lancement": l.en_dict()},
+            objet_id=l.conversation,
+            titre="Agent lancé",
+            resume=f"{ident} dans {l.projet}, {l.plafonds.get('duree_s')} s au plus",
+            voir=f"/?session={l.conversation}",
+            preuve={"lancement": l.id, "conversation": l.conversation},
+            apres={"lancement": l.id, "etat": l.etat},
+        )
+
+    catalogue.ajouter(
+        Commande(
+            nom=LANCER,
+            description=(
+                "Lance un agent du Pilote dédié à un projet, avec les valeurs de ses paramètres "
+                "(par exemple un identifiant RNB). Les valeurs sont vérifiées, la consigne remplie, "
+                "son budget et son modèle tenus. L'aperçu montre la consigne remplie."
+            ),
+            objet="agent",
+            classe=ENGAGEANTE,
+            executer=lancer_avec_des_valeurs,
+            apercu=apercu_du_lancement,
+            schema={
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Identifiant de l'agent."},
+                    "valeurs": {"type": "object", "description": "Les valeurs de ses paramètres."},
+                },
+                "required": ["agent"],
+            },
+            regles=[
+                "valeurs vérifiées contre les paramètres déclarés ; champ inconnu refusé",
+                "une valeur libre entre dans un bloc de données, jamais dans la consigne même",
+                "budget de l'agent tenu (par jour, pause), quel que soit le chemin",
+                "modèle non servi refusé plutôt que remplacé",
+                "dans le dossier du projet, sans branche",
+            ],
+        )
+    )
+
 
 __all__ = [
     "A_LA_DEMANDE",
     "ACTIVER",
     "CREER",
     "DESACTIVER",
+    "LANCER",
     "MODIFIER",
     "SUPPRIMER",
     "definition_du_pilote",

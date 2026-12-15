@@ -1,0 +1,153 @@
+"""Lancer un agent du Pilote avec des valeurs (docs/vision/agents-parametres.md, §4.2).
+
+Une seule fonction, `lancer_l_agent`, que la commande `atelier_agent_lancer`
+appelle et que l'étape `agent` des compositions appellera (lot 2) :
+
+1. lire l'agent dans le Pilote : un agent du Pilote, dédié à un projet ;
+2. vérifier les valeurs contre ses paramètres, champs inconnus refusés ;
+3. remplir la consigne ;
+4. tenir son budget (lancements par jour, pause) d'après le registre des
+   lancements de l'Atelier, quel que soit le chemin d'arrivée ;
+5. vérifier que son modèle est servi : refuser plutôt que remplacer ;
+6. lancer par le lanceur de l'Atelier, avec sa durée.
+
+Pas de branche : l'agent travaille dans le dossier du projet, dont il lui faut
+les fichiers non suivis (point ouvert n° 1 de la note).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from mcp_gateway.atelier.agents_parametres import RegistreDesParametres, remplir
+from mcp_gateway.atelier.commandes.agents import definition_du_pilote
+from mcp_gateway.atelier.commandes.creations import services_de
+from mcp_gateway.atelier.commandes.modele import Refus
+from mcp_gateway.atelier.fournisseurs import modele_sspcloud_nu
+from mcp_gateway.atelier.models_catalog import modeles_de_l_api, modeles_des_fournisseurs
+from mcp_gateway.compositions.entrees import EntreesInvalides, valider_les_entrees
+
+ALIAS = ("", "sonnet", "opus", "haiku")
+
+
+def origine_de(ident: str) -> str:
+    return f"agent:{ident}"
+
+
+def modele_servi(settings: Any, modele: str) -> tuple[bool, str]:
+    """(accepté, avertissement). Une liste illisible n'est pas un refus."""
+    modele = (modele or "").strip()
+    if modele in ALIAS:
+        return True, ""
+    try:
+        servis = list(modeles_de_l_api(settings, en_direct=True))
+        servis += [mid for mid, _ in modeles_des_fournisseurs(settings, en_direct=True)]
+    except Exception:  # noqa: BLE001 — la passerelle muette : on lance, on le dit
+        servis = []
+    if not servis:
+        return True, f"liste des modèles illisible : {modele} non vérifié"
+    connus = {m for m in servis} | {modele_sspcloud_nu(m) for m in servis}
+    if modele in connus or modele_sspcloud_nu(modele) in connus:
+        return True, ""
+    return False, ""
+
+
+async def _agent_du_pilote(app: Any, ident: str) -> dict[str, Any]:
+    acces = services_de(app).pilote
+    if acces is None:
+        raise Refus("le Pilote de wikichat n'est pas joignable ici : aucun agent ne peut être lancé")
+    try:
+        donnees = await acces.lire()
+    except Exception as exc:  # noqa: BLE001
+        raise Refus(f"Pilote de wikichat illisible : {type(exc).__name__}: {exc}") from None
+    for a in (donnees.get("agents") if isinstance(donnees, dict) else None) or []:
+        if isinstance(a, dict) and str(a.get("id") or "") == ident:
+            return a
+    raise Refus(f"agent inconnu : {ident}")
+
+
+def _projet_de(settings: Any, dossier: str) -> str:
+    try:
+        parties = Path(dossier).resolve().relative_to(Path(settings.projects_dir).resolve()).parts
+    except (ValueError, OSError):
+        parties = ()
+    if not dossier or not parties:
+        raise Refus("pas encore : un agent sans projet ne se lance pas par cette voie")
+    return parties[0]
+
+
+def _quand(texte: str) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(texte)
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _tenir_le_budget(lanceur: Any, ident: str, budget: dict[str, Any]) -> None:
+    origine = origine_de(ident)
+    # `lister` filtre par préfixe : `agent:x` couvrirait `agent:x-2`.
+    passes = [l for l in lanceur.lister(origine=origine, limite=500) if l.origine == origine]
+    maintenant = datetime.now(timezone.utc)
+    par_jour = budget.get("par_jour")
+    if isinstance(par_jour, int):
+        aujourd_hui = maintenant.date().isoformat()
+        du_jour = [l for l in passes if (l.cree_le or "")[:10] == aujourd_hui]
+        if len(du_jour) >= par_jour:
+            raise Refus(f"{ident} a atteint ses {par_jour} lancements par jour : réessayez demain (UTC)")
+    pause = budget.get("pause_s")
+    moments = [m for m in (_quand(l.cree_le) for l in passes) if m is not None]
+    if isinstance(pause, int) and moments:
+        ecoule = (maintenant - max(moments)).total_seconds()
+        if ecoule < pause:
+            raise Refus(f"{ident} est en pause entre deux lancements : réessayez dans {int(pause - ecoule) + 1} s")
+
+
+async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dict[str, Any], str]:
+    """La demande au lanceur, et l'avertissement sur le modèle ; `Refus` sinon."""
+    settings = app.state.settings
+    definition = definition_du_pilote(await _agent_du_pilote(app, ident))
+    projet = _projet_de(settings, definition["dossier"])
+    propre = RegistreDesParametres(settings).lire(ident)
+    schema = propre.get("parametres") or {}
+    try:
+        remplies = valider_les_entrees(schema, valeurs if valeurs is not None else {}, inconnus_refuses=True)
+    except EntreesInvalides as exc:
+        raise Refus(str(exc)) from None
+    consigne = remplir(definition["consigne"], schema, remplies)
+    lanceur = getattr(app.state, "lancements", None)
+    if lanceur is None:
+        raise Refus("le lanceur de l'Atelier n'est pas disponible")
+    _tenir_le_budget(lanceur, ident, definition["budget"])
+    modele = definition["modele"]
+    accepte, avertissement = await asyncio.to_thread(modele_servi, settings, modele)
+    if not accepte:
+        raise Refus(f"le modèle {modele} n'est pas servi : choisissez-en un autre ({ident})")
+    demande: dict[str, Any] = {
+        "projet": projet,
+        "message": consigne,
+        "nom": ident,
+        "modele": modele,
+        "outils": list(definition["outils"]),
+    }
+    duree_min = propre.get("duree_min")
+    if isinstance(duree_min, int):
+        demande["plafonds"] = {"duree_s": duree_min * 60}
+    return demande, avertissement
+
+
+async def lancer_l_agent(app: Any, ident: str, valeurs: Any, *, acteur: str, demandeur: str = "") -> Any:
+    """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon."""
+    demande, avertissement = await preparer_le_lancement(app, ident, valeurs)
+    lancement = app.state.lancements.lancer(
+        demande, acteur=acteur, origine=origine_de(ident), exiger_duree=False, demandeur=demandeur
+    )
+    if avertissement:
+        lancement.avertissements.append(avertissement)
+    return lancement
+
+
+__all__ = ["lancer_l_agent", "modele_servi", "origine_de", "preparer_le_lancement"]
