@@ -262,6 +262,8 @@ class Lancement:
     # La conversation d'agent qui a demandé ce lancement, même quand la personne a
     # confirmé l'aperçu (alors `origine` vaut « personne ») : c'est elle que le relais prévient.
     lanceur: str = ""
+    # Le modèle demandé, pour dire s'il en a servi un autre (repli silencieux du CLI).
+    modele: str = ""
 
     def en_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -270,6 +272,27 @@ class Lancement:
     def depuis(cls, brut: dict[str, Any]) -> "Lancement":
         champs = set(cls.__dataclass_fields__)
         return cls(**{k: v for k, v in brut.items() if k in champs})
+
+
+_ALIAS_DE_MODELE = ("sonnet", "opus", "haiku")
+
+
+def ecart_de_modele(demande: str, fin: dict[str, Any]) -> str:
+    """« modèle demandé X, servi Y » quand le tour n'a pas tourné sur le modèle demandé.
+
+    Mesuré le 15/12 : sur un refus du modèle, le CLI passe sans le dire à son
+    modèle de secours ; seul `fin.modeles` le montre.
+    """
+    from mcp_gateway.atelier.fournisseurs import modele_sspcloud_nu
+
+    demande = (demande or "").strip()
+    servis = [str(m) for m in (fin or {}).get("modeles") or [] if str(m).strip()]
+    if not demande or demande in _ALIAS_DE_MODELE or not servis:
+        return ""
+    voulu = modele_sspcloud_nu(demande)
+    if any(modele_sspcloud_nu(m) == voulu for m in servis):
+        return ""
+    return f"modèle demandé {demande}, servi {', '.join(servis)}"
 
 
 def fin_du_tour(resultat: Any) -> dict[str, Any]:
@@ -869,6 +892,7 @@ class Lanceur:
                 acteur=acteur,
                 projet=slug,
                 nom=nom,
+                modele=str(demande.get("modele") or "").strip()[:120],
                 mode=mode,
                 avertissements=avertissements,
                 plafonds={"duree_s": duree, **({"jetons": jetons} if jetons is not None else {})},
@@ -1039,6 +1063,9 @@ class Lanceur:
             lancement.texte = texte[-4000:]
             lancement.erreur = erreur[:500]
             lancement.fin = fin
+            ecart = ecart_de_modele(lancement.modele, fin)
+            if ecart and ecart not in lancement.avertissements:
+                lancement.avertissements.append(ecart)
             lancement.attend = attend if etat == ATTEND else ""
             lancement.fini_le = "" if etat == ATTEND else _maintenant()
             self._ecrire(lancement)

@@ -449,3 +449,16 @@ def test_un_agent_supervise_par_un_agent_sait_ce_que_son_lanceur_peut_lui_repond
     with _client(reglages) as client:
         r = _lance(client, projet="alpha", message="Relève ton courrier.", supervise=True)
         assert client.app.state.harness.appels[-1]["message"] == "Relève ton courrier."
+
+
+def test_un_lancement_servi_par_un_autre_modele_le_dit(reglages: AtelierSettings, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp_gateway.atelier import lancements
+
+    monkeypatch.setattr(lancements, "fin_du_tour", lambda resultat: {"modeles": ["qwen3-8-27b"]})
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        r = _lancer(client, projet="alpha", nom="Vigie", modele="qwen4-35b-moe")
+        assert r.status_code == 202, r.text
+        fin = _fin(client, r.json()["lancement"]["id"])
+        assert fin["modele"] == "qwen4-35b-moe"
+        assert "modèle demandé qwen4-35b-moe, servi qwen3-8-27b" in fin["avertissements"]
