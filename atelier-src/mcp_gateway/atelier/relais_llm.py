@@ -21,7 +21,11 @@ répondait alors de mémoire. Le relais retire ce tableau vide. Mesuré avec son
 prototype (essai B) : l'auto-compaction native part à ~106 000 jetons et la
 conversation garde tout ce qu'elle savait. Un cinquième, mesuré le 15 décembre :
 une image rendue par un outil (Read sur un png) n'arrivait jamais au modèle ;
-le relais la sort du résultat d'outil (`images_hors_des_resultats`).
+le relais la sort du résultat d'outil (`images_hors_des_resultats`). Un
+sixième, le même jour : chaque modèle n'admet que certains niveaux d'effort
+(qwen4-35b-moe refuse « medium », qwen3-8-27b refuse « high ») ; sur ce refus,
+Claude Code passait en silence à son modèle de secours. Le relais apprend les
+niveaux admis du message d'erreur et rejoue une fois (`avec_effort`).
 
 Processus à part, pas route de l'Atelier : VS Code, le terminal et les agents
 de wikichat parlent au modèle par lui (`ANTHROPIC_BASE_URL`). Servi par
@@ -113,6 +117,61 @@ def sans_outils_vides(corps: dict[str, Any]) -> dict[str, Any] | None:
     if "tools" not in corps or corps["tools"] != []:
         return None
     return {k: v for k, v in corps.items() if k not in ("tools", "tool_choice")}
+
+
+# Les niveaux d'effort, du plus bas au plus haut. « off » n'en est pas un :
+# le proposer à la place d'un effort demandé couperait le raisonnement.
+ORDRE_DES_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_EFFORTS_ATTENDUS = re.compile(r"expected one of \(([^)]*)\)")
+_EFFORTS_SUPPORTES = re.compile(r"Supported types are ([^.]*)\.")
+_MOT = re.compile(r"[a-z]+")
+
+
+def efforts_admis(message: str) -> list[str] | None:
+    """Les efforts qu'un refus d'effort dit admis, dans son ordre, ou None.
+
+    Deux formes relevées le 15 décembre, selon le modèle derrière litellm :
+    « expected one of ('xhigh', 'high', 'low', 'off') » et « Supported types
+    are xhigh (default), medium, and low. ».
+    """
+    trouve = _EFFORTS_ATTENDUS.search(message) or _EFFORTS_SUPPORTES.search(message)
+    if trouve is None:
+        return None
+    admis: list[str] = []
+    for mot in _MOT.findall(trouve.group(1)):
+        if mot in ORDRE_DES_EFFORTS and mot not in admis:
+            admis.append(mot)
+    return admis or None
+
+
+def effort_le_plus_proche(voulu: str, admis: list[str]) -> str | None:
+    """Le niveau admis le plus proche de celui demandé ; à égalité, le plus haut."""
+    if voulu not in ORDRE_DES_EFFORTS or not admis:
+        return None
+    rang = ORDRE_DES_EFFORTS.index(voulu)
+    return min(
+        admis,
+        key=lambda e: (abs(ORDRE_DES_EFFORTS.index(e) - rang), -ORDRE_DES_EFFORTS.index(e)),
+    )
+
+
+def _effort_de(corps: dict[str, Any]) -> str | None:
+    config = corps.get("output_config")
+    if not isinstance(config, dict):
+        return None
+    effort = config.get("effort")
+    return effort if isinstance(effort, str) else None
+
+
+def avec_effort(corps: dict[str, Any], admis: list[str]) -> dict[str, Any] | None:
+    """La requête avec un effort que le modèle admet, ou None si rien ne change."""
+    voulu = _effort_de(corps)
+    if voulu is None or voulu in admis:
+        return None
+    choisi = effort_le_plus_proche(voulu, admis)
+    if choisi is None or choisi == voulu:
+        return None
+    return {**corps, "output_config": {**corps["output_config"], "effort": choisi}}
 
 
 MENTION_IMAGE = "[image : jointe juste après ce résultat]"
@@ -377,6 +436,8 @@ class RelaisLLM:
         self._fournisseurs = fournisseurs or (lambda: [])
         # (instant, entrées) de la dernière liste lue, par source.
         self._listes: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        # Les efforts admis, appris d'un refus, par modèle.
+        self._efforts: dict[str, list[str]] = {}
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -469,21 +530,36 @@ class RelaisLLM:
             if nettoye is not None:
                 corps = nettoye
                 brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
+            connus = self._efforts.get(modele)
+            ajuste = avec_effort(corps, connus) if connus else None
+            if ajuste is not None:
+                corps = ajuste
+                brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
 
         url = self.amont + chemin + (f"?{requete}" if requete else "")
-        try:
-            demande = self.client.build_request(
-                methode, url, headers=_entetes_pour_l_amont(scope), content=brut
-            )
-            reponse = await self.client.send(demande, stream=True)
-        except httpx.HTTPError as exc:
-            log.warning("amont injoignable : %s", type(exc).__name__)
-            await _repondre_json(
-                send,
-                502,
-                {"type": "error", "error": {"type": "api_error", "message": "relais LLM : passerelle injoignable"}},
-            )
+        reponse = await self._envoyer(scope, methode, url, brut, send)
+        if reponse is None:
             return
+        if messages and reponse.status_code == 400:
+            # Un effort refusé fait basculer Claude Code, sans le dire, sur
+            # son modèle de secours. On apprend ce que le modèle admet, et on
+            # rejoue une fois.
+            refus = (await reponse.aread()).decode("utf-8", "replace")
+            admis = efforts_admis(refus)
+            ajuste = avec_effort(corps, admis) if admis else None
+            if admis:
+                self._efforts[modele] = admis
+            if ajuste is not None:
+                log.info(
+                    "effort %s refusé par %s : rejoué en %s",
+                    _effort_de(corps), modele, _effort_de(ajuste),
+                )
+                await reponse.aclose()
+                corps = ajuste
+                brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
+                reponse = await self._envoyer(scope, methode, url, brut, send)
+                if reponse is None:
+                    return
 
         try:
             type_contenu = reponse.headers.get("content-type", "")
@@ -497,6 +573,24 @@ class RelaisLLM:
                 await self._transparent(reponse, send)
         finally:
             await reponse.aclose()
+
+    async def _envoyer(
+        self, scope: dict[str, Any], methode: str, url: str, brut: bytes, send: Envoyer
+    ) -> httpx.Response | None:
+        """La réponse de l'amont, en flux ; None si l'amont est injoignable (502 déjà rendu)."""
+        try:
+            demande = self.client.build_request(
+                methode, url, headers=_entetes_pour_l_amont(scope), content=brut
+            )
+            return await self.client.send(demande, stream=True)
+        except httpx.HTTPError as exc:
+            log.warning("amont injoignable : %s", type(exc).__name__)
+            await _repondre_json(
+                send,
+                502,
+                {"type": "error", "error": {"type": "api_error", "message": "relais LLM : passerelle injoignable"}},
+            )
+            return None
 
     async def _lire_liste(self, source: str, url: str, entetes: list[tuple[str, str]]) -> list[dict[str, Any]]:
         """Les modèles de conversation d'une source, en cache 5 min ; périmé plutôt que rien."""
