@@ -120,3 +120,17 @@ def test_le_fichier_est_en_0600(tmp_path) -> None:
     registre.ecrire("agent-x", {"parametres": None, "duree_min": 5})
     chemin = tmp_path / ".atelier-etat" / "agents" / "agent-x.json"
     assert stat.S_IMODE(chemin.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    "regle",
+    [
+        {"type": "integer", "minimum": 4, "maximum": 64, "default": True},
+        {"type": "integer", "minimum": 4, "maximum": 64, "default": 999},
+        {"type": "string", "pattern": "^[A-Z]{3}$", "default": "abcd"},
+        {"type": "string", "enum": ["a", "b"], "default": "c"},
+    ],
+)
+def test_un_defaut_hors_de_sa_regle_est_refuse(regle) -> None:
+    with pytest.raises(Refus):
+        schema_des_parametres({"properties": {"x": regle}})

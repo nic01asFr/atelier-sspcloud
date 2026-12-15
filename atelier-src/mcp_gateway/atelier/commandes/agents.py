@@ -356,6 +356,9 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         await ecrire_au_pilote(charge_pilote(ident, definition, actif=False))
         if parametres is not None or duree_min is not None:
             registre.ecrire(ident, {"parametres": parametres, "duree_min": duree_min})
+        else:
+            # Un fichier laissé par un agent supprimé ailleurs (vue Agents) ne passe pas au nouveau.
+            registre.supprimer(ident)
         agent = await relu(ident)
         if agent.get("enabled"):
             # Le Pilote n'a pas retenu la naissance désactivée : on corrige
@@ -719,7 +722,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
 
         ident = texte(args, "agent", requis=True, maximum=64) or ""
         # Un aperçu qui refuse : des valeurs fausses se disent avant le « Oui ».
-        demande, avertissement = await preparer_le_lancement(app, ident, args.get("valeurs"))
+        demande, avertissement, _ = await preparer_le_lancement(app, ident, args.get("valeurs"))
         apercu: dict[str, Any] = {
             "agent": ident,
             "projet": demande["projet"],

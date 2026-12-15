@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp_gateway.atelier.commandes.modele import Refus
+from mcp_gateway.compositions.entrees import _ecarts_de
 
 LONGUEUR_D_UNE_CHAINE = 200
 LONGUEUR_D_UN_LIBRE = 2000
@@ -63,6 +64,11 @@ def _regle(nom: str, brute: Any) -> dict[str, Any]:
             raise Refus(f"paramètre « {nom} » : un nombre porte un minimum et un maximum")
         if regle["minimum"] > regle["maximum"]:
             raise Refus(f"paramètre « {nom} » : le minimum dépasse le maximum")
+    if "default" in regle:
+        # Un défaut entre dans la consigne sans passer par le contrôle des valeurs.
+        ecarts, _ = _ecarts_de(nom, regle, regle["default"], strict=True)
+        if ecarts:
+            raise Refus(f"paramètre « {nom} » : son défaut ne suit pas sa règle ({'; '.join(ecarts)})")
     return regle
 
 

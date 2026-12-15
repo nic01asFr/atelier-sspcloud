@@ -457,3 +457,11 @@ def test_supprimer_efface_les_parametres_et_l_annulation_les_rend(atelier: Any, 
     assert annule.statut == FAIT, annule.charge
     lu = _registre(atelier).lire(ident)
     assert lu["parametres"]["required"] == ["rnb"] and lu["duree_min"] == 10
+
+
+def test_un_fichier_de_parametres_reste_d_un_ancien_agent_ne_passe_pas_au_nouveau(atelier: Any, pilote: FauxPilote) -> None:
+    """Un agent supprimé dans la vue Agents laisse son fichier ; le même identifiant recréé ne l'hérite pas."""
+    _registre(atelier).ecrire("agent-veille-des-factures", {"parametres": None, "duree_min": 7})
+    reponse = _creer(atelier)
+    assert reponse.statut == FAIT, reponse.charge
+    assert _registre(atelier).lire("agent-veille-des-factures") == {}

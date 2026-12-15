@@ -106,15 +106,15 @@ def _tenir_le_budget(lanceur: Any, ident: str, budget: dict[str, Any]) -> None:
             raise Refus(f"{ident} est en pause entre deux lancements : réessayez dans {int(pause - ecoule) + 1} s")
 
 
-async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dict[str, Any], str]:
-    """La demande au lanceur, et l'avertissement sur le modèle ; `Refus` sinon."""
+async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    """La demande au lanceur, l'avertissement sur le modèle et le budget ; `Refus` sinon."""
     settings = app.state.settings
     definition = definition_du_pilote(await _agent_du_pilote(app, ident))
     projet = _projet_de(settings, definition["dossier"])
     propre = RegistreDesParametres(settings).lire(ident)
     schema = propre.get("parametres") or {}
     try:
-        remplies = valider_les_entrees(schema, valeurs if valeurs is not None else {}, inconnus_refuses=True)
+        remplies = valider_les_entrees(schema, valeurs if valeurs is not None else {}, inconnus_refuses=True, strict=True)
     except EntreesInvalides as exc:
         raise Refus(str(exc)) from None
     consigne = remplir(definition["consigne"], schema, remplies)
@@ -136,12 +136,15 @@ async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dic
     duree_min = propre.get("duree_min")
     if isinstance(duree_min, int):
         demande["plafonds"] = {"duree_s": duree_min * 60}
-    return demande, avertissement
+    return demande, avertissement, definition["budget"]
 
 
 async def lancer_l_agent(app: Any, ident: str, valeurs: Any, *, acteur: str, demandeur: str = "") -> Any:
     """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon."""
-    demande, avertissement = await preparer_le_lancement(app, ident, valeurs)
+    demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs)
+    # Revérifié sans attente avant de lancer : un lancement concurrent, entré
+    # pendant la vérification du modèle, compte. `lancer` est synchrone.
+    _tenir_le_budget(app.state.lancements, ident, budget)
     lancement = app.state.lancements.lancer(
         demande, acteur=acteur, origine=origine_de(ident), exiger_duree=False, demandeur=demandeur
     )

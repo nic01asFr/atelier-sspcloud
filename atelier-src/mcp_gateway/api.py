@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from mcp_gateway import __version__
 from mcp_gateway.compositions import CompositionService
+from mcp_gateway.compositions.entrees import EntreesInvalides
 from mcp_gateway.credentials import (
     credential_meta,
     delete_server_credentials,
@@ -965,6 +966,8 @@ async def execute_composition(
     svc: CompositionService = request.app.state.compositions
     try:
         return await svc.execute(comp_id, body.inputs)
+    except EntreesInvalides as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:

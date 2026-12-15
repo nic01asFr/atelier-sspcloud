@@ -177,9 +177,28 @@ def test_le_budget_ne_compte_pas_un_autre_agent_au_nom_proche(atelier: Any, mond
 
 def test_un_agent_sans_parametres_refuse_toute_valeur(atelier: Any, monde: dict[str, Any]) -> None:
     ident = _agent(atelier, consigne="Ranger le projet.", parametres=None, nom="Rangeur")
+    with pytest.raises(Refus) as e:
+        _lancer(atelier, ident, {"rnb": "NBC3PCQMH64H"})
+    assert "rnb" in str(e.value)
+    assert monde["lanceur"].demandes == []
     _lancer(atelier, ident, {})
+    assert len(monde["lanceur"].demandes) == 1
+
+
+def test_un_lancement_concurrent_pendant_la_verification_du_modele_compte(
+    atelier: Any, monde: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le budget se vérifie juste avant de lancer, sans attente entre les deux."""
+    ident = _agent(atelier, budget={**BUDGET, "par_jour": 1, "pause_s": 60}, modele="qwen4-35b-moe")
+
+    def pendant_la_verification(settings: Any, modele: str) -> tuple[bool, str]:
+        monde["lanceur"].lancer({"projet": "bati-3d"}, acteur="autre", origine=f"agent:{ident}", exiger_duree=False)
+        return True, ""
+
+    monkeypatch.setattr(agents_lancement, "modele_servi", pendant_la_verification)
     with pytest.raises(Refus):
         _lancer(atelier, ident, {"rnb": "NBC3PCQMH64H"})
+    assert len(monde["lanceur"].demandes) == 1
 
 
 def test_un_agent_sans_projet_ne_se_lance_pas_par_cette_voie(atelier: Any, monde: dict[str, Any]) -> None:

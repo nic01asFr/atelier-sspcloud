@@ -50,16 +50,35 @@ def _date_valide(texte: str) -> bool:
     return True
 
 
-def _ecarts_de(nom: str, regle: dict[str, Any], valeur: Any) -> list[str]:
+def _nombre_ecrit(valeur: Any, attendu: Any) -> Any:
+    """« 16 » pour un entier : le nombre, si le texte en est un ; sinon la valeur telle quelle."""
+    if not isinstance(valeur, str) or attendu not in ("integer", "number"):
+        return valeur
+    try:
+        return int(valeur.strip()) if attendu == "integer" else float(valeur.strip())
+    except ValueError:
+        return valeur
+
+
+def _ecarts_de(nom: str, regle: dict[str, Any], valeur: Any, *, strict: bool = True) -> tuple[list[str], Any]:
+    """Les écarts d'une valeur à sa règle, et la valeur retenue.
+
+    `strict` (un agent) : le motif couvre toute la valeur, et « 16 » n'est pas
+    un entier. Sinon (une composition, JSON Schema ordinaire) : le motif se
+    cherche dans la valeur, et un nombre écrit en texte est lu comme nombre.
+    """
     attendu = regle.get("type")
+    if not strict:
+        valeur = _nombre_ecrit(valeur, attendu)
     if isinstance(attendu, str) and not _est_du_type(valeur, attendu):
-        return [f"« {nom} » doit être de type {attendu}"]
+        return [f"« {nom} » doit être de type {attendu}"], valeur
     ecarts: list[str] = []
     if "enum" in regle and valeur not in regle["enum"]:
         ecarts.append(f"« {nom} » doit valoir l'une de : {', '.join(map(str, regle['enum']))}")
     if isinstance(valeur, str):
         motif = regle.get("pattern")
-        if isinstance(motif, str) and re.fullmatch(motif, valeur) is None:
+        trouve = re.fullmatch if strict else re.search
+        if isinstance(motif, str) and trouve(motif, valeur) is None:
             ecarts.append(f"« {nom} » ne suit pas la forme {motif}")
         if regle.get("format") == "date" and not _date_valide(valeur):
             ecarts.append(f"« {nom} » doit être une date AAAA-MM-JJ")
@@ -72,11 +91,11 @@ def _ecarts_de(nom: str, regle: dict[str, Any], valeur: Any) -> list[str]:
             ecarts.append(f"« {nom} » doit valoir au moins {regle['minimum']}")
         if isinstance(regle.get("maximum"), (int, float)) and valeur > regle["maximum"]:
             ecarts.append(f"« {nom} » doit valoir au plus {regle['maximum']}")
-    return ecarts
+    return ecarts, valeur
 
 
 def valider_les_entrees(
-    schema: dict[str, Any], valeurs: Any, *, inconnus_refuses: bool = False
+    schema: dict[str, Any], valeurs: Any, *, inconnus_refuses: bool = False, strict: bool = False
 ) -> dict[str, Any]:
     """Les valeurs, `default` appliqués ; sinon `EntreesInvalides` avec tous les écarts."""
     if valeurs is None:
@@ -84,21 +103,27 @@ def valider_les_entrees(
     if not isinstance(valeurs, dict):
         raise EntreesInvalides(["les valeurs doivent former un objet"])
     proprietes = (schema or {}).get("properties") or {}
-    if not isinstance(proprietes, dict) or not proprietes:
+    if not isinstance(proprietes, dict):
+        proprietes = {}
+    refuser = inconnus_refuses or (schema or {}).get("additionalProperties") is False
+    if not proprietes:
+        # Aucun paramètre déclaré : tout passe, sauf si les inconnus sont refusés.
+        if refuser and valeurs:
+            raise EntreesInvalides([f"« {nom} » n'est pas un paramètre attendu" for nom in valeurs])
         return dict(valeurs)
     ecarts: list[str] = []
     sortie = dict(valeurs)
     for nom in (schema.get("required") or []):
         if nom not in valeurs and "default" not in (proprietes.get(nom) or {}):
             ecarts.append(f"« {nom} » est obligatoire")
-    refuser = inconnus_refuses or schema.get("additionalProperties") is False
     for nom, valeur in valeurs.items():
         regle = proprietes.get(nom)
         if regle is None:
             if refuser:
                 ecarts.append(f"« {nom} » n'est pas un paramètre attendu")
             continue
-        ecarts.extend(_ecarts_de(nom, regle if isinstance(regle, dict) else {}, valeur))
+        trouves, sortie[nom] = _ecarts_de(nom, regle if isinstance(regle, dict) else {}, valeur, strict=strict)
+        ecarts.extend(trouves)
     for nom, regle in proprietes.items():
         if nom not in sortie and isinstance(regle, dict) and "default" in regle:
             sortie[nom] = regle["default"]

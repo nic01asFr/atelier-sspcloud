@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from mcp_gateway.compositions.entrees import EntreesInvalides
 from mcp_gateway.atelier import __version__, git_repos
 from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
@@ -2492,6 +2493,8 @@ def build_app(
         """
         try:
             return await _compositions(request).execute(comp_id, (body or {}).get("inputs") or {})
+        except EntreesInvalides as exc:
+            raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except RuntimeError as exc:
