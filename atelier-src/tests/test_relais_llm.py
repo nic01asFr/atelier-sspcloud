@@ -26,6 +26,8 @@ from mcp_gateway.atelier.relais_llm import (
     CorrecteurDuFlux,
     RelaisLLM,
     caracteres_de_la_requete,
+    effort_le_plus_proche,
+    efforts_admis,
     erreur_trop_long,
 )
 
@@ -64,6 +66,31 @@ def _flux_mesure() -> list[dict[str, Any]]:
         },
         {"type": "message_stop"},
     ]
+
+
+# Les refus mesurés le 15/12 sur llm.lab.sspcloud.fr, tels quels.
+_ADMIS_QWEN4 = ("xhigh", "high", "low", "off")
+_ADMIS_QWEN3_8 = ("xhigh", "medium", "low")
+
+
+def _refus_d_effort(charge: dict[str, Any]) -> str:
+    effort = (charge.get("output_config") or {}).get("effort")
+    modele = charge.get("model")
+    if not effort:
+        return ""
+    if modele == "qwen4-35b-moe" and effort not in _ADMIS_QWEN4:
+        return (
+            f"litellm.BadRequestError: OpenAIException - unsupported reasoning_effort value: '{effort}', "
+            "expected one of ('xhigh', 'high', 'low', 'off'). Received Model Group=qwen4-35b-moe\n"
+            "Available Model Group Fallbacks=None"
+        )
+    if modele == "qwen3-8-27b" and effort not in _ADMIS_QWEN3_8:
+        return (
+            f"litellm.BadRequestError: OpenAIException - Unexpected reasoning effort {effort}. "
+            "Supported types are xhigh (default), medium, and low.. Received Model Group=qwen3-8-27b\n"
+            "Available Model Group Fallbacks=None"
+        )
+    return ""
 
 
 class Amont:
@@ -121,6 +148,10 @@ class Amont:
                     return
                 if "DEBORDE" in json.dumps(charge):
                     self._json(400, {"detail": ERREUR_LITELLM})
+                    return
+                refus = _refus_d_effort(charge)
+                if refus:
+                    self._json(400, {"error": {"message": refus, "type": None, "param": None, "code": "400"}})
                     return
                 if not charge.get("stream"):
                     self._json(
@@ -407,6 +438,58 @@ def test_un_resultat_sans_image_part_intact(relais: str, amont: Amont) -> None:
     httpx.post(relais + "/v1/messages", json=corps, timeout=10)
     recu = [x for x in amont.recus if x["chemin"].startswith("/api/v1/messages")][-1]["corps"]
     assert recu["messages"] == corps["messages"]
+
+
+def _efforts_recus(amont: Amont) -> list[str]:
+    return [
+        (x["corps"].get("output_config") or {}).get("effort")
+        for x in amont.recus
+        if x["chemin"].startswith("/api/v1/messages")
+    ]
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_un_effort_refuse_est_ajuste_et_rejoue(relais: str, amont: Amont, stream: bool) -> None:
+    """Mesuré le 15/12 : le CLI envoie l'effort « medium » ; qwen4-35b-moe le
+    refuse (400) et le CLI bascule en silence sur son modèle de secours. Le
+    relais rejoue une fois avec le niveau admis le plus proche."""
+    corps = {**_requete(stream=stream), "model": "qwen4-35b-moe", "output_config": {"effort": "medium"}}
+    r = httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    assert r.status_code == 200
+    assert _efforts_recus(amont) == ["medium", "high"]
+
+
+def test_l_effort_admis_est_retenu_pour_le_modele(relais: str, amont: Amont) -> None:
+    corps = {**_requete(stream=False), "model": "qwen4-35b-moe", "output_config": {"effort": "medium"}}
+    httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    assert _efforts_recus(amont) == ["medium", "high", "high"]
+
+
+def test_l_autre_format_de_refus_est_compris(relais: str, amont: Amont) -> None:
+    corps = {**_requete(stream=False), "model": "qwen3-8-27b", "output_config": {"effort": "high"}}
+    r = httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    assert r.status_code == 200
+    assert _efforts_recus(amont) == ["high", "xhigh"]
+
+
+def test_un_effort_admis_part_sans_detour(relais: str, amont: Amont) -> None:
+    corps = {**_requete(stream=False), "model": "qwen3-8-27b", "output_config": {"effort": "medium"}}
+    httpx.post(relais + "/v1/messages", json=corps, timeout=10)
+    assert _efforts_recus(amont) == ["medium"]
+
+
+def test_efforts_admis_lus_dans_les_deux_formats() -> None:
+    assert efforts_admis(_refus_d_effort({"model": "qwen4-35b-moe", "output_config": {"effort": "max"}})) == ["xhigh", "high", "low"]
+    assert efforts_admis(_refus_d_effort({"model": "qwen3-8-27b", "output_config": {"effort": "high"}})) == ["xhigh", "medium", "low"]
+    assert efforts_admis("litellm.BadRequestError: autre chose") is None
+
+
+def test_le_niveau_le_plus_proche_monte_en_cas_d_egalite() -> None:
+    assert effort_le_plus_proche("medium", ["xhigh", "high", "low"]) == "high"
+    assert effort_le_plus_proche("high", ["xhigh", "medium", "low"]) == "xhigh"
+    assert effort_le_plus_proche("max", ["xhigh", "high", "low"]) == "xhigh"
+    assert effort_le_plus_proche("low", ["xhigh", "high", "low"]) == "low"
 
 
 def test_une_liste_d_outils_pleine_part_intacte(relais: str, amont: Amont) -> None:
