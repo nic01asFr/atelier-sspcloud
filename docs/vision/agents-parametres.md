@@ -159,4 +159,15 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
 3. Exposition `agent_<id>` dans la passerelle.
 4. Jetons de portée `agent:<id>` et leur écran dans l'Atelier.
 
+**Lot 2 livré (16/12).**
+- Une étape `{"type": "agent", "agent": "<id>", "parameters": {...}}` passe par `lancer_l_agent`, puis suspend l'exécution sur son lancement.
+- L'exécution reprend seule à la fin du lancement :
+  - par un écouteur du lanceur (`Lanceur.fins`, `atelier/etape_agent.py`) ;
+  - ou, au démarrage, par une relecture des attentes.
+- Une étape suivante cite le résultat directement (`${construire.texte}`). Ce résultat porte aussi `erreur`, le motif d'un échec.
+- Les étapes suivantes jouent sous la session de qui a lancé la composition.
+- Une attente d'agent ne fait sonner aucune notification.
+- La reprise manuelle (`gateway_resume_composition`) d'une étape `agent` est refusée : seul le lancement dit ce que l'agent a rendu.
+- Limite connue : abandonner l'exécution n'arrête pas l'agent déjà lancé.
+
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.
