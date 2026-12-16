@@ -10,8 +10,10 @@ from typing import Any, Callable, Awaitable
 from mcp_gateway.compositions.refs import resolve_value
 
 SYNC_STEP_TYPES = {"tool"}
-DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval"}
-SUSPENDING_STEP_TYPES = {"elicit", "wait_until", "wait_callback", "approval", "subcomposition"}
+DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval", "agent"}
+SUSPENDING_STEP_TYPES = {"elicit", "wait_until", "wait_callback", "approval", "subcomposition", "agent"}
+# Les états d'un lancement de l'Atelier après lesquels il ne jouera plus rien.
+ETATS_FINAUX_D_AGENT = {"fini", "echec", "delai", "arrete", "interrompu"}
 
 
 def _sans_bruit_http(detail: str) -> str:
@@ -167,6 +169,8 @@ class CompositionDefinition:
                 )
             if step.type == "tool" and not step.tool:
                 raise ValueError(f"step {step.step_id}: tool requis")
+            if step.type == "agent" and not agent_de(step):
+                raise ValueError(f"step {step.step_id}: agent requis")
 
 
 def _validate_elicit_config(elicit: dict[str, Any] | None, step_id: str) -> None:
@@ -197,12 +201,20 @@ def _validate_approval_config(approval: dict[str, Any] | None, step_id: str) -> 
         raise ValueError(f"step {step_id}: approval.message requis")
 
 
+def agent_de(step: CompositionStep) -> str:
+    """L'identifiant de l'agent du Pilote qu'une étape `agent` lance ; vide sinon."""
+    valeur = step._raw.get("agent")
+    return valeur.strip() if isinstance(valeur, str) else ""
+
+
 def tool_name_for_composition(name: str) -> str:
     slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_")
     return f"composition_{slug or 'unnamed'}"
 
 
 ToolCaller = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+# Lance un agent du Pilote avec ses valeurs : rend {"lancement", "conversation"}.
+LanceurDAgent = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 @dataclass
@@ -265,8 +277,9 @@ class SyncCompositionExecutor:
 
 
 class DurableCompositionExecutor:
-    def __init__(self, call_tool: ToolCaller):
+    def __init__(self, call_tool: ToolCaller, lancer_agent: LanceurDAgent | None = None):
         self._call_tool = call_tool
+        self._lancer_agent = lancer_agent
 
     async def run(
         self, definition: CompositionDefinition, inputs: dict[str, Any] | None = None
@@ -303,6 +316,28 @@ class DurableCompositionExecutor:
                 return ExecutionOutcome("failed", state)
             state.step_results[step_id] = _wrap_structured(response)
             state.step_status[step_id] = "succeeded"
+        elif step.type == "agent":
+            resultat = response if isinstance(response, dict) else {}
+            # Ses champs aussi au premier niveau : `${construire.texte}` se lit
+            # comme on l'écrit, sans passer par `.structured`.
+            state.step_results[step_id] = {**resultat, **_wrap_structured(resultat)}
+            etat = str(resultat.get("etat") or "")
+            if etat != "fini":
+                erreur = (
+                    f"Étape « {step_id} » : l'agent {agent_de(step)} a fini en {etat or 'état inconnu'}"
+                    f" (lancement {resultat.get('lancement') or '?'})"
+                )
+                if str(resultat.get("erreur") or "").strip():
+                    erreur += f" : {str(resultat['erreur']).strip()[:300]}"
+                state.step_status[step_id] = "failed"
+                state.suspension = None
+                state.current_step_id = None
+                if not step.optional:
+                    state.error = erreur
+                    return ExecutionOutcome("failed", state)
+                state.skipped_steps[step_id] = erreur
+            else:
+                state.step_status[step_id] = "succeeded"
         else:
             raise ValueError(f"Reprise non supportée pour type {step.type}")
         start_index = state.next_step_index
@@ -364,7 +399,23 @@ class DurableCompositionExecutor:
             return _build_wait_until_suspend(step, state)
         if step.type == "approval":
             return _build_approval_suspend(step, state)
+        if step.type == "agent":
+            return await self._lancer_l_agent(step, state)
         raise ValueError(f"Type step inconnu: {step.type}")
+
+    async def _lancer_l_agent(self, step: CompositionStep, state: RunState) -> dict[str, Any]:
+        if self._lancer_agent is None:
+            raise ValueError(f"Étape « {step.step_id} » : aucun agent ne peut être lancé ici")
+        valeurs = resolve_value(step.parameters, state.inputs, state.step_results)
+        ident = agent_de(step)
+        lance = await self._lancer_agent(ident, valeurs if isinstance(valeurs, dict) else {})
+        return {
+            "reason": "agent",
+            "step_id": step.step_id,
+            "agent": ident,
+            "lancement": str(lance.get("lancement") or ""),
+            "conversation": str(lance.get("conversation") or ""),
+        }
 
 
 def _find_step(definition: CompositionDefinition, step_id: str) -> CompositionStep:

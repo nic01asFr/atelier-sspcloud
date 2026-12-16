@@ -462,3 +462,36 @@ def test_un_lancement_servi_par_un_autre_modele_le_dit(reglages: AtelierSettings
         fin = _fin(client, r.json()["lancement"]["id"])
         assert fin["modele"] == "qwen4-35b-moe"
         assert "modèle demandé qwen4-35b-moe, servi qwen3-8-27b" in fin["avertissements"]
+
+
+# ── Les écouteurs de fin : la reprise des compositions (agents-parametres, lot 2) ─
+
+
+def test_les_ecouteurs_de_fin_sont_appeles_une_fois(reglages: AtelierSettings) -> None:
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        lanceur = client.app.state.lancements  # type: ignore[attr-defined]
+        vus: list[tuple[str, str]] = []
+
+        def casse(l: Any) -> None:
+            raise RuntimeError("écouteur en panne")
+
+        lanceur.fins.append(casse)
+        lanceur.fins.append(lambda l: vus.append((l.id, l.etat)))
+        r = _lance(client, projet="alpha")
+        assert r.status_code == 202, r.text
+        assert vus == [(r.json()["lancement"]["id"], "fini")]
+
+
+def test_arreter_un_lancement_en_attente_previent_les_ecouteurs(reglages: AtelierSettings) -> None:
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        lanceur = client.app.state.lancements  # type: ignore[attr-defined]
+        r = _lance(client, projet="alpha")
+        l = lanceur.lire(r.json()["lancement"]["id"])
+        l.etat, l.attend, l.fini_le = "en_attente", "une-question", ""
+        lanceur._ecrire(l)
+        vus: list[tuple[str, str]] = []
+        lanceur.fins.append(lambda x: vus.append((x.id, x.etat)))
+        lanceur.arreter(l.id, par="essai")
+        assert vus == [(l.id, "arrete")]

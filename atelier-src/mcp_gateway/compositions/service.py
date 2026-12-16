@@ -6,7 +6,7 @@ import logging
 import re
 import sqlite3
 import uuid
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from mcp_gateway.compositions.executor import (
     CompositionDefinition,
@@ -22,6 +22,16 @@ from mcp_gateway.compositions.validate import validate_for_promotion
 from mcp_gateway.db import log_audit
 
 log = logging.getLogger(__name__)
+
+# La session de qui a lancé l'exécution, gardée dans une attente d'agent pour
+# que la suite joue sous son profil. Jamais rendue : `_sans_session`.
+_SESSION = "_session"
+
+
+def _sans_session(suspension: Any) -> Any:
+    if isinstance(suspension, dict) and _SESSION in suspension:
+        return {k: v for k, v in suspension.items() if k != _SESSION}
+    return suspension
 
 
 def _apercu_resultat(resultat: object, limite: int = 130) -> str:
@@ -139,6 +149,145 @@ class CompositionService:
         self._call_tool = call_tool
         self._sync = SyncCompositionExecutor(call_tool)
         self._durable = DurableCompositionExecutor(call_tool)
+        # L'étape `agent` : branchée par l'Atelier (`etape_agent.py`), absente sinon.
+        self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
+        self._lire_un_lancement: Callable[[str], dict[str, Any] | None] | None = None
+
+    # ── l'étape agent ───────────────────────────────────────────────────
+
+    def brancher_les_agents(
+        self,
+        lancer: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]],
+        lire: Callable[[str], dict[str, Any] | None],
+    ) -> None:
+        """`lancer(ident, valeurs, acteur)` lance l'agent ; `lire(lancement)` rend
+        le résultat de l'étape quand le lancement est fini, None sinon."""
+        self._lancer_un_agent = lancer
+        self._lire_un_lancement = lire
+
+    def _lanceur_pour(self, run_id: str) -> Any:
+        """Le lanceur que l'exécuteur appelle : l'exécution en acteur du lancement."""
+        if self._lancer_un_agent is None:
+            return None
+        lancer = self._lancer_un_agent
+
+        async def lance(ident: str, valeurs: dict[str, Any]) -> dict[str, Any]:
+            return await lancer(ident, valeurs, f"composition:{run_id}")
+
+        return lance
+
+    def _fin_connue(self, lancement: str) -> dict[str, Any] | None:
+        if self._lire_un_lancement is None or not lancement:
+            return None
+        try:
+            return self._lire_un_lancement(lancement)
+        except Exception:  # noqa: BLE001 — un registre illisible : on attendra l'avis de fin
+            log.exception("lancement %s illisible", lancement)
+            return None
+
+    def _attentes_d_agent(self) -> list[tuple[str, str]]:
+        """(exécution, lancement) de chaque exécution suspendue sur un agent."""
+        sortie = []
+        for row in self.db.execute(
+            "SELECT id, state_json FROM composition_runs WHERE status = 'suspended'"
+        ).fetchall():
+            try:
+                suspension = json.loads(row["state_json"] or "{}").get("suspension") or {}
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if suspension.get("reason") == "agent":
+                sortie.append((row["id"], str(suspension.get("lancement") or "")))
+        return sortie
+
+    async def lancement_fini(self, lancement: str) -> list[str]:
+        """L'avis de fin d'un lancement : reprend les exécutions qui l'attendaient."""
+        resultat = self._fin_connue(lancement)
+        if resultat is None:
+            return []
+        repris = []
+        for run_id, attendu in self._attentes_d_agent():
+            if attendu == lancement and await self._reprendre_sans_lever(run_id, lancement, resultat):
+                repris.append(run_id)
+        return repris
+
+    async def reprendre_les_agents_finis(self) -> list[str]:
+        """Au démarrage : les lancements finis pendant que l'Atelier était arrêté."""
+        repris = []
+        for run_id, attendu in self._attentes_d_agent():
+            resultat = self._fin_connue(attendu)
+            if resultat is not None and await self._reprendre_sans_lever(run_id, attendu, resultat):
+                repris.append(run_id)
+        return repris
+
+    async def _reprendre_sans_lever(self, run_id: str, lancement: str, resultat: dict[str, Any]) -> bool:
+        """Une exécution en panne ne prive pas les suivantes de leur reprise."""
+        try:
+            return await self._reprendre_sur_agent(run_id, lancement, resultat) is not None
+        except Exception:  # noqa: BLE001
+            log.exception("reprise de %s après %s", run_id, lancement)
+            return False
+
+    async def _reprendre_sur_agent(
+        self, run_id: str, lancement: str, resultat: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Reprend une exécution suspendue sur ce lancement ; None si elle ne l'attend plus.
+
+        Le passage en « running » se fait avant toute attente : un second avis du
+        même lancement trouve l'exécution déjà reprise et ne joue rien.
+        """
+        row = self.db.execute(
+            "SELECT composition_id, status, state_json FROM composition_runs WHERE id = ?",
+            (run_id,),
+        ).fetchone()
+        if not row or row["status"] != "suspended":
+            return None
+        state = RunState.from_dict(json.loads(row["state_json"]))
+        suspension = state.suspension or {}
+        if suspension.get("reason") != "agent" or suspension.get("lancement") != lancement:
+            return None
+        session_id = suspension.get(_SESSION)
+        comp_id = row["composition_id"]
+        definition = self._load_definition(comp_id)
+        self._update_run(run_id, "running", state)
+        # Tout ce qui suit est couvert : une exécution passée « running » que
+        # rien ne finit n'est plus jamais relue, elle resterait bloquée.
+        try:
+            outcome = await DurableCompositionExecutor(
+                self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+            ).resume(definition, state, resultat)
+            log_audit(
+                self.db,
+                "composition.resume",
+                {"run_id": run_id, "composition_id": comp_id, "status": outcome.status, "lancement": lancement},
+            )
+            return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("reprise de %s après %s", run_id, lancement)
+            state.error = f"{type(exc).__name__}: {exc}"
+            state.suspension = None
+            state.current_step_id = None
+            self._update_run(run_id, "failed", state)
+            return self._run_result(run_id, comp_id, "failed", state)
+
+    async def _apres_le_pas(
+        self, run_id: str, comp_id: str, status: str, state: RunState, session_id: str | None
+    ) -> dict[str, Any]:
+        """Écrit l'état ; une attente d'agent garde la session, et reprend
+        aussitôt si le lancement a déjà fini (un échec en une fraction de seconde
+        arrive avant que l'exécution soit écrite « suspendue »)."""
+        suspension = state.suspension or {}
+        en_attente_d_agent = status == "suspended" and suspension.get("reason") == "agent"
+        if en_attente_d_agent and session_id:
+            suspension[_SESSION] = session_id
+        self._update_run(run_id, status, state)
+        if en_attente_d_agent:
+            lancement = str(suspension.get("lancement") or "")
+            deja = self._fin_connue(lancement)
+            if deja is not None:
+                repris = await self._reprendre_sur_agent(run_id, lancement, deja)
+                if repris is not None:
+                    return repris
+        return self._run_result(run_id, comp_id, status, state)
 
     def _appelant(self, session_id: str | None):
         """Lie la session à l'appelant d'outils, pour que le garde de profil sache.
@@ -425,7 +574,10 @@ class CompositionService:
 
         appelant = self._appelant(session_id)
         if definition.has_suspending_steps():
-            outcome = await DurableCompositionExecutor(appelant).run(definition, inputs)
+            # Sans exécution enregistrée, rien ne reprendrait : pas d'agent lancé.
+            outcome = await DurableCompositionExecutor(
+                appelant, lancer_agent=self._lanceur_pour(run_id) if persist else None
+            ).run(definition, inputs)
             state = outcome.state
             status = outcome.status
         else:
@@ -433,12 +585,12 @@ class CompositionService:
             status = "failed" if state.error else "completed"
 
         if persist:
-            self._update_run(run_id, status, state)
             log_audit(
                 self.db,
                 "composition.run",
                 {"run_id": run_id, "composition_id": comp_id, "status": status},
             )
+            return await self._apres_le_pas(run_id, comp_id, status, state, session_id)
 
         return self._run_result(run_id, comp_id, status, state)
 
@@ -456,18 +608,23 @@ class CompositionService:
         comp_id = row["composition_id"]
         definition = self._load_definition(comp_id)
         state = RunState.from_dict(json.loads(row["state_json"]))
+        if (state.suspension or {}).get("reason") == "agent":
+            # Le résultat d'un agent vient de son lancement, pas d'un appelant :
+            # sinon n'importe qui inventerait ce que l'agent a rendu.
+            raise RuntimeError(
+                f"Run {run_id} attend la fin d'un agent : l'exécution reprend seule à la fin de son lancement"
+            )
 
         self._update_run(run_id, "running", state)
-        outcome = await DurableCompositionExecutor(self._appelant(session_id)).resume(
-            definition, state, response
-        )
-        self._update_run(run_id, outcome.status, outcome.state)
+        outcome = await DurableCompositionExecutor(
+            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+        ).resume(definition, state, response)
         log_audit(
             self.db,
             "composition.resume",
             {"run_id": run_id, "composition_id": comp_id, "status": outcome.status},
         )
-        return self._run_result(run_id, comp_id, outcome.status, outcome.state)
+        return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
 
     def list_runs(
         self, *, status: str | None = None, limit: int = 30, include_state: bool = False
@@ -504,6 +661,8 @@ class CompositionService:
             if include_state:
                 raw_state = data.pop("state_json", None)
                 data["state"] = json.loads(raw_state) if raw_state else {}
+                if isinstance(data["state"], dict) and "suspension" in data["state"]:
+                    data["state"]["suspension"] = _sans_session(data["state"]["suspension"])
             elif data.get("status") == "suspended":
                 # Charger uniquement la suspension pour l'inbox
                 raw = self.db.execute(
@@ -518,7 +677,7 @@ class CompositionService:
                         susp = state_obj.get("suspension") if isinstance(state_obj, dict) else None
                     except json.JSONDecodeError:
                         susp = None
-                data["state"] = {"suspension": susp} if susp else {}
+                data["state"] = {"suspension": _sans_session(susp)} if susp else {}
                 # Un aperçu de ce que la composition a produit, pas les
                 # résultats : la boîte de réception doit dire sur quoi porte la
                 # demande — on n'approuve pas à l'aveugle — sans rapatrier pour
@@ -548,6 +707,8 @@ class CompositionService:
             return None
         data = dict(row)
         data["state"] = json.loads(data.pop("state_json"))
+        if isinstance(data["state"], dict) and "suspension" in data["state"]:
+            data["state"]["suspension"] = _sans_session(data["state"]["suspension"])
         # Lancer un run et le relire donnaient deux formes différentes du même
         # objet : le lancement renvoie « output », la relecture seulement
         # « state ». L'écran, qui sert les deux chemins, ne trouvait le résultat
@@ -592,7 +753,7 @@ class CompositionService:
 
     def _update_run(self, run_id: str, status: str, state: RunState) -> None:
         precedent = self.db.execute(
-            "SELECT status FROM composition_runs WHERE id = ?", (run_id,)
+            "SELECT status, state_json FROM composition_runs WHERE id = ?", (run_id,)
         ).fetchone()
         self.db.execute(
             """UPDATE composition_runs SET status = ?, state_json = ?, updated_at = datetime('now')
@@ -601,6 +762,12 @@ class CompositionService:
         )
         self.db.commit()
         avant = precedent["status"] if precedent else None
+        # Attendre un agent ne demande rien à la personne : ni bannière à
+        # l'attente, ni bannière de clôture à la reprise.
+        if _raison(state.suspension) == "agent" or (
+            avant == "suspended" and _raison_enregistree(precedent) == "agent"
+        ):
+            return
         if status == "suspended" and avant != "suspended":
             # Au passage en attente seulement : une exécution reprise puis
             # suspendue de nouveau préviendra, mais une simple réécriture d'état
@@ -737,7 +904,7 @@ class CompositionService:
             "run_id": run_id,
             "composition_id": comp_id,
             "status": status,
-            "suspension": state.suspension,
+            "suspension": _sans_session(state.suspension),
             "steps": state.step_status,
             "error": state.error,
             "output": _single_view(state.step_results.get(last_id)) if last_id else None,
@@ -773,6 +940,17 @@ class CompositionService:
 
 
 _REF_ENTREE = re.compile(r"\$\{input\.([A-Za-z_][\w]*)\}")
+
+
+def _raison(suspension: Any) -> str:
+    return str(suspension.get("reason") or "") if isinstance(suspension, dict) else ""
+
+
+def _raison_enregistree(row: Any) -> str:
+    try:
+        return _raison(json.loads(row["state_json"] or "{}").get("suspension"))
+    except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError):
+        return ""
 
 
 def _entrees_referencees(steps: list[dict[str, Any]]) -> list[str]:
