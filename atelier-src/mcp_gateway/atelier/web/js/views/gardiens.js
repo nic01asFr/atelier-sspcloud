@@ -206,6 +206,8 @@ const LIBELLES_GESTES = {
   couper: "Couper",
   reactiver: "Réactiver",
   activer: "Activer",
+  exposer: "Exposer comme outil",
+  masquer: "Ne plus exposer",
 };
 
 function point(ton, titre) {
@@ -537,6 +539,7 @@ export function listeAutomates(conteneur, donnees, { actions, enCours = "", main
       ? dateHumaine(a.prochaine, maintenant)
       : a.prochaine_texte || (a.genre === "routine" ? "lancée par une tâche" : a.genre === "creation" ? "en continu" : "—");
     sous.textContent = `${e.texte} · dernière : ${derniere} · prochaine : ${prochaine} · plafond : ${plafondHumain(a)}`;
+    if (a.expose && a.outil) sous.textContent += ` · outil ${a.outil}`;
     texte.appendChild(sous);
     li.appendChild(texte);
 
@@ -556,6 +559,7 @@ export function listeAutomates(conteneur, donnees, { actions, enCours = "", main
         occupe
       );
       if (geste === "activer") b.title = "Réservé à vous : un agent ne peut pas activer une tâche automatique.";
+      if (geste === "exposer") b.title = `Réservé à vous : propose l’outil ${a.outil || ""} aux clients de la passerelle.`;
       btns.appendChild(b);
     }
     li.appendChild(btns);
