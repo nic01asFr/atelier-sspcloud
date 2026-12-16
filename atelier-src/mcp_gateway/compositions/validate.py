@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from mcp_gateway.compositions.executor import CompositionDefinition
+from mcp_gateway.compositions.executor import CompositionDefinition, agent_de
 
 _REF = re.compile(r"\$\{([^}]+)\}")
 
@@ -45,6 +45,9 @@ def validate_for_promotion(definition: CompositionDefinition) -> list[str]:
             msg = (step.approval or {}).get("message", "")
             if not str(msg).strip():
                 errors.append(f"Étape « {step.step_id} » : message approval requis")
+        elif step.type == "agent":
+            if not agent_de(step):
+                errors.append(f"Étape « {step.step_id} » : agent requis")
         elif step.type == "wait_until":
             wu = step.wait_until or {}
             if not (wu.get("wait_seconds") or wu.get("resume_at") or wu.get("until")):
