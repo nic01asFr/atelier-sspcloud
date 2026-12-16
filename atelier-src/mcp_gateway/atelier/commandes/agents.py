@@ -45,6 +45,7 @@ from mcp_gateway.atelier.agents_parametres import (
     schema_des_parametres,
     verifier_la_consigne,
 )
+from mcp_gateway import jetons_agents
 from mcp_gateway.atelier.commandes import structure
 from mcp_gateway.atelier.commandes.catalogue import Catalogue
 from mcp_gateway.atelier.commandes.creations import entier, liste_de_noms, services_de, texte
@@ -60,6 +61,8 @@ DESACTIVER = "atelier_agent_desactiver"
 LANCER = "atelier_agent_lancer"
 EXPOSER = "atelier_agent_exposer"
 MASQUER = "atelier_agent_masquer"
+JETON_EMETTRE = "atelier_agent_jeton_emettre"
+JETON_REVOQUER = "atelier_agent_jeton_revoquer"
 
 A_LA_DEMANDE = "0 0 31 2 *"
 PREFIXE_ID = "agent-"
@@ -314,6 +317,12 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
     def voir(ident: str) -> str:
         return f"/?vue=agents&agent={ident}"
 
+    def oublier_les_jetons(ident: str) -> None:
+        """Les jetons d'un agent qui disparaît ne passent pas à un agent du même nom."""
+        conn = getattr(app.state, "db", None)
+        if conn is not None:
+            jetons_agents.revoquer_tout(conn, ident)
+
     # ── Créer ───────────────────────────────────────────────────────────
 
     async def creer(ctx: Contexte, args: dict[str, Any]) -> Effet:
@@ -365,6 +374,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         else:
             # Un fichier laissé par un agent supprimé ailleurs (vue Agents) ne passe pas au nouveau.
             registre.supprimer(ident)
+        oublier_les_jetons(ident)
         agent = await relu(ident)
         if agent.get("enabled"):
             # Le Pilote n'a pas retenu la naissance désactivée : on corrige
@@ -611,6 +621,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         if ident in await agents_du_pilote():
             raise Refus(f"l'agent {ident} est toujours dans le Pilote : {retour}")
         registre.supprimer(ident)
+        oublier_les_jetons(ident)
         # L'inverse recrée l'agent, désactivé, sous le même identifiant.
         recreer: dict[str, Any] = {
             "id": ident,
@@ -832,6 +843,125 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         )
     )
 
+    # ── Jetons de portée agent:<id> (§4.5) ──────────────────────────────
+
+    def base() -> Any:
+        conn = getattr(app.state, "db", None)
+        if conn is None:
+            raise Refus("la base de la passerelle n'est pas ouverte ici : aucun jeton ne peut être émis")
+        return conn
+
+    async def emettre_un_jeton(ctx: Contexte, args: dict[str, Any]) -> Effet:
+        agent = await agent_existant(args)
+        ident = str(agent["id"])
+        try:
+            valeur, fiche = jetons_agents.emettre(
+                base(), ident, args.get("libelle"), args.get("duree_jours", jetons_agents.DUREE_PAR_DEFAUT_J)
+            )
+        except ValueError as exc:
+            raise Refus(str(exc)) from None
+        outil = nom_d_outil(ident)
+        expose = registre.lire(ident).get("expose") is True if _ID.match(ident) else False
+        actif = bool(definition_du_pilote(agent)["actif"])
+        note = "Copiez-le maintenant : il ne sera plus affiché."
+        if not (expose and actif):
+            note += " Il reste sans effet tant que l'agent n'est pas exposé et activé."
+        trace = {"ident": fiche["ident"], "libelle": fiche["libelle"], "expire_le": fiche["expire_le"]}
+        return Effet(
+            # La valeur n'est que dans la charge, rendue à la personne une fois :
+            # ni la carte, ni le journal (que relit un modèle) ne la portent.
+            charge={
+                "agent": ident,
+                "outil": outil,
+                "jeton": valeur,
+                **trace,
+                "expose": expose,
+                "actif": actif,
+                "note": note,
+            },
+            objet_id=ident,
+            titre="Jeton émis",
+            resume=f"« {fiche['libelle']} » ouvre l'outil {outil} jusqu'au {fiche['expire_le'][:10]}",
+            voir=voir(ident),
+            preuve=trace,
+            avant=None,
+            apres=trace,
+            inverse_arguments={"agent": ident, "ident": fiche["ident"]},
+        )
+
+    async def revoquer_un_jeton(ctx: Contexte, args: dict[str, Any]) -> Effet:
+        # L'agent peut avoir disparu : ses jetons se révoquent quand même.
+        ident = texte(args, "agent", requis=True, maximum=64) or ""
+        jeton = texte(args, "ident", requis=True, maximum=64) or ""
+        avant = next((j for j in jetons_agents.lister(base(), ident) if j["ident"] == jeton), None)
+        if avant is None or not jetons_agents.revoquer(base(), ident, jeton):
+            raise Refus(f"aucun jeton {jeton} pour l'agent {ident}")
+        trace = {"ident": jeton, "libelle": avant["libelle"], "expire_le": avant["expire_le"]}
+        return Effet(
+            charge={"agent": ident, "ident": jeton, "revoque": True},
+            objet_id=ident,
+            titre="Jeton révoqué",
+            resume=f"« {avant['libelle']} » n'ouvre plus rien",
+            voir=voir(ident),
+            preuve={"ident": jeton},
+            avant=trace,
+            apres=None,
+            inverse_arguments=None,
+        )
+
+    catalogue.ajouter(
+        Commande(
+            nom=JETON_EMETTRE,
+            description=(
+                "Émet un jeton qui n'ouvre que l'outil de cet agent sur la passerelle : le lister, l'appeler, "
+                "lire ses exécutions. Réservée à la personne : un modèle ne l'appelle jamais."
+            ),
+            objet="agent",
+            classe=RESERVEE,
+            inverse=JETON_REVOQUER,
+            regles=[
+                "jamais par un modèle",
+                f"{jetons_agents.DUREE_MAX_J} jours au plus, {jetons_agents.DUREE_PAR_DEFAUT_J} par défaut",
+                "la valeur n'est rendue qu'une fois",
+                "sans effet tant que l'agent n'est pas exposé et activé",
+            ],
+            executer=emettre_un_jeton,
+            schema={
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Identifiant de l'agent."},
+                    "libelle": {
+                        "type": "string",
+                        "maxLength": jetons_agents.LIBELLE_MAX,
+                        "description": "À qui ou à quoi le jeton est confié.",
+                    },
+                    "duree_jours": {"type": "integer", "minimum": 1, "maximum": jetons_agents.DUREE_MAX_J},
+                },
+                "required": ["agent", "libelle"],
+            },
+            exposee_mcp=False,
+        )
+    )
+    catalogue.ajouter(
+        Commande(
+            nom=JETON_REVOQUER,
+            description="Révoque un jeton d'agent par son identifiant. Réservée à la personne.",
+            objet="agent",
+            classe=RESERVEE,
+            regles=["jamais par un modèle", "un jeton révoqué ne revient pas : on en émet un autre"],
+            executer=revoquer_un_jeton,
+            schema={
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Identifiant de l'agent."},
+                    "ident": {"type": "string", "description": "Identifiant du jeton (pas sa valeur)."},
+                },
+                "required": ["agent", "ident"],
+            },
+            exposee_mcp=False,
+        )
+    )
+
     # ── Lancer avec des valeurs ─────────────────────────────────────────
 
     async def apercu_du_lancement(ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
@@ -904,6 +1034,8 @@ __all__ = [
     "CREER",
     "DESACTIVER",
     "EXPOSER",
+    "JETON_EMETTRE",
+    "JETON_REVOQUER",
     "LANCER",
     "MASQUER",
     "MODIFIER",

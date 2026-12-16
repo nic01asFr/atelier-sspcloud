@@ -125,3 +125,13 @@ def test_l_execution_appartient_a_son_jeton(conn: Any) -> None:
     assert J.a_lance(conn, fiche["ident"], "r9") is False
     assert J.en_cours(conn, fiche["ident"]) == 2
     assert J.en_cours(conn, "autre") == 0
+
+
+def test_jetons_par_agent(conn: Any) -> None:
+    _, un = J.emettre(conn, AGENT, "un")
+    _, deux = J.emettre(conn, "agent-autre", "deux")
+    issue_token(conn, label="claude.ai")
+    tous = J.jetons_par_agent(conn)
+    assert {k: [j["ident"] for j in v] for k, v in tous.items()} == {
+        AGENT: [un["ident"]], "agent-autre": [deux["ident"]]
+    }

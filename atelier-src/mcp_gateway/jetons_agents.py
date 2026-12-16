@@ -125,6 +125,25 @@ def lister(conn: sqlite3.Connection, agent: str) -> list[dict[str, Any]]:
     return [_fiche(ligne) for ligne in _vivants(conn, agent)]
 
 
+def jetons_par_agent(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
+    """Tous les jetons d'agent vivants, rangés par agent, sans leur valeur (la vue Agents)."""
+    _preparer(conn)
+    conn.execute(
+        "DELETE FROM oauth_tokens WHERE scope LIKE ? AND expires_at < ?", (PREFIXE_PORTEE + "%", time.time())
+    )
+    conn.commit()
+    sortie: dict[str, list[dict[str, Any]]] = {}
+    for ligne in conn.execute(
+        "SELECT token, label, expires_at, created_at, scope FROM oauth_tokens"
+        " WHERE scope LIKE ? ORDER BY created_at, rowid",
+        (PREFIXE_PORTEE + "%",),
+    ).fetchall():
+        agent = str(ligne["scope"])[len(PREFIXE_PORTEE):]
+        if agent:
+            sortie.setdefault(agent, []).append(_fiche(ligne))
+    return sortie
+
+
 def revoquer(conn: sqlite3.Connection, agent: str, ident: str) -> bool:
     """Retire le jeton de cet agent que désigne `ident`. Faux s'il n'y en a pas."""
     for ligne in _vivants(conn, agent):
@@ -205,6 +224,7 @@ __all__ = [
     "a_lance",
     "emettre",
     "en_cours",
+    "jetons_par_agent",
     "lister",
     "noter_l_execution",
     "porteur",

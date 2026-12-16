@@ -3052,6 +3052,10 @@ def build_app(
             RegistreDesParametres(settings).supprimer(agent_id)
         except Refus:
             pass
+        # Ses jetons aussi : ils ne passeraient sinon à un agent du même nom.
+        from mcp_gateway.jetons_agents import revoquer_tout
+
+        revoquer_tout(app.state.db, agent_id)
         return retour
 
     app.include_router(router)
