@@ -411,8 +411,14 @@ def est_le_proprietaire(conn: sqlite3.Connection, token: str, owner_key: str) ->
 
 
 def validate_credential(conn: sqlite3.Connection, token: str, owner_key: str) -> bool:
-    """Vrai si le jeton est la clé maître ou un jeton OAuth encore valide."""
-    return portee_du_porteur(conn, token, owner_key) is not None
+    """Vrai si le jeton est la clé maître ou un jeton OAuth encore valide.
+
+    Fermé par défaut : seules les portées connues ici ouvrent. Un jeton de
+    portée plus étroite (`agent:<id>`, voir `jetons_agents`) n'ouvre aucune
+    des portes qui s'en remettent à cette fonction ; seule `/mcp` le
+    reconnaît, et ne lui répond que par ses trois gestes.
+    """
+    return portee_du_porteur(conn, token, owner_key) in (PORTEE_PROPRIETAIRE, PORTEE_MCP)
 
 
 def bearer_from_header(header_value: str | None) -> str:
