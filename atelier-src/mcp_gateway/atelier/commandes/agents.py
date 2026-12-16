@@ -612,6 +612,14 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 f"{ident} est actif : un modèle ne supprime pas un agent actif. "
                 f"Désactivez-le d'abord ({DESACTIVER}), ou laissez la personne le faire."
             )
+        conn = getattr(app.state, "db", None)
+        if not ctx.est_la_personne and conn is not None and jetons_agents.lister(conn, ident):
+            # La suppression révoque ses jetons, et l'annulation ne les rend pas :
+            # ce serait révoquer, geste réservé à la personne (§4.6).
+            raise Refus(
+                f"{ident} a des jetons d'accès : sa suppression les révoquerait pour de bon. "
+                "Seule la personne peut le supprimer."
+            )
         try:
             retour = await pilote().supprimer(f"/pilote/api/agent/{ident}")
         except Refus:
@@ -852,6 +860,10 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         return conn
 
     async def emettre_un_jeton(ctx: Contexte, args: dict[str, Any]) -> Effet:
+        if ctx.via:
+            # Par une proposition acceptée ou une annulation, la valeur ne
+            # reviendrait pas à l'écran : le jeton serait vivant et perdu.
+            raise Refus("un jeton s'émet depuis la vue Agents, où sa valeur est montrée une fois")
         agent = await agent_existant(args)
         ident = str(agent["id"])
         try:

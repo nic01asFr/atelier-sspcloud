@@ -86,3 +86,32 @@ def test_un_jeton_d_agent_n_ouvre_pas_v1(atelier: Any) -> None:
     assert atelier.get("/v1/commandes", headers=entete).status_code == 401
     assert atelier.post("/v1/commandes/atelier_agent_jeton_emettre", json={"arguments": {}},
                         headers=entete).status_code == 401
+
+
+class FauxBundles:
+    def __init__(self) -> None:
+        self.gestes: list[str] = []
+
+    def bind_client(self, session: str, cle: str) -> None:
+        self.gestes.append("bind")
+
+    def restore_for_client(self, cle: str, session: str) -> None:
+        self.gestes.append("restore")
+
+    def drop(self, session: str) -> None:
+        self.gestes.append("drop")
+
+
+def test_un_jeton_d_agent_ne_touche_pas_aux_sessions(porte: tuple[TestClient, Banc]) -> None:
+    """Trois gestes, pas un quatrième : ni fermer une session, ni s'y lier."""
+    client, banc = porte
+    bundles = FauxBundles()
+    client.app.state.bundles = bundles
+    valeur, _ = J.emettre(banc.db, IDENT, "Script RNB")
+    entetes = {"Authorization": f"Bearer {valeur}", "Mcp-Session-Id": "une-session-d-autrui"}
+    assert client.delete("/mcp", headers=entetes).status_code in (401, 403)
+    assert _rpc(client, valeur, "tools/list", session="une-session-d-autrui").status_code == 200
+    assert bundles.gestes == []
+    # La clé, elle, garde ces gestes.
+    assert client.delete("/mcp", headers={"Authorization": f"Bearer {CLE}", "Mcp-Session-Id": "s"}).status_code == 204
+    assert bundles.gestes == ["drop"]

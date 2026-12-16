@@ -115,7 +115,7 @@ def test_annuler_l_emission_revoque(atelier: Any, pilote: FauxPilote) -> None:
 def test_supprimer_l_agent_revoque_ses_jetons(atelier: Any, pilote: FauxPilote) -> None:
     ident = _creer(atelier)
     valeur = _emettre(atelier, ident).charge["jeton"]
-    reponse = _executer(atelier, "atelier_agent_supprimer", {"agent": ident})
+    reponse = _executer(atelier, "atelier_agent_supprimer", {"agent": ident}, contexte_interface())
     assert reponse.statut == FAIT, reponse.charge
     assert J.porteur(atelier.app.state.db, valeur) is None
 
@@ -145,3 +145,25 @@ def test_supprimer_depuis_la_vue_agents_revoque_ses_jetons(
     r = atelier.delete(f"/v1/agent/{ident}", headers={"Authorization": f"Bearer {cle_du_proprietaire}"})
     assert r.status_code == 200, r.text
     assert J.porteur(atelier.app.state.db, valeur) is None
+
+
+def test_un_modele_ne_supprime_pas_un_agent_qui_a_des_jetons(atelier: Any, pilote: FauxPilote) -> None:
+    """Supprimer révoque les jetons pour de bon : c'est révoquer, réservé à la personne (§4.6)."""
+    ident = _creer(atelier)
+    valeur = _emettre(atelier, ident).charge["jeton"]
+    reponse = _executer(atelier, "atelier_agent_supprimer", {"agent": ident})
+    assert reponse.statut == REFUSE
+    assert "jeton" in str(reponse.charge)
+    assert J.porteur(atelier.app.state.db, valeur) is not None
+    assert ident in pilote.triggers
+
+
+def test_emettre_par_une_proposition_acceptee_est_refuse(atelier: Any, pilote: FauxPilote) -> None:
+    """La valeur n'est montrée qu'à l'émission depuis la vue Agents : par « À valider », elle serait perdue."""
+    ident = _creer(atelier)
+    p = atelier.app.state.a_valider.deposer(
+        "agent", "Un jeton pour le script", action={"commande": EMETTRE, "arguments": {"agent": ident, "libelle": "x"}}
+    )
+    reponse = _executer(atelier, "atelier_a_valider_accepter", {"id": p.id}, contexte_interface())
+    assert reponse.statut != FAIT
+    assert J.lister(atelier.app.state.db, ident) == []

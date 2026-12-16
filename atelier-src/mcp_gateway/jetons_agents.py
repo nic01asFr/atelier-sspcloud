@@ -32,6 +32,9 @@ LIBELLE_MAX = 60
 PLAFOND_PAR_AGENT = 10
 # Un jeton qui fuit ne lance pas plus de trois agents à la fois.
 PLAFOND_EN_COURS = 3
+# Au-delà, une exécution encore « en cours » a perdu sa reprise : elle ne
+# bloque plus le jeton (un agent ne dure pas une journée).
+FENETRE_EN_COURS = "-1 day"
 
 
 @dataclass(frozen=True)
@@ -206,8 +209,9 @@ def en_cours(conn: sqlite3.Connection, ident: str) -> int:
     ligne = conn.execute(
         """SELECT COUNT(*) AS n FROM jetons_agents_executions j
              JOIN composition_runs r ON r.id = j.execution
-            WHERE j.jeton = ? AND r.status IN ('running', 'suspended')""",
-        (ident,),
+            WHERE j.jeton = ? AND r.status IN ('running', 'suspended')
+              AND r.created_at > datetime('now', ?)""",
+        (ident, FENETRE_EN_COURS),
     ).fetchone()
     return int(ligne["n"] if ligne else 0)
 

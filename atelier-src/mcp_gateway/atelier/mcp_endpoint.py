@@ -130,7 +130,8 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
             mcp_session_id = assigne
 
         bundles = getattr(app.state, "bundles", None)
-        if mcp_session_id and bundles is not None:
+        # Un jeton d'agent ne se lie à aucune session : ce serait un geste de plus.
+        if mcp_session_id and bundles is not None and d_agent is None:
             cle = client_key(bearer_from_header(request.headers.get("Authorization")))
             bundles.bind_client(mcp_session_id, cle)
             if assigne:
@@ -202,7 +203,9 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
         mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
     ):
         """Fin de session explicite : libère ce que la session retenait."""
-        _autoriser(request)
+        if _autoriser(request) is not None:
+            # Un jeton d'agent n'a que trois gestes ; fermer une session n'en est pas.
+            raise HTTPException(status_code=403, detail="hors de la portée de ce jeton")
         if not mcp_session_id:
             return JSONResponse({"error": "missing session"}, status_code=400)
         bundles = getattr(app.state, "bundles", None)

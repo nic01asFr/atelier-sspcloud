@@ -135,3 +135,16 @@ def test_jetons_par_agent(conn: Any) -> None:
     assert {k: [j["ident"] for j in v] for k, v in tous.items()} == {
         AGENT: [un["ident"]], "agent-autre": [deux["ident"]]
     }
+
+
+def test_une_execution_bloquee_depuis_un_jour_ne_compte_plus(conn: Any) -> None:
+    """Une exécution restée en attente (reprise perdue) ne bloque pas le jeton pour toujours."""
+    _, fiche = J.emettre(conn, AGENT, "x")
+    conn.execute(
+        "INSERT INTO composition_runs (id, composition_id, status, state_json, created_at)"
+        " VALUES ('vieux', ?, 'suspended', '{}', datetime('now', '-2 days'))",
+        (f"agent:{AGENT}",),
+    )
+    conn.commit()
+    J.noter_l_execution(conn, "vieux", fiche["ident"])
+    assert J.en_cours(conn, fiche["ident"]) == 0
