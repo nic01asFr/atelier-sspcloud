@@ -13,6 +13,7 @@ from mcp_gateway.bundles import BundleSession, PlafondDepasse
 from mcp_gateway.catalog import Catalog
 from mcp_gateway.compositions import CompositionService
 from mcp_gateway.compositions.entrees import EntreesInvalides
+from mcp_gateway.jetons_agents import JETON_D_AGENT, PLAFOND_EN_COURS, JetonDAgent, a_lance, en_cours
 from mcp_gateway.meta_tools_defs import META_TOOLS
 from mcp_gateway.mcp.appel_tolerant import lire_appel, rappel
 from mcp_gateway.mcp.instructions import build_mcp_instructions
@@ -39,6 +40,7 @@ from mcp_gateway.profiles import (
 )
 from mcp_gateway.tools_exposure import (
     exposed_tool_names,
+    outils_d_agents,
     resolve_exposed_tools,
     tools_to_mcp_format,
 )
@@ -597,6 +599,11 @@ class McpGateway:
         }
 
     async def handle_jsonrpc(self, body: dict, session_id: str | None) -> dict:
+        # Un jeton d'agent ne voit que sa branche : rien de ce qui suit ne lui
+        # est atteignable, si bien qu'un ajout ici n'élargit jamais sa portée.
+        jeton = JETON_D_AGENT.get()
+        if jeton is not None:
+            return await self._pour_un_jeton_d_agent(jeton, body, session_id)
         method = body.get("method")
         req_id = body.get("id")
 
@@ -689,6 +696,102 @@ class McpGateway:
             "jsonrpc": "2.0",
             "id": req_id,
             "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+
+
+    # -- Jeton d'agent (agents-parametres §4.5) -------------------------------
+    #
+    # Trois gestes : lister l'outil de son agent, l'appeler, lire le statut des
+    # exécutions qu'il a lancées. Tout le reste est refusé ici, sans passer par
+    # la table des méta-outils ni par le pool.
+
+    def _outils_du_jeton(self, jeton: JetonDAgent) -> list[dict]:
+        if self.compositions is None:
+            return []
+        siens = [t for t in outils_d_agents(self.compositions) if t.get("agent") == jeton.agent]
+        statut = next(t for t in META_TOOLS if t["name"] == "gateway_composition_run_status")
+        return tools_to_mcp_format(siens) + [
+            {
+                "name": statut["name"],
+                "description": "Statut d'une exécution lancée par ce jeton ; le résultat y figure quand l'agent a fini.",
+                "inputSchema": statut["inputSchema"],
+            }
+        ]
+
+    async def _appel_du_jeton(self, jeton: JetonDAgent, nom: str, arguments: Any, session_id: str | None) -> dict:
+        arguments = arguments if isinstance(arguments, dict) else {}
+        if self.compositions is None:
+            return _texte("Aucun agent ne peut être lancé ici.", erreur=True)
+        if nom == "gateway_composition_run_status":
+            run_id = str(arguments.get("run_id") or "")
+            # Une exécution d'autrui répond comme une exécution inconnue :
+            # le porteur n'apprend pas qu'elle existe.
+            row = self.compositions.get_run(run_id) if a_lance(self.compositions.db, jeton.ident, run_id) else None
+            if not row:
+                return _texte(f"Run introuvable: {run_id}", erreur=True)
+            return _json(row)
+        from mcp_gateway.atelier.agents_parametres import nom_d_outil
+
+        if nom != nom_d_outil(jeton.agent):
+            return _texte(
+                f"{nom} : hors de la portée de ce jeton, qui n'ouvre que l'agent {jeton.agent}.", erreur=True
+            )
+        if en_cours(self.compositions.db, jeton.ident) >= PLAFOND_EN_COURS:
+            return _texte(
+                f"{nom} : {PLAFOND_EN_COURS} exécutions de ce jeton sont déjà en cours ; "
+                "attendez qu'une finisse (gateway_composition_run_status).",
+                erreur=True,
+            )
+        try:
+            run = await self.compositions.executer_l_agent(
+                jeton.agent, arguments, session_id, acteur=f"jeton:{jeton.libelle}", porteur=jeton.ident
+            )
+        except EntreesInvalides as exc:
+            return _texte(f"{nom} : {exc}", erreur=True)
+        except KeyError:
+            return _texte(f"{nom} : cet agent n'est plus exposé", erreur=True)
+        except Exception:  # noqa: BLE001
+            _log.exception("appel de %s par un jeton d'agent", nom)
+            return _texte(f"{nom} : le lancement a échoué.", erreur=True)
+        return _json(_reponse_d_agent(nom, run), erreur=run.get("status") == "failed")
+
+    async def _pour_un_jeton_d_agent(self, jeton: JetonDAgent, body: Any, session_id: str | None) -> dict:
+        body = body if isinstance(body, dict) else {}
+        method = str(body.get("method") or "")
+        req_id = body.get("id")
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+        if method.startswith("notifications/"):
+            return {}
+        if method == "initialize":
+            from mcp_gateway.atelier.agents_parametres import nom_d_outil
+
+            resultat = {
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {"tools": {"listChanged": True}},
+                "serverInfo": {"name": "passerelle", "title": "Passerelle", "version": __version__},
+                "instructions": (
+                    f"Ce jeton n'ouvre que l'agent {jeton.agent}, par l'outil {nom_d_outil(jeton.agent)}. "
+                    "L'appel répond tout de suite avec une exécution ; "
+                    "gateway_composition_run_status(run_id) en donne le résultat quand l'agent a fini."
+                ),
+            }
+            return {"jsonrpc": "2.0", "id": req_id, "result": resultat}
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._outils_du_jeton(jeton)}}
+        if method == "tools/call":
+            resultat = await self._appel_du_jeton(
+                jeton, str(params.get("name") or ""), params.get("arguments") or {}, session_id
+            )
+            return {"jsonrpc": "2.0", "id": req_id, "result": resultat}
+        if method in ("prompts/list", "resources/list"):
+            vide = "prompts" if method == "prompts/list" else "resources"
+            return {"jsonrpc": "2.0", "id": req_id, "result": {vide: []}}
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32000, "message": "hors de la portée de ce jeton"},
         }
 
 
