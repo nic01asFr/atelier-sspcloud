@@ -69,7 +69,12 @@ def brancher_l_etape_agent(app: Any) -> None:
     def lire(identifiant: str) -> dict[str, Any] | None:
         return resultat_du_lancement(lanceur.lire(identifiant))
 
-    service.brancher_les_agents(lancer, lire)
+    def exposes() -> list[dict[str, Any]]:
+        from mcp_gateway.atelier.agents_parametres import agents_exposes
+
+        return agents_exposes(app.state.settings)
+
+    service.brancher_les_agents(lancer, lire, exposes=exposes)
 
     def a_la_fin(lancement: Any) -> None:
         # Seuls les agents du Pilote sont lancés par une étape ; le fil du

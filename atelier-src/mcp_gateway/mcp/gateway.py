@@ -12,6 +12,7 @@ from mcp_gateway import __version__
 from mcp_gateway.bundles import BundleSession, PlafondDepasse
 from mcp_gateway.catalog import Catalog
 from mcp_gateway.compositions import CompositionService
+from mcp_gateway.compositions.entrees import EntreesInvalides
 from mcp_gateway.meta_tools_defs import META_TOOLS
 from mcp_gateway.mcp.appel_tolerant import lire_appel, rappel
 from mcp_gateway.mcp.instructions import build_mcp_instructions
@@ -255,7 +256,7 @@ class McpGateway:
             # nombreuses et constituent les points d'entrée métier.
             tools = [
                 t for t in tools
-                if str(t.get("kind") or "") in ("meta", "composition", "compositions")
+                if str(t.get("kind") or "") in ("meta", "composition", "compositions", "agent")
             ]
         # Les outils du service portant la passerelle s'annoncent toujours :
         # ils sont peu nombreux, ce sont des points d'entrée métier, et les
@@ -1005,6 +1006,44 @@ async def _gerer_composition_publiee(passerelle: McpGateway, appel: _Appel) -> d
         return _json(result, erreur=result.get("status") == "failed")
     except Exception as exc:
         return _texte(f"Composition error: {exc}", erreur=True)
+
+
+def _reponse_d_agent(nom: str, run: dict[str, Any]) -> dict[str, Any]:
+    """Ce que rend `agent_<id>` : l'exécution à suivre, sans attendre l'agent (§4.4)."""
+    suspension = run.get("suspension") or {}
+    sortie = run.get("output") if isinstance(run.get("output"), dict) else {}
+    conversation = suspension.get("conversation") or sortie.get("conversation") or ""
+    reponse: dict[str, Any] = {
+        "execution": run.get("run_id"),
+        "statut": run.get("status"),
+        "lancement": suspension.get("lancement") or sortie.get("lancement") or None,
+        "conversation": conversation or None,
+        "voir": f"/?session={conversation}" if conversation else None,
+        "suivi": f'gateway_composition_run_status(run_id="{run.get("run_id")}") donne le résultat quand {nom} a fini',
+    }
+    if run.get("status") != "suspended":
+        reponse["resultat"] = run.get("output")
+    if run.get("error"):
+        reponse["erreur"] = run.get("error")
+    return reponse
+
+
+@_meta_outil(prefixe="agent_", exige_compositions=True)
+async def _gerer_agent_expose(passerelle: McpGateway, appel: _Appel) -> dict | None:
+    ident = passerelle.compositions.agent_pour_l_outil(appel.nom)
+    # Un nom en agent_ qui ne désigne aucun agent exposé (un outil amont
+    # `agent__x`) repart vers l'amont, comme pour les compositions.
+    if not ident:
+        return None
+    try:
+        run = await passerelle.compositions.executer_l_agent(ident, appel.arguments, appel.session_id)
+    except EntreesInvalides as exc:
+        return _texte(f"{appel.nom} : {exc}", erreur=True)
+    except KeyError:
+        return _texte(f"{appel.nom} : cet agent n'est plus exposé", erreur=True)
+    except Exception as exc:  # noqa: BLE001
+        return _texte(f"{appel.nom} : {type(exc).__name__}: {exc}", erreur=True)
+    return _json(_reponse_d_agent(appel.nom, run), erreur=run.get("status") == "failed")
 
 
 __all__ = ["McpGateway", "META_TOOLS"]
