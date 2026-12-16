@@ -208,13 +208,21 @@ class CompositionService:
         return next((str(e["agent"]) for e in self.agents_exposes() if e["outil"] == nom), None)
 
     async def executer_l_agent(
-        self, ident: str, valeurs: Any, session_id: str | None = None
+        self,
+        ident: str,
+        valeurs: Any,
+        session_id: str | None = None,
+        *,
+        acteur: str | None = None,
+        porteur: str = "",
     ) -> dict[str, Any]:
         """Une exécution de la composition implicite de l'agent ; répond dès la suspension.
 
         `KeyError` si l'agent n'est pas (ou plus) exposé, `EntreesInvalides` si
         les valeurs ne suivent pas ses paramètres : dans les deux cas, rien
-        n'est écrit ni lancé.
+        n'est écrit ni lancé. `acteur` remplace `composition:<exécution>` dans
+        le lancement (un jeton : `jeton:<libellé>`) ; `porteur` est l'identifiant
+        du jeton qui a appelé, seul à pouvoir relire l'exécution.
         """
         fiche = next((e for e in self.agents_exposes() if e["agent"] == ident), None)
         if fiche is None:
@@ -227,8 +235,12 @@ class CompositionService:
         comp_id = PREFIXE_AGENT + ident
         run_id = new_run_id()
         self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(entrees)))
+        if porteur:
+            from mcp_gateway.jetons_agents import noter_l_execution
+
+            noter_l_execution(self.db, run_id, porteur)
         outcome = await DurableCompositionExecutor(
-            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id, acteur)
         ).run(definition, entrees)
         log_audit(
             self.db,
@@ -237,14 +249,15 @@ class CompositionService:
         )
         return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
 
-    def _lanceur_pour(self, run_id: str) -> Any:
-        """Le lanceur que l'exécuteur appelle : l'exécution en acteur du lancement."""
+    def _lanceur_pour(self, run_id: str, acteur: str | None = None) -> Any:
+        """Le lanceur que l'exécuteur appelle : l'exécution en acteur du lancement, sauf autre acteur."""
         if self._lancer_un_agent is None:
             return None
         lancer = self._lancer_un_agent
+        qui = acteur or f"composition:{run_id}"
 
         async def lance(ident: str, valeurs: dict[str, Any]) -> dict[str, Any]:
-            return await lancer(ident, valeurs, f"composition:{run_id}")
+            return await lancer(ident, valeurs, qui)
 
         return lance
 

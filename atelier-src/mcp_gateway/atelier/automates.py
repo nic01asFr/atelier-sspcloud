@@ -262,15 +262,20 @@ async def vue_des_gardiens(lecteur: LecteurGardiens, journal: Any) -> dict[str, 
 
 
 def _triggers(
-    inventaire: list[dict[str, Any]], pilote: dict[str, Any] | None, exposes: set[str] | None = None
+    inventaire: list[dict[str, Any]],
+    pilote: dict[str, Any] | None,
+    exposes: set[str] | None = None,
+    jetons: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Triggers de wikichat : l'inventaire des gardiens et le pilote, fusionnés par id.
 
     `exposes` : les agents que la personne a exposés comme outils de la passerelle.
+    `jetons` : leurs jetons de portée `agent:<id>`, sans valeur, par agent.
     """
     from mcp_gateway.atelier.agents_parametres import nom_d_outil
 
     exposes = exposes or set()
+    jetons = jetons or {}
     par_id: dict[str, dict[str, Any]] = {}
     for a in inventaire:
         if a.get("genre") != "trigger":
@@ -311,6 +316,7 @@ def _triggers(
             fiche["agent"] = True
             fiche["expose"] = ident in exposes
             fiche["outil"] = nom_d_outil(ident)
+            fiche["jetons"] = list(jetons.get(ident) or [])
             fiche["active"] = bool(agent.get("enabled"))
             fiche["derniere"] = agent.get("lastFired") or fiche.get("derniere")
             fiche["prochaine_texte"] = agent.get("next")
@@ -347,6 +353,8 @@ def _triggers(
         if fiche.get("agent"):
             # Exposer est réservé à la personne (commande réservée) ; masquer, permis à tous.
             fiche["gestes"].append("masquer" if fiche.get("expose") else "exposer")
+            # Le panneau des jetons : émettre et révoquer y sont réservés à la personne.
+            fiche["gestes"].append("jetons")
     return sorted(par_id.values(), key=lambda f: str(f.get("titre") or "").lower())
 
 
@@ -464,6 +472,7 @@ async def liste_des_automates(
     pilote_note: str = "",
     *,
     exposes: set[str] | None = None,
+    jetons: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     vue = await vue_des_gardiens(lecteur, journal)
     inventaire_brut = await lecteur.lire("/automates") if vue.get("joignable") else None
@@ -477,7 +486,7 @@ async def liste_des_automates(
         notes.append(pilote_note)
     automates = (
         _gardiens_comme_automates(vue)
-        + _triggers(inventaire, pilote, exposes)
+        + _triggers(inventaire, pilote, exposes, jetons)
         + _routines(inventaire)
         + _creations(apps, inventaire)
     )
@@ -570,8 +579,15 @@ def construire_le_routeur(app: Any) -> APIRouter:
         except Exception:  # noqa: BLE001 — la vue reste lisible sans cette information
             log.exception("agents exposés illisibles")
             exposes = set()
+        try:
+            from mcp_gateway.jetons_agents import jetons_par_agent
+
+            jetons = jetons_par_agent(app.state.db) if getattr(app.state, "db", None) is not None else {}
+        except Exception:  # noqa: BLE001 — idem
+            log.exception("jetons d'agent illisibles")
+            jetons = {}
         return await liste_des_automates(
-            lecteur(), journal(), getattr(app.state, "apps", None), pilote, note, exposes=exposes
+            lecteur(), journal(), getattr(app.state, "apps", None), pilote, note, exposes=exposes, jetons=jetons
         )
 
     @router.post("/automates/action")

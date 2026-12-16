@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -635,8 +635,11 @@ def inscrire_les_natives(catalogue: Catalogue, s: Services) -> None:
             raise Refus(f"déjà tranchée : {p.statut}")
         resultat: Any = None
         if p.action:
+            # Le journal de l'action dit par où elle est passée, comme pour une annulation.
             reponse = await catalogue.executer(
-                str(p.action.get("commande")), dict(p.action.get("arguments") or {}), ctx
+                str(p.action.get("commande")),
+                dict(p.action.get("arguments") or {}),
+                replace(ctx, via=f"atelier_a_valider_accepter:{ident}"),
             )
             if reponse.statut != FAIT:
                 raise Refus(f"l'action proposée n'a pas abouti ({reponse.statut}) : {reponse.charge}")

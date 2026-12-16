@@ -180,4 +180,19 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
 - Toute modification par un modèle retire l'exposition, comme elle désactive l'agent.
 - Limite connue : les exécutions `agent:<id>` n'apparaissent pas dans la liste des exécutions de l'écran des compositions. Leur conversation, elle, est visible comme les autres.
 
+**Lot 4 livré (16/12).**
+- Dans la vue Agents, le bouton « Jetons » d'un agent ouvre son panneau : les jetons vivants, avec leur libellé et leur date de fin, et un formulaire pour en émettre un (libellé, 7, 30 ou 90 jours).
+- La valeur d'un jeton neuf ne s'affiche qu'une fois, avec un exemple de configuration MCP. Ensuite le jeton se désigne par son identifiant, un condensé de sa valeur.
+- `atelier_agent_jeton_emettre` et `atelier_agent_jeton_revoquer` sont réservées à la personne. Annuler une émission révoque le jeton.
+- Les jetons vivent dans la table des jetons de la passerelle, avec la portée `agent:<id>`.
+  - Aucune porte existante ne les admet : `validate_credential` n'ouvre plus qu'aux portées `owner` et `mcp`. `/v1`, `/mcp/onyxia` et l'interface leur restent fermées.
+  - Seule `/mcp` les reconnaît. La passerelle ne leur répond alors que par trois gestes : lister l'outil de leur agent, l'appeler, lire le statut des exécutions qu'ils ont lancées.
+  - Une exécution d'autrui répond comme une exécution inconnue. Prompts et ressources sont vides, tout autre outil est refusé.
+- Le lancement porte l'acteur `jeton:<libellé>`.
+- Au plus 3 exécutions en cours par jeton, et 10 jetons vivants par agent.
+- Supprimer un agent révoque ses jetons : seule la personne supprime un agent qui en a. Une modification par un modèle ne les révoque pas : ils restent sans effet tant que l'agent n'est pas réexposé.
+- Un jeton ne s'émet que depuis la vue Agents : par une proposition « À valider » acceptée, sa valeur ne reviendrait pas à l'écran.
+- Un jeton d'agent ne ferme ni ne reprend aucune session MCP. Une exécution restée en cours plus d'un jour ne compte plus dans son plafond.
+- Points du §6 tranchés pour ce lot : pas de quota horaire, seulement le plafond d'exécutions en cours ; le résultat ne contient que le texte de l'agent, sans adresse de téléchargement des fichiers.
+
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.

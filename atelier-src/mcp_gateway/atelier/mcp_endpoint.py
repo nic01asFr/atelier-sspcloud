@@ -26,6 +26,7 @@ from mcp_gateway.auth import (
     client_key,
     validate_credential as valider,
 )
+from mcp_gateway.jetons_agents import JETON_D_AGENT, JetonDAgent, porteur as porteur_d_agent
 from mcp_gateway.oauth import adresse_publique
 
 log = logging.getLogger("atelier.mcp_endpoint")
@@ -78,13 +79,18 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
     Deux porteurs la franchissent : la clé propriétaire, qu'un agent du pod lit
     dans son helper d'en-têtes, et un jeton OAuth émis à un client distant
     après consentement. Ce jeton ne vaut que pour cette porte — il n'ouvre ni
-    `/v1`, ni l'interface.
+    `/v1`, ni l'interface. Un troisième, le jeton d'agent (portée
+    `agent:<id>`, voir `jetons_agents`), n'y obtient que les trois gestes de
+    son agent : la passerelle les lui réserve d'après `JETON_D_AGENT`.
     """
 
-    def _autoriser(request: Request) -> None:
+    def _autoriser(request: Request) -> JetonDAgent | None:
         jeton = bearer_from_header(request.headers.get("Authorization"))
         if valider(request.app.state.db, jeton or "", auth.owner_key):
-            return
+            return None
+        d_agent = porteur_d_agent(request.app.state.db, jeton or "")
+        if d_agent is not None:
+            return d_agent
         # RFC 9728 : un client MCP qui se heurte à un 401 sans cet en-tête n'a
         # aucun moyen de savoir où demander son jeton. Il abandonne, et le
         # branchement reste à faire à la main.
@@ -105,7 +111,7 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
         request: Request,
         mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
     ):
-        _autoriser(request)
+        d_agent = _autoriser(request)
         passerelle = getattr(app.state, "mcp", None)
         if passerelle is None:
             return JSONResponse(
@@ -124,7 +130,8 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
             mcp_session_id = assigne
 
         bundles = getattr(app.state, "bundles", None)
-        if mcp_session_id and bundles is not None:
+        # Un jeton d'agent ne se lie à aucune session : ce serait un geste de plus.
+        if mcp_session_id and bundles is not None and d_agent is None:
             cle = client_key(bearer_from_header(request.headers.get("Authorization")))
             bundles.bind_client(mcp_session_id, cle)
             if assigne:
@@ -162,11 +169,12 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
             projet=request.headers.get("x-atelier-projet"),
             dossier=request.headers.get("x-atelier-dossier"),
         )
-        if not conversation or not (annonce or "").strip():
+        if d_agent is None and (not conversation or not (annonce or "").strip()):
             actives = [m for m in _methodes(body) if m in ("initialize", "tools/list", "tools/call")]
             if actives:
                 noter_un_appel_sans_profil(conversation, actives[0], profil=profil)
         jeton_profil = PROFIL_APPELANT.set(profil)
+        marque_agent = JETON_D_AGENT.set(d_agent)
         # Le projet annoncé : pour une conversation inconnue, en profil code seulement.
         jeton_projet = PROJET_ANNONCE.set((request.headers.get(ENTETE_PROJET) or "").strip()[:100])
         # La clé du propriétaire est celle des agents du pod et de wikichat :
@@ -184,6 +192,7 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
             APPEL_INTERACTIF.reset(interactif)
             PROFIL_APPELANT.reset(jeton_profil)
             PROJET_ANNONCE.reset(jeton_projet)
+            JETON_D_AGENT.reset(marque_agent)
         _renommer(resultat)
         entetes = {"Mcp-Session-Id": assigne} if assigne else None
         return JSONResponse(content=resultat or {}, headers=entetes)
@@ -194,7 +203,9 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
         mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
     ):
         """Fin de session explicite : libère ce que la session retenait."""
-        _autoriser(request)
+        if _autoriser(request) is not None:
+            # Un jeton d'agent n'a que trois gestes ; fermer une session n'en est pas.
+            raise HTTPException(status_code=403, detail="hors de la portée de ce jeton")
         if not mcp_session_id:
             return JSONResponse({"error": "missing session"}, status_code=400)
         bundles = getattr(app.state, "bundles", None)

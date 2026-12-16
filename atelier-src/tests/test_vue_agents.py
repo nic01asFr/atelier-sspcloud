@@ -300,9 +300,26 @@ def test_un_agent_dit_s_il_est_expose_et_propose_le_geste_inverse(tmp_path: Path
     par_id = {a["id"]: a for a in liste["automates"]}
     bati = par_id["trigger.agent-bati-3d"]
     assert bati["expose"] is True and bati["outil"] == "agent_bati_3d"
-    assert bati["gestes"] == ["lancer", "couper", "masquer"]
+    assert bati["gestes"] == ["lancer", "couper", "masquer", "jetons"]
     veille = par_id["trigger.agent-veille"]
-    assert veille["expose"] is False and veille["gestes"] == ["activer", "exposer"]
+    assert veille["expose"] is False and veille["gestes"] == ["activer", "exposer", "jetons"]
+
+
+def test_la_fiche_d_agent_liste_ses_jetons_sans_valeur(tmp_path: Path) -> None:
+    lecteur = LecteurGardiens("http://127.0.0.1:9", tmp_path, delai=0.5)
+    pilote = {
+        "agents": [
+            {"id": "agent-bati-3d", "name": "Bâti 3D", "enabled": True, "cron": "0 0 31 2 *"},
+            {"id": "agent-veille", "name": "Veille", "enabled": False, "cron": "0 0 31 2 *"},
+        ]
+    }
+    jeton = {"ident": "a" * 32, "libelle": "Script RNB", "expire_le": "2027-01-15T00:00:00+00:00"}
+    liste = asyncio.run(
+        liste_des_automates(lecteur, None, None, pilote, exposes=set(), jetons={"agent-bati-3d": [jeton]})
+    )
+    par_id = {a["id"]: a for a in liste["automates"]}
+    assert par_id["trigger.agent-bati-3d"]["jetons"] == [jeton]
+    assert par_id["trigger.agent-veille"]["jetons"] == []
 
 
 def test_gardiens_absents_la_vue_le_dit_sans_casser(tmp_path: Path) -> None:
