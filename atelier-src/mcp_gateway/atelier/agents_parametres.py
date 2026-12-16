@@ -141,6 +141,14 @@ PREFIXE_D_OUTIL = "agent_"
 LONGUEUR_D_UN_NOM_D_OUTIL = 64
 
 
+_NOM_D_OUTIL = re.compile(r"^agent_[a-z0-9]+(?:_[a-z0-9]+)*$")
+
+
+def nom_d_outil_valide(nom: str) -> bool:
+    """Sans `__` ni préfixe seul : sinon l'outil imiterait un outil amont `agent__x`."""
+    return len(nom) <= LONGUEUR_D_UN_NOM_D_OUTIL and bool(_NOM_D_OUTIL.match(nom))
+
+
 def nom_d_outil(ident: str) -> str:
     """`agent-bati-3d` → `agent_bati_3d` : le préfixe des agents n'est pas doublé."""
     return PREFIXE_D_OUTIL + ident.removeprefix("agent-").replace("-", "_")

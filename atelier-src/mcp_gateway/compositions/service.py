@@ -319,7 +319,7 @@ class CompositionService:
             return None
         session_id = suspension.get(_SESSION)
         comp_id = row["composition_id"]
-        definition = self._load_definition(comp_id, state.inputs)
+        definition = self._load_definition(comp_id, state.inputs, reprise=True)
         self._update_run(run_id, "running", state)
         # Tout ce qui suit est couvert : une exécution passée « running » que
         # rien ne finit n'est plus jamais relue, elle resterait bloquée.
@@ -416,8 +416,14 @@ class CompositionService:
             return None
         return self._row_to_detail(dict(row))
 
-    def _load_definition(self, comp_id: str, entrees: dict[str, Any] | None = None) -> CompositionDefinition:
+    def _load_definition(
+        self, comp_id: str, entrees: dict[str, Any] | None = None, *, reprise: bool = False
+    ) -> CompositionDefinition:
         if comp_id.startswith(PREFIXE_AGENT):
+            # Seulement pour reprendre une exécution déjà lancée par l'outil :
+            # `execute("agent:<id>")` lancerait sinon un agent non exposé.
+            if not reprise:
+                raise KeyError(comp_id)
             # Reconstruite des entrées de l'exécution : la liste des agents
             # exposés peut avoir changé, ou n'être pas encore branchée.
             return definition_d_agent(comp_id[len(PREFIXE_AGENT):], list(entrees or {}))
@@ -683,7 +689,7 @@ class CompositionService:
 
         comp_id = row["composition_id"]
         state = RunState.from_dict(json.loads(row["state_json"]))
-        definition = self._load_definition(comp_id, state.inputs)
+        definition = self._load_definition(comp_id, state.inputs, reprise=True)
         if (state.suspension or {}).get("reason") == "agent":
             # Le résultat d'un agent vient de son lancement, pas d'un appelant :
             # sinon n'importe qui inventerait ce que l'agent a rendu.

@@ -271,3 +271,13 @@ def test_un_agent_expose_par_la_personne_se_lance_par_son_outil(
     # Masqué : l'outil disparaît, et un appel n'est plus reçu.
     _executer(atelier, "atelier_agent_masquer", {"agent": ident})
     assert service.agent_pour_l_outil(outil) is None
+
+
+def test_une_execution_agent_ne_se_lance_pas_comme_une_composition(tmp_path: Any) -> None:
+    """Sinon `gateway_run_composition("agent:<id>")` lancerait un agent non exposé."""
+    monde = Monde(tmp_path)
+    monde.exposes.clear()
+    with pytest.raises(KeyError):
+        asyncio.run(monde.service.execute(f"agent:{IDENT}", {}))
+    assert monde.lances == []
+    assert monde.service.db.execute("SELECT COUNT(*) FROM composition_runs").fetchone()[0] == 0

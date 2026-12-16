@@ -40,6 +40,7 @@ from mcp_gateway.atelier.agents_parametres import (
     RegistreDesParametres,
     agents_exposes,
     nom_d_outil,
+    nom_d_outil_valide,
     obligatoires_sans_defaut,
     schema_des_parametres,
     verifier_la_consigne,
@@ -747,15 +748,26 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
 
     def exposition(voulu: bool) -> Any:
         async def executer(ctx: Contexte, args: dict[str, Any]) -> Effet:
-            agent = await agent_existant(args)
+            ident = texte(args, "agent", requis=True, maximum=64) or ""
+            propre = registre.lire(ident) if _ID.match(ident) else {}
+            etait = propre.get("expose") is True
+            try:
+                agent = await agent_existant(args)
+            except Refus:
+                # Un agent supprimé hors des commandes laisse son exposition :
+                # la masquer doit rester possible, sinon l'outil ne part plus.
+                if voulu or not etait or ident in await agents_du_pilote():
+                    raise
+                agent = {"id": ident, "name": ident, "desc": propre.get("description") or ""}
             ident = str(agent["id"])
             definition = definition_du_pilote(agent)
-            propre = registre.lire(ident)
-            etait = propre.get("expose") is True
             outil = nom_d_outil(ident)
             if voulu:
-                if len(outil) > LONGUEUR_D_UN_NOM_D_OUTIL:
-                    raise Refus(f"le nom d'outil {outil} dépasse {LONGUEUR_D_UN_NOM_D_OUTIL} caractères")
+                if not nom_d_outil_valide(outil):
+                    raise Refus(
+                        f"le nom d'outil {outil} n'est pas admis : lettres et chiffres séparés par un seul _, "
+                        f"{LONGUEUR_D_UN_NOM_D_OUTIL} caractères au plus"
+                    )
                 autre = next(
                     (e["agent"] for e in agents_exposes(settings) if e["outil"] == outil and e["agent"] != ident),
                     None,

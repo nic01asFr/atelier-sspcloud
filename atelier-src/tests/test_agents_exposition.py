@@ -147,3 +147,42 @@ def test_deux_agents_au_meme_nom_d_outil_sont_refuses(atelier: Any, pilote: Faux
 def test_exposer_un_agent_inconnu_est_refuse(atelier: Any, pilote: FauxPilote) -> None:
     refus = _exposer(atelier, "agent-absent")
     assert refus.statut == REFUSE
+
+
+# ── Corrections de la relecture ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("ident", ["agent--x", "agent-"])
+def test_un_nom_d_outil_qui_imiterait_un_outil_amont_est_refuse(atelier: Any, pilote: FauxPilote, ident: str) -> None:
+    premier = _creer(atelier)
+    pilote.triggers[ident] = {**pilote.triggers[premier], "id": ident}
+    refus = _exposer(atelier, ident)
+    assert refus.statut == REFUSE, refus.charge
+    assert not _expose(atelier, ident)
+
+
+def test_une_exposition_orpheline_se_masque(atelier: Any, pilote: FauxPilote) -> None:
+    ident = _creer(atelier)
+    _exposer(atelier, ident)
+    del pilote.triggers[ident]  # supprimé hors des commandes
+    masque = _executer(atelier, "atelier_agent_masquer", {"agent": ident})
+    assert masque.statut == FAIT, masque.charge
+    assert agents_exposes(atelier.app.state.settings) == []
+
+
+def test_supprimer_depuis_la_vue_agents_efface_l_exposition(
+    atelier: Any, pilote: FauxPilote, cle_du_proprietaire: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcp_gateway.atelier import pilote_client
+
+    ident = _creer(atelier)
+    _exposer(atelier, ident)
+
+    async def supprimer(settings: Any, chemin: str) -> dict[str, Any]:
+        return {"ok": True}
+
+    monkeypatch.setattr(pilote_client, "pilote_delete", supprimer)
+    monkeypatch.setattr(atelier.app.state, "use_fake", False)
+    r = atelier.delete(f"/v1/agent/{ident}", headers={"Authorization": f"Bearer {cle_du_proprietaire}"})
+    assert r.status_code == 200, r.text
+    assert _registre(atelier).lire(ident) == {}
