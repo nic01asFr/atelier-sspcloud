@@ -67,6 +67,14 @@ export function createAutomatesActions(ctx) {
   async function agir(id, geste) {
     const fiche = (state.automates?.automates || []).find((a) => a.id === id);
     const agent = id.replace(/^trigger\./, "");
+    if (geste === "jetons") {
+      // Le panneau seulement : rien n'est appelé. Le fermer efface la valeur
+      // d'un jeton tout juste émis, qui ne se montre qu'une fois.
+      state.jetonsOuverts = state.jetonsOuverts === id ? "" : id;
+      state.jetonNeuf = null;
+      renderAgent();
+      return;
+    }
     if (geste === "exposer" && fiche?.agent) {
       // Rendre un agent appelable de l'extérieur engage autant que l'activer.
       const ok = confirmer(
@@ -88,6 +96,55 @@ export function createAutomatesActions(ctx) {
       } else {
         await api.agirSurAutomate(id, geste);
       }
+      S.setError(state, "");
+      await rafraichir();
+    } catch (err) {
+      erreur(err);
+    } finally {
+      state.automateEnCours = "";
+      renderAgent();
+    }
+  }
+
+  /** Émet un jeton qui n'ouvre que cet agent ; sa valeur n'est gardée que pour l'afficher une fois. */
+  async function emettreJeton(id, libelle, duree) {
+    const texte = String(libelle || "").trim();
+    if (!texte) {
+      S.setError(state, "Un libellé est requis : il dit à qui le jeton est confié.");
+      return renderAgent();
+    }
+    const agent = id.replace(/^trigger\./, "");
+    state.automateEnCours = id;
+    renderAgent();
+    try {
+      const corps = await api.executerCommande("atelier_agent_jeton_emettre", {
+        agent,
+        libelle: texte,
+        duree_jours: Number(duree) || 30,
+      });
+      const r = corps?.resultat || {};
+      state.jetonNeuf = { id, valeur: r.jeton || "", outil: r.outil || "", note: r.note || "" };
+      S.setError(state, "");
+      await rafraichir();
+    } catch (err) {
+      erreur(err);
+    } finally {
+      state.automateEnCours = "";
+      renderAgent();
+    }
+  }
+
+  /** Révoquer coupe ceux qui s'en servent : on le dit avant. */
+  async function revoquerJeton(id, ident, libelle) {
+    const ok = confirmer(
+      `Révoquer le jeton « ${libelle || ident} » ? Ce qui s’en sert ne pourra plus lancer l’agent.`
+    );
+    if (!ok) return;
+    const agent = id.replace(/^trigger\./, "");
+    state.automateEnCours = id;
+    renderAgent();
+    try {
+      await api.executerCommande("atelier_agent_jeton_revoquer", { agent, ident });
       S.setError(state, "");
       await rafraichir();
     } catch (err) {
@@ -136,6 +193,8 @@ export function createAutomatesActions(ctx) {
     rafraichirEtRendre,
     choisirGardien,
     agir,
+    emettreJeton,
+    revoquerJeton,
     couper,
     arreter,
     ouvrirProposition,

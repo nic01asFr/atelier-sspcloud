@@ -373,7 +373,11 @@ function renderHome(state, actions, automates) {
   autoSec.appendChild(lead);
   const conteneur = document.createElement("div");
   if (state.automates) {
-    listeAutomates(conteneur, state.automates, { actions: automates, enCours: state.automateEnCours });
+    listeAutomates(conteneur, state.automates, {
+      actions: automates,
+      enCours: state.automateEnCours,
+      jetons: { ouvert: state.jetonsOuverts || "", neuf: state.jetonNeuf || null },
+    });
   } else {
     const p = document.createElement("p");
     p.className = "empty-hint";

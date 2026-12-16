@@ -208,7 +208,116 @@ const LIBELLES_GESTES = {
   activer: "Activer",
   exposer: "Exposer comme outil",
   masquer: "Ne plus exposer",
+  jetons: "Jetons",
 };
+
+const DUREES_JETON = [7, 30, 90];
+
+/**
+ * Le panneau des jetons d'un agent : ceux qui vivent, l'émission, et la valeur
+ * d'un jeton neuf, montrée une seule fois.
+ */
+function panneauJetons(a, { actions, neuf, occupe }) {
+  const div = document.createElement("div");
+  div.className = "automate-jetons";
+  const intro = document.createElement("p");
+  intro.className = "agent-note";
+  intro.textContent =
+    `Un jeton n’ouvre que l’outil ${a.outil || ""} de la passerelle : le lister, l’appeler, ` +
+    "lire les exécutions qu’il a lancées. Rien d’autre." +
+    (a.expose && a.active ? "" : " Sans effet tant que l’agent n’est pas exposé et activé.");
+  div.appendChild(intro);
+
+  if (neuf && neuf.id === a.id && neuf.valeur) {
+    const bloc = document.createElement("div");
+    bloc.className = "jeton-neuf";
+    const titre = document.createElement("strong");
+    titre.textContent = "Nouveau jeton : copiez-le maintenant, il ne sera plus affiché.";
+    bloc.appendChild(titre);
+    const ligne = document.createElement("div");
+    ligne.className = "jeton-neuf-ligne";
+    const champ = document.createElement("input");
+    champ.type = "text";
+    champ.readOnly = true;
+    champ.value = neuf.valeur;
+    champ.className = "jeton-valeur";
+    champ.setAttribute("aria-label", "Valeur du jeton");
+    champ.addEventListener("click", (e) => {
+      e.stopPropagation();
+      champ.select();
+    });
+    ligne.appendChild(champ);
+    const copier = bouton("Copier", "primary btn-sm", async () => {
+      try {
+        await navigator.clipboard.writeText(neuf.valeur);
+        copier.textContent = "Copié";
+      } catch {
+        champ.select();
+      }
+    });
+    ligne.appendChild(copier);
+    bloc.appendChild(ligne);
+    const usage = document.createElement("pre");
+    usage.className = "jeton-usage";
+    usage.textContent = JSON.stringify(
+      { url: `${globalThis.location?.origin || ""}/mcp`, headers: { Authorization: "Bearer <le jeton>" } },
+      null,
+      2
+    );
+    bloc.appendChild(usage);
+    div.appendChild(bloc);
+  }
+
+  const jetons = a.jetons || [];
+  if (!jetons.length) {
+    div.appendChild(vide("Aucun jeton pour cet agent."));
+  } else {
+    const ul = document.createElement("ul");
+    ul.className = "jetons-liste";
+    for (const j of jetons) {
+      const li = document.createElement("li");
+      const t = document.createElement("span");
+      const fin = new Date(j.expire_le);
+      const quand = Number.isNaN(fin.getTime()) ? String(j.expire_le || "") : fin.toLocaleDateString("fr-FR");
+      t.textContent = `${j.libelle} · expire le ${quand}`;
+      li.appendChild(t);
+      li.appendChild(bouton("Révoquer", "ghost btn-sm", () => actions.revoquerJeton?.(a.id, j.ident, j.libelle), occupe));
+      ul.appendChild(li);
+    }
+    div.appendChild(ul);
+  }
+
+  const form = document.createElement("form");
+  form.className = "jeton-form";
+  const libelle = document.createElement("input");
+  libelle.type = "text";
+  libelle.maxLength = 60;
+  libelle.placeholder = "Libellé : à qui il est confié";
+  libelle.setAttribute("aria-label", "Libellé du jeton");
+  const duree = document.createElement("select");
+  duree.setAttribute("aria-label", "Durée du jeton");
+  for (const n of DUREES_JETON) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = `${n} jours`;
+    if (n === 30) o.selected = true;
+    duree.appendChild(o);
+  }
+  const emettre = document.createElement("button");
+  emettre.type = "submit";
+  emettre.className = "ghost btn-sm";
+  emettre.textContent = "Émettre";
+  emettre.disabled = !!occupe;
+  emettre.title = "Réservé à vous.";
+  form.append(libelle, duree, emettre);
+  form.addEventListener("click", (e) => e.stopPropagation());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    actions.emettreJeton?.(a.id, libelle.value, Number(duree.value));
+  });
+  div.appendChild(form);
+  return div;
+}
 
 function point(ton, titre) {
   const el = document.createElement("span");
@@ -497,7 +606,7 @@ export function ficheGardien(corps, g, { actions, enCours = "", maintenant } = {
  * `actions.agir(id, geste)`, `actions.choisirGardien(nom)`. `pilote` faux :
  * les gestes sur les tâches de wikichat sont masqués (rien pour les porter).
  */
-export function listeAutomates(conteneur, donnees, { actions, enCours = "", maintenant } = {}) {
+export function listeAutomates(conteneur, donnees, { actions, enCours = "", maintenant, jetons = {} } = {}) {
   conteneur.innerHTML = "";
   const automates = donnees?.automates || [];
   const pilote = !!donnees?.sources?.pilote;
@@ -552,8 +661,10 @@ export function listeAutomates(conteneur, donnees, { actions, enCours = "", main
     for (const geste of a.gestes || []) {
       if (a.genre === "trigger" && !pilote) continue;
       if (a.genre === "gardien" && geste === "couper") continue; // depuis sa fiche seulement
+      const libelle =
+        geste === "jetons" && (a.jetons || []).length ? `Jetons (${a.jetons.length})` : LIBELLES_GESTES[geste] || geste;
       const b = bouton(
-        LIBELLES_GESTES[geste] || geste,
+        libelle,
         geste === "activer" ? "primary btn-sm" : "ghost btn-sm",
         () => actions.agir(a.id, geste),
         occupe
@@ -563,6 +674,10 @@ export function listeAutomates(conteneur, donnees, { actions, enCours = "", main
       btns.appendChild(b);
     }
     li.appendChild(btns);
+    if (a.agent && jetons.ouvert === a.id) {
+      li.classList.add("avec-jetons");
+      li.appendChild(panneauJetons(a, { actions, neuf: jetons.neuf, occupe }));
+    }
     ul.appendChild(li);
   }
   conteneur.appendChild(ul);
