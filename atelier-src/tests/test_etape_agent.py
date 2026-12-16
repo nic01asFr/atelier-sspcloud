@@ -95,9 +95,10 @@ def test_un_agent_en_delai_fait_echouer_l_etape() -> None:
     appels = Appels()
     definition = _definition(suite=True)
     executeur, issue = _suspendre(appels, definition)
-    fin = asyncio.run(executeur.resume(definition, issue.state, _resultat(etat="delai")))
+    fin = asyncio.run(executeur.resume(definition, issue.state, {**_resultat(etat="delai"), "erreur": "durée dépassée (1200 s)"}))
     assert fin.status == "failed"
     assert "delai" in (fin.state.error or "")
+    assert "durée dépassée (1200 s)" in (fin.state.error or "")
     assert appels.outils == []
 
 
@@ -245,3 +246,77 @@ def test_une_attente_d_agent_ne_previent_personne(tmp_path: Any, monkeypatch: py
     monde.fins["lc-1"] = _resultat()
     asyncio.run(monde.service.lancement_fini("lc-1"))
     assert envois == []
+
+
+# ── L'Atelier branche l'étape sur son lanceur ────────────────────────────────
+
+import time  # noqa: E402
+
+from mcp_gateway.atelier.etape_agent import resultat_du_lancement  # noqa: E402
+from mcp_gateway.atelier.lancements import Lancement  # noqa: E402
+
+
+def test_resultat_du_lancement_a_la_forme_de_la_note() -> None:
+    l = Lancement(
+        id="lc-9",
+        origine="agent:agent-bati-3d",
+        acteur="composition:r1",
+        projet="bati-3d",
+        conversation="conv-9",
+        etat="fini",
+        texte="x" * 5000,
+        fin={"modeles": ["qwen4-35b-moe"], "tours": 7, "duree_ms": 61400},
+        conclusion={"livre": False},
+    )
+    resultat = resultat_du_lancement(l)
+    assert {"etat", "conversation", "lancement", "texte", "conclusion", "modeles", "tours", "duree_s"} <= set(resultat)
+    assert resultat["lancement"] == "lc-9" and resultat["conversation"] == "conv-9"
+    assert len(resultat["texte"]) == 4000
+    assert resultat["modeles"] == ["qwen4-35b-moe"] and resultat["tours"] == 7 and resultat["duree_s"] == 61
+    for etat in ("en_cours", "en_attente"):
+        l.etat = etat
+        assert resultat_du_lancement(l) is None
+    assert resultat_du_lancement(None) is None
+
+
+def test_une_composition_lance_l_agent_et_reprend_seule(
+    atelier: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from mcp_gateway.atelier import agents_lancement
+    from mcp_gateway.atelier.etape_agent import brancher_l_etape_agent
+    from test_agents_lancement import _agent
+    from test_commandes_agents import FauxPilote, _brancher
+
+    _brancher(atelier, FauxPilote())
+    monkeypatch.setattr(agents_lancement, "modeles_de_l_api", lambda s, en_direct: ["qwen4-35b-moe"])
+    monkeypatch.setattr(agents_lancement, "modeles_des_fournisseurs", lambda s, en_direct: [])
+    (atelier.app.state.settings.projects_dir / "bati-3d").mkdir(parents=True)
+    ident = _agent(atelier)
+
+    # En mode factice la passerelle ne démarre pas : son service est monté ici,
+    # et branché dans la boucle de l'application, comme `gateway_startup` le fait.
+    async def aucun_outil(nom: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        return {"content": []}
+
+    service = CompositionService(connect(tmp_path / "g.db"), aucun_outil)
+    atelier.app.state.compositions = service
+
+    async def brancher() -> None:
+        brancher_l_etape_agent(atelier.app)
+
+    atelier.portal.call(brancher)
+    comp = service.create_composition(_definition(agent=ident).to_dict())
+
+    run = atelier.portal.call(service.execute, comp["id"], {"rnb": RNB})
+    lanceur = atelier.app.state.lancements
+    lancement = next(l for l in lanceur.tous() if l.acteur == f"composition:{run['run_id']}")
+    assert lancement.origine == f"agent:{ident}"
+    lanceur.attendre(lancement.id, 10)
+
+    limite = time.monotonic() + 5
+    while service.get_run(run["run_id"])["status"] != "completed" and time.monotonic() < limite:
+        time.sleep(0.05)
+    fini = service.get_run(run["run_id"])
+    assert fini["status"] == "completed", fini
+    assert fini["output"]["etat"] == "fini"
+    assert fini["output"]["lancement"] == lancement.id

@@ -165,6 +165,10 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
     )
     mcp_holder["mcp"] = app.state.mcp
     app.state.compositions.bind_call_tool(composition_tool_call)
+    # L'étape `agent` des compositions : lancer par l'Atelier, reprendre à la fin.
+    from mcp_gateway.atelier.etape_agent import brancher_l_etape_agent
+
+    brancher_l_etape_agent(app)
 
     async def _probe() -> None:
         app.state.upstream_status = await app.state.pool.startup()

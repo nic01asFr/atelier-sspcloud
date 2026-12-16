@@ -327,6 +327,8 @@ class DurableCompositionExecutor:
                     f"Étape « {step_id} » : l'agent {agent_de(step)} a fini en {etat or 'état inconnu'}"
                     f" (lancement {resultat.get('lancement') or '?'})"
                 )
+                if str(resultat.get("erreur") or "").strip():
+                    erreur += f" : {str(resultat['erreur']).strip()[:300]}"
                 state.step_status[step_id] = "failed"
                 state.suspension = None
                 state.current_step_id = None

@@ -488,6 +488,9 @@ class Lanceur:
         self.avis: Any = None
         # Le relais vers le lanceur (`relais_au_lanceur`), posé par l'application.
         self.relais: Any = None
+        # Appelés une fois à chaque fin d'un lancement (jamais pour « en attente ») :
+        # une composition qui attend cet agent reprend (`etape_agent.py`).
+        self.fins: list[Any] = []
 
     # ── stockage ────────────────────────────────────────────────────────
 
@@ -1086,6 +1089,7 @@ class Lanceur:
         self._avertir(lancement)
         with self._verrou:
             self._fils.pop(identifiant, None)
+        self._finir(lancement)
 
     def _avertir(self, lancement: Lancement) -> None:
         """Dit à la personne qu'un agent a fini ou s'est arrêté. Ne lève jamais."""
@@ -1095,6 +1099,14 @@ class Lanceur:
             self.avis(lancement)
         except Exception:  # noqa: BLE001 — prévenir ne doit jamais faire échouer le lancement
             log.exception("avis du lancement %s non rendu", lancement.id)
+
+    def _finir(self, lancement: Lancement) -> None:
+        """Prévient chaque écouteur de fin. Un écouteur en panne n'arrête pas les autres."""
+        for ecouteur in list(self.fins):
+            try:
+                ecouteur(lancement)
+            except Exception:  # noqa: BLE001 — la fin du lancement est déjà écrite
+                log.exception("écouteur de fin du lancement %s en panne", lancement.id)
 
     def _couper(self, identifiant: str) -> None:
         lancement = self.lire(identifiant)
@@ -1147,6 +1159,8 @@ class Lanceur:
                     lancement.conclusion = {"erreur": f"{type(exc).__name__}: {exc}"}
                     self._ecrire(lancement)
             self._journaliser(lancement, ARRETE)
+            # Pas de tour pour le dire : c'est ici que le lancement finit.
+            self._finir(lancement)
         return lancement
 
     def reprendre_apres_veille(self, conversation: str, message: str, on_event: Any = None) -> bool:
