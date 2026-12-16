@@ -190,7 +190,9 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
   - Une exécution d'autrui répond comme une exécution inconnue. Prompts et ressources sont vides, tout autre outil est refusé.
 - Le lancement porte l'acteur `jeton:<libellé>`.
 - Au plus 3 exécutions en cours par jeton, et 10 jetons vivants par agent.
-- Supprimer un agent révoque ses jetons. Une modification par un modèle ne les révoque pas : ils restent sans effet tant que l'agent n'est pas réexposé.
+- Supprimer un agent révoque ses jetons : seule la personne supprime un agent qui en a. Une modification par un modèle ne les révoque pas : ils restent sans effet tant que l'agent n'est pas réexposé.
+- Un jeton ne s'émet que depuis la vue Agents : par une proposition « À valider » acceptée, sa valeur ne reviendrait pas à l'écran.
+- Un jeton d'agent ne ferme ni ne reprend aucune session MCP. Une exécution restée en cours plus d'un jour ne compte plus dans son plafond.
 - Points du §6 tranchés pour ce lot : pas de quota horaire, seulement le plafond d'exécutions en cours ; le résultat ne contient que le texte de l'agent, sans adresse de téléchargement des fichiers.
 
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.
