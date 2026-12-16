@@ -131,3 +131,117 @@ def test_une_etape_agent_sans_agent_est_refusee_a_la_validation() -> None:
     with pytest.raises(ValueError):
         definition.validate_durable()
     assert any("agent requis" in e for e in validate_for_promotion(definition))
+
+
+# ── Le service reprend les exécutions qui attendent un agent ─────────────────
+
+from mcp_gateway.compositions.service import CompositionService  # noqa: E402
+from mcp_gateway.db import connect  # noqa: E402
+
+
+class Monde:
+    """Un service réel sur une base neuve ; un lanceur et un registre faux."""
+
+    def __init__(self, tmp_path: Any, *, trois_parametres: bool = False) -> None:
+        self.lances: list[tuple[str, dict[str, Any], str]] = []
+        self.fins: dict[str, dict[str, Any]] = {}
+        self.outils: list[tuple[str, dict[str, Any], Any]] = []
+
+        if trois_parametres:
+            async def outil(nom: str, arguments: dict[str, Any], session_id: Any = None) -> dict[str, Any]:
+                self.outils.append((nom, arguments, session_id))
+                return {"content": [{"type": "text", "text": "noté"}]}
+        else:
+            async def outil(nom: str, arguments: dict[str, Any]) -> dict[str, Any]:  # type: ignore[misc]
+                self.outils.append((nom, arguments, None))
+                return {"content": [{"type": "text", "text": "noté"}]}
+
+        self.service = CompositionService(connect(tmp_path / "g.db"), outil)
+        self.service.brancher_les_agents(self.lancer, self.fins.get)
+        comp = self.service.create_composition(_definition(suite=True).to_dict())
+        self.comp_id = comp["id"]
+
+    async def lancer(self, ident: str, valeurs: dict[str, Any], acteur: str) -> dict[str, Any]:
+        self.lances.append((ident, valeurs, acteur))
+        return {"lancement": "lc-1", "conversation": "conv-1"}
+
+    def executer(self, session_id: Any = None) -> dict[str, Any]:
+        return asyncio.run(self.service.execute(self.comp_id, {"rnb": RNB}, session_id=session_id))
+
+    def statut(self, run_id: str) -> str:
+        return self.service.get_run(run_id)["status"]
+
+
+def test_le_lancement_porte_l_execution_en_acteur(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    assert run["status"] == "suspended"
+    assert monde.lances == [("agent-bati-3d", {"rnb": RNB}, f"composition:{run['run_id']}")]
+
+
+def test_la_fin_du_lancement_reprend_l_execution(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    assert asyncio.run(monde.service.lancement_fini("lc-1")) == []
+    monde.fins["lc-1"] = _resultat(texte="maquette")
+    assert asyncio.run(monde.service.lancement_fini("lc-1")) == [run["run_id"]]
+    assert monde.statut(run["run_id"]) == "completed"
+    assert [o[:2] for o in monde.outils] == [("noter", {"texte": "maquette"})]
+
+
+def test_un_lancement_deja_fini_a_l_attente_reprend_tout_de_suite(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    monde.fins["lc-1"] = _resultat(etat="echec")
+    run = monde.executer()
+    assert run["status"] == "failed"
+    assert monde.statut(run["run_id"]) == "failed"
+
+
+def test_la_relecture_reprend_les_attentes_finies(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    monde.fins["lc-1"] = _resultat()
+    assert asyncio.run(monde.service.reprendre_les_agents_finis()) == [run["run_id"]]
+    assert monde.statut(run["run_id"]) == "completed"
+
+
+def test_une_reprise_manuelle_d_une_etape_agent_est_refusee(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    with pytest.raises(RuntimeError) as e:
+        asyncio.run(monde.service.resume(run["run_id"], _resultat()))
+    assert "reprend seule" in str(e.value)
+    assert monde.statut(run["run_id"]) == "suspended"
+    assert monde.outils == []
+
+
+def test_deux_avis_de_fin_ne_jouent_la_suite_qu_une_fois(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    monde.executer()
+    monde.fins["lc-1"] = _resultat()
+
+    async def deux() -> None:
+        await asyncio.gather(monde.service.lancement_fini("lc-1"), monde.service.reprendre_les_agents_finis())
+
+    asyncio.run(deux())
+    assert len(monde.outils) == 1
+
+
+def test_la_reprise_garde_la_session_de_l_appelant(tmp_path: Any) -> None:
+    monde = Monde(tmp_path, trois_parametres=True)
+    monde.executer(session_id="session-restreinte")
+    monde.fins["lc-1"] = _resultat()
+    asyncio.run(monde.service.lancement_fini("lc-1"))
+    assert monde.outils[0][2] == "session-restreinte"
+
+
+def test_une_attente_d_agent_ne_previent_personne(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import mcp_gateway.notifications as notifications
+
+    envois: list[Any] = []
+    monkeypatch.setattr(notifications, "prevenir", lambda *a, **k: envois.append((a, k)))
+    monde = Monde(tmp_path)
+    monde.executer()
+    monde.fins["lc-1"] = _resultat()
+    asyncio.run(monde.service.lancement_fini("lc-1"))
+    assert envois == []
