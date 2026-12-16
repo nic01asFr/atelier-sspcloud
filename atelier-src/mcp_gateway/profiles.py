@@ -13,7 +13,7 @@ from mcp_gateway.catalog import Catalog
 from mcp_gateway.registry import list_registry_servers, registry_pool_key
 from mcp_gateway.server_enable import filter_enabled_org, is_registry_enabled
 
-_ALLOWLIST_KINDS = frozenset({"upstream", "registry", "composition"})
+_ALLOWLIST_KINDS = frozenset({"upstream", "registry", "composition", "agent"})
 
 ProfileKind = Literal["org", "custom"]
 WEB_UI_SESSION = "web-ui"

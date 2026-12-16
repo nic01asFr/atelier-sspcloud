@@ -170,4 +170,14 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
 - La reprise manuelle (`gateway_resume_composition`) d'une étape `agent` est refusée : seul le lancement dit ce que l'agent a rendu.
 - Limite connue : abandonner l'exécution n'arrête pas l'agent déjà lancé.
 
+**Lot 3 livré (16/12).**
+- La personne expose un agent depuis la vue Automates (« Exposer comme outil », avec confirmation). La commande `atelier_agent_exposer` lui est réservée ; `atelier_agent_masquer` est permise à tous.
+- L'agent devient l'outil `agent_<id>` de la passerelle : l'identifiant perd son préfixe `agent-` et ses tirets deviennent `_` (`agent-bati-3d` → `agent_bati_3d`). Deux agents ne peuvent pas avoir le même nom d'outil.
+- Son schéma d'entrée est celui de ses paramètres, et sa description celle de l'agent, relevée à l'exposition.
+- L'appel vérifie les valeurs, crée l'exécution `agent:<id>` et répond tout de suite : `{execution, statut, lancement, conversation, voir, suivi}`. Des valeurs fausses ou un agent masqué entre-temps ne créent rien.
+- Le suivi passe par `gateway_composition_run_status(execution)`. Cette composition n'est pas enregistrée : elle se reconstruit à la reprise.
+- Un agent exposé mais non activé reste listé ; l'appel est alors refusé par la règle du lot 2.
+- Toute modification par un modèle retire l'exposition, comme elle désactive l'agent.
+- Limite connue : les exécutions `agent:<id>` n'apparaissent pas dans la liste des exécutions de l'écran des compositions. Leur conversation, elle, est visible comme les autres.
+
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.

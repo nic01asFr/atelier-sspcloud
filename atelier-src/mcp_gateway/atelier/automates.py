@@ -261,8 +261,16 @@ async def vue_des_gardiens(lecteur: LecteurGardiens, journal: Any) -> dict[str, 
 # ── Toutes les tâches automatiques, une seule liste ───────────────────────
 
 
-def _triggers(inventaire: list[dict[str, Any]], pilote: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Triggers de wikichat : l'inventaire des gardiens et le pilote, fusionnés par id."""
+def _triggers(
+    inventaire: list[dict[str, Any]], pilote: dict[str, Any] | None, exposes: set[str] | None = None
+) -> list[dict[str, Any]]:
+    """Triggers de wikichat : l'inventaire des gardiens et le pilote, fusionnés par id.
+
+    `exposes` : les agents que la personne a exposés comme outils de la passerelle.
+    """
+    from mcp_gateway.atelier.agents_parametres import nom_d_outil
+
+    exposes = exposes or set()
     par_id: dict[str, dict[str, Any]] = {}
     for a in inventaire:
         if a.get("genre") != "trigger":
@@ -301,6 +309,8 @@ def _triggers(inventaire: list[dict[str, Any]], pilote: dict[str, Any] | None) -
             )
             fiche["titre"] = agent.get("name") or fiche.get("titre") or ident
             fiche["agent"] = True
+            fiche["expose"] = ident in exposes
+            fiche["outil"] = nom_d_outil(ident)
             fiche["active"] = bool(agent.get("enabled"))
             fiche["derniere"] = agent.get("lastFired") or fiche.get("derniere")
             fiche["prochaine_texte"] = agent.get("next")
@@ -334,6 +344,9 @@ def _triggers(inventaire: list[dict[str, Any]], pilote: dict[str, Any] | None) -
         elif fiche.get("etat") in (None, "", "coupe"):
             fiche["etat"] = "actif"
         fiche["gestes"] = ["lancer", "couper"] if fiche.get("active", True) else ["activer"]
+        if fiche.get("agent"):
+            # Exposer est réservé à la personne (commande réservée) ; masquer, permis à tous.
+            fiche["gestes"].append("masquer" if fiche.get("expose") else "exposer")
     return sorted(par_id.values(), key=lambda f: str(f.get("titre") or "").lower())
 
 
@@ -444,7 +457,13 @@ def _gardiens_comme_automates(vue: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 async def liste_des_automates(
-    lecteur: LecteurGardiens, journal: Any, apps: Any, pilote: dict[str, Any] | None, pilote_note: str = ""
+    lecteur: LecteurGardiens,
+    journal: Any,
+    apps: Any,
+    pilote: dict[str, Any] | None,
+    pilote_note: str = "",
+    *,
+    exposes: set[str] | None = None,
 ) -> dict[str, Any]:
     vue = await vue_des_gardiens(lecteur, journal)
     inventaire_brut = await lecteur.lire("/automates") if vue.get("joignable") else None
@@ -458,7 +477,7 @@ async def liste_des_automates(
         notes.append(pilote_note)
     automates = (
         _gardiens_comme_automates(vue)
-        + _triggers(inventaire, pilote)
+        + _triggers(inventaire, pilote, exposes)
         + _routines(inventaire)
         + _creations(apps, inventaire)
     )
@@ -544,7 +563,16 @@ def construire_le_routeur(app: Any) -> APIRouter:
     @router.get("/automates")
     async def automates(_qui: str = Depends(qui)) -> dict[str, Any]:
         pilote, note = await lire_le_pilote()
-        return await liste_des_automates(lecteur(), journal(), getattr(app.state, "apps", None), pilote, note)
+        from mcp_gateway.atelier.agents_parametres import agents_exposes
+
+        try:
+            exposes = {e["agent"] for e in agents_exposes(app.state.settings)}
+        except Exception:  # noqa: BLE001 — la vue reste lisible sans cette information
+            log.exception("agents exposés illisibles")
+            exposes = set()
+        return await liste_des_automates(
+            lecteur(), journal(), getattr(app.state, "apps", None), pilote, note, exposes=exposes
+        )
 
     @router.post("/automates/action")
     async def geste(corps: CorpsGeste, acteur: str = Depends(qui)) -> dict[str, Any]:

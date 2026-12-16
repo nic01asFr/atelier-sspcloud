@@ -137,6 +137,45 @@ def remplir(consigne: str, schema: dict[str, Any] | None, valeurs: dict[str, Any
     return texte
 
 
+PREFIXE_D_OUTIL = "agent_"
+LONGUEUR_D_UN_NOM_D_OUTIL = 64
+
+
+_NOM_D_OUTIL = re.compile(r"^agent_[a-z0-9]+(?:_[a-z0-9]+)*$")
+
+
+def nom_d_outil_valide(nom: str) -> bool:
+    """Sans `__` ni préfixe seul : sinon l'outil imiterait un outil amont `agent__x`."""
+    return len(nom) <= LONGUEUR_D_UN_NOM_D_OUTIL and bool(_NOM_D_OUTIL.match(nom))
+
+
+def nom_d_outil(ident: str) -> str:
+    """`agent-bati-3d` → `agent_bati_3d` : le préfixe des agents n'est pas doublé."""
+    return PREFIXE_D_OUTIL + ident.removeprefix("agent-").replace("-", "_")
+
+
+def agents_exposes(settings: Any) -> list[dict[str, Any]]:
+    """Les agents que la personne a exposés : `{agent, outil, description, schema}`.
+
+    Lu dans les fichiers de l'Atelier seulement : la liste des outils ne fait
+    pas appel au Pilote. Activé ou non, un agent exposé est listé ; l'appel
+    refuse un agent que la personne n'a pas activé (lot 2).
+    """
+    sortie = []
+    for ident, propre in RegistreDesParametres(settings).tous().items():
+        if propre.get("expose") is not True:
+            continue
+        sortie.append(
+            {
+                "agent": ident,
+                "outil": nom_d_outil(ident),
+                "description": str(propre.get("description") or ""),
+                "schema": propre.get("parametres") or {"type": "object", "properties": {}, "additionalProperties": False},
+            }
+        )
+    return sortie
+
+
 class RegistreDesParametres:
     """Paramètres et durée de chaque agent, un fichier JSON en 0600 par agent."""
 
@@ -159,19 +198,45 @@ class RegistreDesParametres:
         return donnees if isinstance(donnees, dict) else {}
 
     def ecrire(self, ident: str, contenu: dict[str, Any]) -> None:
+        """Écrit le fichier entier : un champ absent de `contenu` est effacé.
+
+        L'exposition (§4.4) n'est écrite que vraie : un agent recréé ou réécrit
+        sans elle n'est plus exposé.
+        """
         chemin = self._chemin(ident)
         self.dossier.mkdir(parents=True, exist_ok=True)
+        donnees: dict[str, Any] = {"parametres": contenu.get("parametres"), "duree_min": contenu.get("duree_min")}
+        if contenu.get("expose") is True:
+            donnees["expose"] = True
+            donnees["description"] = str(contenu.get("description") or "")
         provisoire = chemin.with_suffix(".json.tmp")
         fd = os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(
-                {"parametres": contenu.get("parametres"), "duree_min": contenu.get("duree_min")},
-                f,
-                ensure_ascii=False,
-                indent=2,
-            )
+            json.dump(donnees, f, ensure_ascii=False, indent=2)
         os.chmod(provisoire, 0o600)
         os.replace(provisoire, chemin)
+
+    def ranger(self, ident: str, contenu: dict[str, Any]) -> None:
+        """Écrit, ou supprime le fichier quand il n'y a plus rien à garder."""
+        if contenu.get("parametres") is None and contenu.get("duree_min") is None and contenu.get("expose") is not True:
+            self.supprimer(ident)
+        else:
+            self.ecrire(ident, contenu)
+
+    def tous(self) -> dict[str, dict[str, Any]]:
+        """Chaque agent qui a un fichier, par identifiant ; un fichier illisible est sauté."""
+        sortie: dict[str, dict[str, Any]] = {}
+        try:
+            fichiers = sorted(self.dossier.glob("*.json"))
+        except OSError:
+            return sortie
+        for chemin in fichiers:
+            ident = chemin.stem
+            if _IDENT.match(ident):
+                lu = self.lire(ident)
+                if lu:
+                    sortie[ident] = lu
+        return sortie
 
     def supprimer(self, ident: str) -> None:
         try:

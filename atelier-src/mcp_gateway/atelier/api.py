@@ -3041,9 +3041,18 @@ def build_app(
     ) -> dict[str, Any]:
         if app.state.use_fake:
             raise HTTPException(503, "wikichat pilote not available in fake harness mode")
-        from mcp_gateway.atelier.pilote_client import pilote_delete
+        from mcp_gateway.atelier import pilote_client
+        from mcp_gateway.atelier.agents_parametres import RegistreDesParametres
+        from mcp_gateway.atelier.commandes.modele import Refus
 
-        return await pilote_delete(settings, f"/pilote/api/agent/{agent_id}")
+        retour = await pilote_client.pilote_delete(settings, f"/pilote/api/agent/{agent_id}")
+        # Comme `atelier_agent_supprimer` : paramètres et exposition partent avec
+        # l'agent, sinon son outil resterait listé sans qu'on puisse le retirer.
+        try:
+            RegistreDesParametres(settings).supprimer(agent_id)
+        except Refus:
+            pass
+        return retour
 
     app.include_router(router)
     from mcp_gateway.atelier.push_routes import construire_le_routeur_push

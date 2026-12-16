@@ -6,7 +6,7 @@ import logging
 import re
 import sqlite3
 import uuid
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Iterable
 
 from mcp_gateway.compositions.executor import (
     CompositionDefinition,
@@ -26,6 +26,31 @@ log = logging.getLogger(__name__)
 # La session de qui a lancé l'exécution, gardée dans une attente d'agent pour
 # que la suite joue sous son profil. Jamais rendue : `_sans_session`.
 _SESSION = "_session"
+
+# Une exécution lancée par l'outil `agent_<id>` (docs/vision/agents-parametres.md,
+# §4.4) : sa composition n'est pas enregistrée, elle se reconstruit à la demande.
+PREFIXE_AGENT = "agent:"
+
+
+def definition_d_agent(
+    ident: str, cles: Iterable[str], schema: dict[str, Any] | None = None
+) -> CompositionDefinition:
+    """La composition implicite d'un agent exposé : une étape `agent`, chaque entrée citée."""
+    return CompositionDefinition.from_dict(
+        {
+            "name": f"Agent {ident}",
+            "description": f"Lancement de l'agent {ident} par son outil",
+            "input_schema": schema or {"type": "object", "properties": {}},
+            "steps": [
+                {
+                    "step_id": "agent",
+                    "type": "agent",
+                    "agent": ident,
+                    "parameters": {cle: "${input.%s}" % cle for cle in cles},
+                }
+            ],
+        }
+    )
 
 
 def _sans_session(suspension: Any) -> Any:
@@ -152,6 +177,7 @@ class CompositionService:
         # L'étape `agent` : branchée par l'Atelier (`etape_agent.py`), absente sinon.
         self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
         self._lire_un_lancement: Callable[[str], dict[str, Any] | None] | None = None
+        self._agents_exposes: Callable[[], list[dict[str, Any]]] | None = None
 
     # ── l'étape agent ───────────────────────────────────────────────────
 
@@ -159,11 +185,57 @@ class CompositionService:
         self,
         lancer: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]],
         lire: Callable[[str], dict[str, Any] | None],
+        exposes: Callable[[], list[dict[str, Any]]] | None = None,
     ) -> None:
         """`lancer(ident, valeurs, acteur)` lance l'agent ; `lire(lancement)` rend
-        le résultat de l'étape quand le lancement est fini, None sinon."""
+        le résultat de l'étape quand le lancement est fini, None sinon ;
+        `exposes()` les agents que la personne a exposés comme outils
+        (`{agent, outil, description, schema}`)."""
         self._lancer_un_agent = lancer
         self._lire_un_lancement = lire
+        self._agents_exposes = exposes
+
+    def agents_exposes(self) -> list[dict[str, Any]]:
+        if self._agents_exposes is None:
+            return []
+        try:
+            return [e for e in self._agents_exposes() if isinstance(e, dict) and e.get("agent") and e.get("outil")]
+        except Exception:  # noqa: BLE001 — une liste illisible n'emporte pas celle des outils
+            log.exception("agents exposés illisibles")
+            return []
+
+    def agent_pour_l_outil(self, nom: str) -> str | None:
+        return next((str(e["agent"]) for e in self.agents_exposes() if e["outil"] == nom), None)
+
+    async def executer_l_agent(
+        self, ident: str, valeurs: Any, session_id: str | None = None
+    ) -> dict[str, Any]:
+        """Une exécution de la composition implicite de l'agent ; répond dès la suspension.
+
+        `KeyError` si l'agent n'est pas (ou plus) exposé, `EntreesInvalides` si
+        les valeurs ne suivent pas ses paramètres : dans les deux cas, rien
+        n'est écrit ni lancé.
+        """
+        fiche = next((e for e in self.agents_exposes() if e["agent"] == ident), None)
+        if fiche is None:
+            raise KeyError(f"agent non exposé : {ident}")
+        if self._lancer_un_agent is None:
+            raise RuntimeError("aucun agent ne peut être lancé ici")
+        schema = fiche.get("schema") or {}
+        entrees = valider_les_entrees(schema, valeurs or {}, inconnus_refuses=True, strict=True)
+        definition = definition_d_agent(ident, list(entrees), schema)
+        comp_id = PREFIXE_AGENT + ident
+        run_id = new_run_id()
+        self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(entrees)))
+        outcome = await DurableCompositionExecutor(
+            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+        ).run(definition, entrees)
+        log_audit(
+            self.db,
+            "composition.run",
+            {"run_id": run_id, "composition_id": comp_id, "status": outcome.status},
+        )
+        return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
 
     def _lanceur_pour(self, run_id: str) -> Any:
         """Le lanceur que l'exécuteur appelle : l'exécution en acteur du lancement."""
@@ -247,7 +319,7 @@ class CompositionService:
             return None
         session_id = suspension.get(_SESSION)
         comp_id = row["composition_id"]
-        definition = self._load_definition(comp_id)
+        definition = self._load_definition(comp_id, state.inputs, reprise=True)
         self._update_run(run_id, "running", state)
         # Tout ce qui suit est couvert : une exécution passée « running » que
         # rien ne finit n'est plus jamais relue, elle resterait bloquée.
@@ -344,7 +416,17 @@ class CompositionService:
             return None
         return self._row_to_detail(dict(row))
 
-    def _load_definition(self, comp_id: str) -> CompositionDefinition:
+    def _load_definition(
+        self, comp_id: str, entrees: dict[str, Any] | None = None, *, reprise: bool = False
+    ) -> CompositionDefinition:
+        if comp_id.startswith(PREFIXE_AGENT):
+            # Seulement pour reprendre une exécution déjà lancée par l'outil :
+            # `execute("agent:<id>")` lancerait sinon un agent non exposé.
+            if not reprise:
+                raise KeyError(comp_id)
+            # Reconstruite des entrées de l'exécution : la liste des agents
+            # exposés peut avoir changé, ou n'être pas encore branchée.
+            return definition_d_agent(comp_id[len(PREFIXE_AGENT):], list(entrees or {}))
         row = self.db.execute(
             "SELECT definition_json FROM compositions WHERE id = ?", (comp_id,)
         ).fetchone()
@@ -606,8 +688,8 @@ class CompositionService:
             raise RuntimeError(f"Run {run_id} n'est pas suspendu (status={row['status']})")
 
         comp_id = row["composition_id"]
-        definition = self._load_definition(comp_id)
         state = RunState.from_dict(json.loads(row["state_json"]))
+        definition = self._load_definition(comp_id, state.inputs, reprise=True)
         if (state.suspension or {}).get("reason") == "agent":
             # Le résultat d'un agent vient de son lancement, pas d'un appelant :
             # sinon n'importe qui inventerait ce que l'agent a rendu.
@@ -706,6 +788,8 @@ class CompositionService:
         if not row:
             return None
         data = dict(row)
+        if not data.get("composition_name") and str(data.get("composition_id") or "").startswith(PREFIXE_AGENT):
+            data["composition_name"] = "Agent " + str(data["composition_id"])[len(PREFIXE_AGENT):]
         data["state"] = json.loads(data.pop("state_json"))
         if isinstance(data["state"], dict) and "suspension" in data["state"]:
             data["state"]["suspension"] = _sans_session(data["state"]["suspension"])

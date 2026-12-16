@@ -17,6 +17,35 @@ from mcp_gateway.upstream.pool import UpstreamPool
 
 _META_INPUT_SCHEMAS = {t["name"]: t.get("inputSchema") for t in META_TOOLS}
 
+_A_PROPOS_D_UN_AGENT = (
+    " — Agent de l'Atelier : l'appel le lance et répond tout de suite avec l'exécution, "
+    "le lancement et la conversation ; gateway_composition_run_status(run_id=<execution>) "
+    "donne son résultat quand il a fini."
+)
+
+
+def outils_d_agents(compositions: Any) -> list[dict[str, Any]]:
+    """Les agents que la personne a exposés, en outils `agent_<id>` (agents-parametres §4.4)."""
+    lister = getattr(compositions, "agents_exposes", None)
+    if lister is None:
+        return []
+    outils = []
+    for e in lister():
+        outils.append(
+            {
+                "name": e["outil"],
+                "source": "agents",
+                "kind": "agent",
+                "description": (e.get("description") or e["agent"]) + _A_PROPOS_D_UN_AGENT,
+                "online": True,
+                "agent": e["agent"],
+                "inputSchema": e.get("schema") or {"type": "object", "properties": {}},
+                "title": f"Agent {e['agent']}",
+                "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True},
+            }
+        )
+    return outils
+
 
 def aggregate_tools_for_profile(
     *,
@@ -155,6 +184,13 @@ def aggregate_tools_for_profile(
             item["inputSchema"] = schema
         apply_tool_hints(item)
         tools.append(item)
+
+    agents = outils_d_agents(compositions)
+    if agents:
+        sources.append(
+            {"id": "agents", "name": "Agents", "kind": "agents", "prefix": "agent", "tools": len(agents), "online": True}
+        )
+        tools.extend(agents)
 
     return {
         "bundle_id": bundle_id,

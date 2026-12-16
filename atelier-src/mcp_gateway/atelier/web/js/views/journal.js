@@ -36,6 +36,8 @@ const COMMANDES = {
   atelier_agent_supprimer: ["a supprimé un agent", "supprimer un agent"],
   atelier_agent_activer: ["a activé l’agent", "activer l’agent"],
   atelier_agent_desactiver: ["a désactivé l’agent", "désactiver l’agent"],
+  atelier_agent_exposer: ["a exposé l’agent comme outil", "exposer l’agent comme outil"],
+  atelier_agent_masquer: ["a retiré l’agent des outils", "retirer l’agent des outils"],
   atelier_connecteur_ajouter: ["a ajouté le connecteur", "ajouter le connecteur"],
   atelier_connecteur_retirer: ["a retiré le connecteur", "retirer le connecteur"],
   atelier_connecteur_choisir: ["a choisi les connecteurs d’un projet", "choisir les connecteurs d’un projet"],

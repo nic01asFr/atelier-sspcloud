@@ -36,7 +36,11 @@ from typing import Any
 
 from mcp_gateway.atelier import projets_aide
 from mcp_gateway.atelier.agents_parametres import (
+    LONGUEUR_D_UN_NOM_D_OUTIL,
     RegistreDesParametres,
+    agents_exposes,
+    nom_d_outil,
+    nom_d_outil_valide,
     obligatoires_sans_defaut,
     schema_des_parametres,
     verifier_la_consigne,
@@ -54,6 +58,8 @@ SUPPRIMER = "atelier_agent_supprimer"
 ACTIVER = "atelier_agent_activer"
 DESACTIVER = "atelier_agent_desactiver"
 LANCER = "atelier_agent_lancer"
+EXPOSER = "atelier_agent_exposer"
+MASQUER = "atelier_agent_masquer"
 
 A_LA_DEMANDE = "0 0 31 2 *"
 PREFIXE_ID = "agent-"
@@ -471,7 +477,8 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         agent = await agent_existant(args)
         ident = str(agent["id"])
         actuelle = {**definition_du_pilote(agent), "parametres": None, "duree_min": None}
-        actuelle.update({k: v for k, v in registre.lire(ident).items() if k in _CHAMPS_DE_L_ATELIER})
+        propre = registre.lire(ident)
+        actuelle.update({k: v for k, v in propre.items() if k in _CHAMPS_DE_L_ATELIER})
         voulue = dict(actuelle)
         if "nom" in args:
             voulue["nom"] = texte(args, "nom", requis=True, maximum=80)
@@ -504,28 +511,50 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         # Un modèle qui change un agent actif le désactive : la personne
         # réactive en connaissance de la nouvelle définition.
         actif = actuelle["actif"] and ctx.est_la_personne
+        # De même pour l'exposition comme outil (§4.6) : la personne réexpose.
+        etait_expose = propre.get("expose") is True
+        expose = etait_expose and ctx.est_la_personne
         if apres or actif != actuelle["actif"]:
             await ecrire_au_pilote(charge_pilote(ident, voulue, actif=actif))
-        if any(k in apres for k in _CHAMPS_DE_L_ATELIER):
-            if voulue["parametres"] is None and voulue["duree_min"] is None:
-                registre.supprimer(ident)
-            else:
-                registre.ecrire(ident, {"parametres": voulue["parametres"], "duree_min": voulue["duree_min"]})
+        if (
+            any(k in apres for k in _CHAMPS_DE_L_ATELIER)
+            or expose != etait_expose
+            or (expose and any(k in apres for k in ("description", "nom")))
+        ):
+            registre.ranger(
+                ident,
+                {
+                    "parametres": voulue["parametres"],
+                    "duree_min": voulue["duree_min"],
+                    "expose": expose,
+                    "description": voulue["description"] or voulue["nom"],
+                },
+            )
         relu_ = await relu(ident)
         if relu_.get("enabled") and not actif:
             await pilote().ecrire(f"/pilote/api/agent/{ident}/toggle", {})
             relu_ = await relu(ident)
         desactive = actuelle["actif"] and not bool(relu_.get("enabled"))
+        masque = etait_expose and not expose
         resume = ", ".join(sorted(apres)) or "déjà ainsi"
         if desactive:
             resume += " ; désactivé : la personne le réactive"
+        if masque:
+            resume += " ; n'est plus exposé comme outil : la personne le réexpose"
         inverse: dict[str, Any] | None = None
         if avant:
             inverse = {"agent": ident, **avant}
             if inverse.get("horaire") is None and "horaire" in avant:
                 inverse["horaire"] = "manuel"
         return Effet(
-            charge={"agent": ident, "modifie": sorted(apres), "avant": avant, "apres": apres, "desactive": desactive},
+            charge={
+                "agent": ident,
+                "modifie": sorted(apres),
+                "avant": avant,
+                "apres": apres,
+                "desactive": desactive,
+                "masque": masque,
+            },
             objet_id=ident,
             titre="Agent modifié" if apres else "Agent inchangé",
             resume=resume,
@@ -715,6 +744,94 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         )
     )
 
+    # ── Exposer comme outil, masquer ────────────────────────────────────
+
+    def exposition(voulu: bool) -> Any:
+        async def executer(ctx: Contexte, args: dict[str, Any]) -> Effet:
+            ident = texte(args, "agent", requis=True, maximum=64) or ""
+            propre = registre.lire(ident) if _ID.match(ident) else {}
+            etait = propre.get("expose") is True
+            try:
+                agent = await agent_existant(args)
+            except Refus:
+                # Un agent supprimé hors des commandes laisse son exposition :
+                # la masquer doit rester possible, sinon l'outil ne part plus.
+                if voulu or not etait or ident in await agents_du_pilote():
+                    raise
+                agent = {"id": ident, "name": ident, "desc": propre.get("description") or ""}
+            ident = str(agent["id"])
+            definition = definition_du_pilote(agent)
+            outil = nom_d_outil(ident)
+            if voulu:
+                if not nom_d_outil_valide(outil):
+                    raise Refus(
+                        f"le nom d'outil {outil} n'est pas admis : lettres et chiffres séparés par un seul _, "
+                        f"{LONGUEUR_D_UN_NOM_D_OUTIL} caractères au plus"
+                    )
+                autre = next(
+                    (e["agent"] for e in agents_exposes(settings) if e["outil"] == outil and e["agent"] != ident),
+                    None,
+                )
+                if autre:
+                    raise Refus(f"le nom d'outil {outil} est déjà celui de l'agent {autre} : masquez-le d'abord")
+            registre.ranger(
+                ident,
+                {**propre, "expose": voulu, "description": definition["description"] or definition["nom"]},
+            )
+            if (registre.lire(ident).get("expose") is True) != voulu:
+                raise Refus(f"l'exposition de {ident} n'a pas été écrite")
+            change = etait != voulu
+            return Effet(
+                charge={"agent": ident, "outil": outil, "expose": voulu, "change": change},
+                objet_id=ident,
+                titre=("Agent exposé" if voulu else "Agent masqué") if change else "Agent inchangé",
+                resume=(
+                    f"outil {outil} de la passerelle ; il ne part que s'il est activé"
+                    if voulu
+                    else f"l'outil {outil} n'est plus proposé"
+                ),
+                voir=voir(ident),
+                preuve={"outil": outil, "expose": voulu, "actif": definition["actif"]},
+                avant={"expose": etait},
+                apres={"expose": voulu},
+                inverse_arguments={"agent": ident} if change else None,
+            )
+
+        return executer
+
+    catalogue.ajouter(
+        Commande(
+            nom=EXPOSER,
+            description=(
+                "Expose un agent comme outil agent_<id> de la passerelle : un client l'appelle avec ses "
+                "paramètres. Réservée à la personne : un modèle ne l'appelle jamais."
+            ),
+            objet="agent",
+            classe=RESERVEE,
+            inverse=MASQUER,
+            regles=[
+                "jamais par un modèle",
+                "un nom d'outil n'appartient qu'à un agent",
+                "une modification par un modèle retire l'exposition",
+            ],
+            executer=exposition(True),
+            schema=schema_agent,
+            exposee_mcp=False,
+        )
+    )
+    catalogue.ajouter(
+        Commande(
+            nom=MASQUER,
+            description="Retire un agent de la liste d'outils de la passerelle. Permis à tous.",
+            objet="agent",
+            classe=REVERSIBLE,
+            inverse=EXPOSER,
+            regles=["l'annulation (réexposer) est réservée à la personne", "les lancements déjà partis continuent"],
+            executer=exposition(False),
+            schema=schema_agent,
+        )
+    )
+
     # ── Lancer avec des valeurs ─────────────────────────────────────────
 
     async def apercu_du_lancement(ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
@@ -786,7 +903,9 @@ __all__ = [
     "ACTIVER",
     "CREER",
     "DESACTIVER",
+    "EXPOSER",
     "LANCER",
+    "MASQUER",
     "MODIFIER",
     "SUPPRIMER",
     "definition_du_pilote",

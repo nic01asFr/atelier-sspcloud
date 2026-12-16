@@ -65,14 +65,26 @@ export function createAutomatesActions(ctx) {
 
   /** `id` : `gardien.<nom>`, `controle.<id>` ou `trigger.<id>`. */
   async function agir(id, geste) {
+    const fiche = (state.automates?.automates || []).find((a) => a.id === id);
+    const agent = id.replace(/^trigger\./, "");
+    if (geste === "exposer" && fiche?.agent) {
+      // Rendre un agent appelable de l'extérieur engage autant que l'activer.
+      const ok = confirmer(
+        `Exposer « ${fiche.titre || agent} » comme outil ${fiche.outil || ""} ? ` +
+          "Les clients de la passerelle pourront le lancer avec ses paramètres, dans son budget. " +
+          "Il ne part que s’il est activé."
+      );
+      if (!ok) return;
+    }
     state.automateEnCours = id;
     renderAgent();
     try {
-      const fiche = (state.automates?.automates || []).find((a) => a.id === id);
       if (geste === "activer" && fiche?.agent && api.executerCommande) {
         // Un agent du Pilote s'active par la commande réservée : elle vérifie
         // aussi qu'il a un budget lisible avant de le laisser partir seul.
-        await api.executerCommande("atelier_agent_activer", { agent: id.replace(/^trigger\./, "") });
+        await api.executerCommande("atelier_agent_activer", { agent });
+      } else if ((geste === "exposer" || geste === "masquer") && fiche?.agent && api.executerCommande) {
+        await api.executerCommande(geste === "exposer" ? "atelier_agent_exposer" : "atelier_agent_masquer", { agent });
       } else {
         await api.agirSurAutomate(id, geste);
       }
