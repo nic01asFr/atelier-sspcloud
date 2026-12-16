@@ -61,7 +61,9 @@ def brancher_l_etape_agent(app: Any) -> None:
     async def lancer(ident: str, valeurs: dict[str, Any], acteur: str) -> dict[str, Any]:
         from mcp_gateway.atelier.agents_lancement import lancer_l_agent
 
-        lancement = await lancer_l_agent(app, ident, valeurs, acteur=acteur)
+        # Pas d'aperçu ni de confirmation dans une composition : ce qui en tient
+        # lieu est l'activation, réservée à la personne (§4.6).
+        lancement = await lancer_l_agent(app, ident, valeurs, acteur=acteur, exiger_actif=True)
         return {"lancement": lancement.id, "conversation": lancement.conversation}
 
     def lire(identifiant: str) -> dict[str, Any] | None:
@@ -72,12 +74,26 @@ def brancher_l_etape_agent(app: Any) -> None:
     def a_la_fin(lancement: Any) -> None:
         # Seuls les agents du Pilote sont lancés par une étape ; le fil du
         # lanceur n'est pas celui du service : la reprise passe par sa boucle.
+        # Pendant l'arrêt, rien : l'exécution reste en attente, et la relecture
+        # du prochain démarrage la reprend (pas de reprise sur une base qui ferme).
         if not str(lancement.origine or "").startswith("agent:") or boucle.is_closed():
             return
-        asyncio.run_coroutine_threadsafe(service.lancement_fini(lancement.id), boucle)
+        if getattr(app.state, "arret_en_cours", False):
+            return
+        futur = asyncio.run_coroutine_threadsafe(service.lancement_fini(lancement.id), boucle)
+        futur.add_done_callback(_journaliser_l_echec)
 
     lanceur.fins.append(a_la_fin)
-    boucle.create_task(service.reprendre_les_agents_finis())
+    # La relecture des attentes n'est pas lancée ici : les serveurs d'outils ne
+    # sont pas encore connectés. `gateway_runtime` l'appelle après eux.
+
+
+def _journaliser_l_echec(futur: Any) -> None:
+    if futur.cancelled():
+        return
+    erreur = futur.exception()
+    if erreur is not None:
+        log.error("reprise après la fin d'un agent en panne : %r", erreur)
 
 
 __all__ = ["brancher_l_etape_agent", "resultat_du_lancement"]

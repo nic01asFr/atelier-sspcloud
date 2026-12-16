@@ -106,10 +106,18 @@ def _tenir_le_budget(lanceur: Any, ident: str, budget: dict[str, Any]) -> None:
             raise Refus(f"{ident} est en pause entre deux lancements : réessayez dans {int(pause - ecoule) + 1} s")
 
 
-async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dict[str, Any], str, dict[str, Any]]:
-    """La demande au lanceur, l'avertissement sur le modèle et le budget ; `Refus` sinon."""
+async def preparer_le_lancement(
+    app: Any, ident: str, valeurs: Any, *, exiger_actif: bool = False
+) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    """La demande au lanceur, l'avertissement sur le modèle et le budget ; `Refus` sinon.
+
+    `exiger_actif` : sans aperçu confirmé (une étape de composition), seul un
+    agent que la personne a activé part.
+    """
     settings = app.state.settings
     definition = definition_du_pilote(await _agent_du_pilote(app, ident))
+    if exiger_actif and not definition.get("actif"):
+        raise Refus(f"{ident} n'est pas activé : seule la personne peut l'activer pour qu'une composition le lance")
     projet = _projet_de(settings, definition["dossier"])
     propre = RegistreDesParametres(settings).lire(ident)
     schema = propre.get("parametres") or {}
@@ -139,9 +147,11 @@ async def preparer_le_lancement(app: Any, ident: str, valeurs: Any) -> tuple[dic
     return demande, avertissement, definition["budget"]
 
 
-async def lancer_l_agent(app: Any, ident: str, valeurs: Any, *, acteur: str, demandeur: str = "") -> Any:
+async def lancer_l_agent(
+    app: Any, ident: str, valeurs: Any, *, acteur: str, demandeur: str = "", exiger_actif: bool = False
+) -> Any:
     """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon."""
-    demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs)
+    demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs, exiger_actif=exiger_actif)
     # Revérifié sans attente avant de lancer : un lancement concurrent, entré
     # pendant la vérification du modèle, compte. `lancer` est synchrone.
     _tenir_le_budget(app.state.lancements, ident, budget)

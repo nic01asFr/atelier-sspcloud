@@ -206,7 +206,7 @@ class CompositionService:
             return []
         repris = []
         for run_id, attendu in self._attentes_d_agent():
-            if attendu == lancement and await self._reprendre_sur_agent(run_id, lancement, resultat):
+            if attendu == lancement and await self._reprendre_sans_lever(run_id, lancement, resultat):
                 repris.append(run_id)
         return repris
 
@@ -215,9 +215,17 @@ class CompositionService:
         repris = []
         for run_id, attendu in self._attentes_d_agent():
             resultat = self._fin_connue(attendu)
-            if resultat is not None and await self._reprendre_sur_agent(run_id, attendu, resultat):
+            if resultat is not None and await self._reprendre_sans_lever(run_id, attendu, resultat):
                 repris.append(run_id)
         return repris
+
+    async def _reprendre_sans_lever(self, run_id: str, lancement: str, resultat: dict[str, Any]) -> bool:
+        """Une exécution en panne ne prive pas les suivantes de leur reprise."""
+        try:
+            return await self._reprendre_sur_agent(run_id, lancement, resultat) is not None
+        except Exception:  # noqa: BLE001
+            log.exception("reprise de %s après %s", run_id, lancement)
+            return False
 
     async def _reprendre_sur_agent(
         self, run_id: str, lancement: str, resultat: dict[str, Any]
@@ -241,22 +249,25 @@ class CompositionService:
         comp_id = row["composition_id"]
         definition = self._load_definition(comp_id)
         self._update_run(run_id, "running", state)
+        # Tout ce qui suit est couvert : une exécution passée « running » que
+        # rien ne finit n'est plus jamais relue, elle resterait bloquée.
         try:
             outcome = await DurableCompositionExecutor(
                 self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
             ).resume(definition, state, resultat)
-        except Exception as exc:  # noqa: BLE001 — l'exécution ne doit pas rester « running »
+            log_audit(
+                self.db,
+                "composition.resume",
+                {"run_id": run_id, "composition_id": comp_id, "status": outcome.status, "lancement": lancement},
+            )
+            return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
+        except Exception as exc:  # noqa: BLE001
             log.exception("reprise de %s après %s", run_id, lancement)
             state.error = f"{type(exc).__name__}: {exc}"
             state.suspension = None
+            state.current_step_id = None
             self._update_run(run_id, "failed", state)
             return self._run_result(run_id, comp_id, "failed", state)
-        log_audit(
-            self.db,
-            "composition.resume",
-            {"run_id": run_id, "composition_id": comp_id, "status": outcome.status, "lancement": lancement},
-        )
-        return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
 
     async def _apres_le_pas(
         self, run_id: str, comp_id: str, status: str, state: RunState, session_id: str | None
@@ -563,8 +574,9 @@ class CompositionService:
 
         appelant = self._appelant(session_id)
         if definition.has_suspending_steps():
+            # Sans exécution enregistrée, rien ne reprendrait : pas d'agent lancé.
             outcome = await DurableCompositionExecutor(
-                appelant, lancer_agent=self._lanceur_pour(run_id)
+                appelant, lancer_agent=self._lanceur_pour(run_id) if persist else None
             ).run(definition, inputs)
             state = outcome.state
             status = outcome.status

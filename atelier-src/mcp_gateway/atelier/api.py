@@ -748,6 +748,9 @@ def build_app(
                 app.state.notifieur.surveiller_les_alertes(lire_les_alertes)
             )
         yield
+        # Un agent qui finit pendant l'arrêt ne reprend pas sa composition ici
+        # (`etape_agent.py`) : le prochain démarrage le fera.
+        app.state.arret_en_cours = True
         # Les tours en cours finissent avant l'extinction (borné par `arret_attente_s`).
         if settings.arret_attente_s > 0:
             await attendre_les_tours(

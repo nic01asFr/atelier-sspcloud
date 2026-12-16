@@ -287,11 +287,13 @@ def test_une_composition_lance_l_agent_et_reprend_seule(
     from test_agents_lancement import _agent
     from test_commandes_agents import FauxPilote, _brancher
 
-    _brancher(atelier, FauxPilote())
+    pilote = FauxPilote()
+    _brancher(atelier, pilote)
     monkeypatch.setattr(agents_lancement, "modeles_de_l_api", lambda s, en_direct: ["qwen4-35b-moe"])
     monkeypatch.setattr(agents_lancement, "modeles_des_fournisseurs", lambda s, en_direct: [])
     (atelier.app.state.settings.projects_dir / "bati-3d").mkdir(parents=True)
     ident = _agent(atelier)
+    pilote.triggers[ident]["enabled"] = True  # l'activation, geste de la personne
 
     # En mode factice la passerelle ne démarre pas : son service est monté ici,
     # et branché dans la boucle de l'application, comme `gateway_startup` le fait.
@@ -320,3 +322,135 @@ def test_une_composition_lance_l_agent_et_reprend_seule(
     assert fini["status"] == "completed", fini
     assert fini["output"]["etat"] == "fini"
     assert fini["output"]["lancement"] == lancement.id
+
+
+# ── Corrections de la relecture ──────────────────────────────────────────────
+
+
+def test_les_etats_finaux_suivent_ceux_du_lanceur() -> None:
+    from mcp_gateway.atelier import lancements
+    from mcp_gateway.compositions.executor import ETATS_FINAUX_D_AGENT
+
+    assert ETATS_FINAUX_D_AGENT == {
+        lancements.FINI, lancements.ECHEC, lancements.DELAI, lancements.ARRETE, lancements.INTERROMPU
+    }
+
+
+def test_la_session_ne_sort_jamais(tmp_path: Any) -> None:
+    monde = Monde(tmp_path, trois_parametres=True)
+    run = monde.executer(session_id="session-secrete")
+    vues = [run, monde.service.get_run(run["run_id"])]
+    vues += monde.service.list_runs(include_state=True) + monde.service.list_runs()
+    assert "session-secrete" not in repr(vues)
+
+
+def test_sans_persistance_aucun_agent_n_est_lance(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = asyncio.run(monde.service.execute(monde.comp_id, {"rnb": RNB}, persist=False))
+    assert run["status"] == "failed"
+    assert monde.lances == []
+
+
+def test_une_ligne_illisible_n_arrete_pas_la_relecture(tmp_path: Any) -> None:
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    monde.service.db.execute(
+        "INSERT INTO composition_runs (id, composition_id, status, state_json) VALUES ('casse', ?, 'suspended', '{pas du json')",
+        (monde.comp_id,),
+    )
+    monde.service.db.commit()
+    monde.fins["lc-1"] = _resultat()
+    assert asyncio.run(monde.service.reprendre_les_agents_finis()) == [run["run_id"]]
+
+
+def test_une_reprise_en_panne_ne_laisse_pas_l_execution_en_cours(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp_gateway.compositions import service as module
+
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    monde.fins["lc-1"] = _resultat()
+
+    def panne(*a: Any, **k: Any) -> None:
+        raise RuntimeError("journal en panne")
+
+    monkeypatch.setattr(module, "log_audit", panne)
+    asyncio.run(monde.service.lancement_fini("lc-1"))
+    assert monde.statut(run["run_id"]) == "failed"
+
+
+class FauxEtat:
+    pass
+
+
+class FausseApp:
+    def __init__(self, service: Any, lanceur: Any) -> None:
+        self.state = FauxEtat()
+        self.state.compositions = service
+        self.state.lancements = lanceur
+
+
+class FauxLanceurDeFin:
+    def __init__(self) -> None:
+        self.fins: list[Any] = []
+
+    def lire(self, ident: str) -> Any:
+        return None
+
+
+def test_le_branchement_ne_reprend_rien_avant_la_passerelle(tmp_path: Any) -> None:
+    # Les serveurs d'outils se connectent après le branchement : une reprise
+    # lancée là ferait échouer l'étape suivante. La relecture vient après eux.
+    from mcp_gateway.atelier.etape_agent import brancher_l_etape_agent
+
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    lanceur = FauxLanceurDeFin()
+    fin = Lancement(id="lc-1", origine="agent:agent-bati-3d", acteur="x", projet="p", etat="fini")
+    lanceur.lire = lambda ident: fin  # type: ignore[method-assign]
+    app = FausseApp(monde.service, lanceur)
+
+    async def brancher() -> None:
+        brancher_l_etape_agent(app)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(brancher())
+    assert monde.statut(run["run_id"]) == "suspended"
+
+
+def test_pendant_l_arret_la_fin_d_un_agent_ne_reprend_rien(tmp_path: Any) -> None:
+    from mcp_gateway.atelier.etape_agent import brancher_l_etape_agent
+
+    monde = Monde(tmp_path)
+    run = monde.executer()
+    lanceur = FauxLanceurDeFin()
+    app = FausseApp(monde.service, lanceur)
+    fin = Lancement(id="lc-1", origine="agent:agent-bati-3d", acteur="x", projet="p", etat="fini")
+    lanceur.lire = lambda ident: fin  # type: ignore[method-assign]
+
+    async def scenario() -> None:
+        brancher_l_etape_agent(app)
+        app.state.arret_en_cours = True
+        lanceur.fins[0](fin)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(scenario())
+    assert monde.statut(run["run_id"]) == "suspended"
+
+
+def test_une_etape_agent_ne_lance_qu_un_agent_active(atelier: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp_gateway.atelier import agents_lancement
+    from mcp_gateway.atelier.commandes.modele import Refus
+    from test_agents_lancement import FauxLanceur, _agent
+    from test_commandes_agents import FauxPilote, _brancher
+
+    pilote = FauxPilote()
+    _brancher(atelier, pilote)
+    atelier.app.state.lancements = FauxLanceur()
+    monkeypatch.setattr(agents_lancement, "modeles_de_l_api", lambda s, en_direct: ["qwen4-35b-moe"])
+    monkeypatch.setattr(agents_lancement, "modeles_des_fournisseurs", lambda s, en_direct: [])
+    (atelier.app.state.settings.projects_dir / "bati-3d").mkdir(parents=True)
+    ident = _agent(atelier)
+    with pytest.raises(Refus) as e:
+        asyncio.run(agents_lancement.lancer_l_agent(atelier.app, ident, {"rnb": RNB}, acteur="composition:r", exiger_actif=True))
+    assert "activ" in str(e.value)
+    assert atelier.app.state.lancements.demandes == []

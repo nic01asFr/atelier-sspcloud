@@ -172,6 +172,12 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
 
     async def _probe() -> None:
         app.state.upstream_status = await app.state.pool.startup()
+        # Les exécutions dont l'agent a fini pendant l'arrêt : après la
+        # connexion des serveurs, que leurs étapes suivantes appellent.
+        try:
+            await app.state.compositions.reprendre_les_agents_finis()
+        except Exception:  # noqa: BLE001 — le démarrage continue
+            log.exception("attentes d'agent non relues au démarrage")
         from mcp_gateway.atelier.mcp_sync import noter_les_sondes
         await asyncio.to_thread(noter_les_sondes, atelier_settings, app.state.upstream_status)
 
