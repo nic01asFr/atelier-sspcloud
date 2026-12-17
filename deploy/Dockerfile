@@ -13,7 +13,7 @@ ARG CODE_SERVER_VERSION=4.135.0
 ARG WIKICHAT_DEPOT=https://github.com/nic01asFr/wikichat.git
 # Un commit, pas une branche : le build du jour est celui d'hier. Pour avancer,
 # remplacer le SHA par celui d'un wikichat éprouvé (`--build-arg WIKICHAT_REF=…`).
-ARG WIKICHAT_REF=818e94054338947bfb9db04e2d79bac848cab21a
+ARG WIKICHAT_REF=70b5b11110d1a7aa74dfadd224c574c2aed5b22b
 ARG GIT_SHA=
 
 USER root
