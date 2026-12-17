@@ -538,33 +538,6 @@ async def _pilote(app: Any, methode: str, chemin: str) -> Any:
     return await pilote_post(settings, chemin, {})
 
 
-async def _lancer_l_agent_du_trigger(
-    app: Any, cible: str, acteur: str, origine: str, objet: dict[str, Any]
-) -> dict[str, Any] | None:
-    """« Lancer maintenant » d'un agent du Pilote : par `lancer_l_agent`, au nom de qui clique.
-
-    Rend le lancement, ou None quand cette voie ne sait pas lancer ce trigger
-    (agent inconnu, sans projet, Pilote muet) : le `/fire` du Pilote reprend
-    alors, comme avant. Un refus (budget, modèle, paramètre sans valeur) est
-    dit tel quel et ne retombe jamais sur `/fire`.
-    """
-    from mcp_gateway.atelier.agents_lancement import HorsDuChemin, lancer_l_agent
-    from mcp_gateway.atelier.commandes.modele import Refus
-
-    journal = getattr(app.state, "journal_unique", None)
-    try:
-        lancement = await lancer_l_agent(app, cible, {}, acteur=acteur)
-    except HorsDuChemin:
-        return None
-    except Refus as exc:
-        _journaliser(journal, acteur=acteur, origine=origine, objet=objet, geste="lancer",
-                     avant=None, apres={"erreur": str(exc)}, resultat="refus")
-        raise HTTPException(403, str(exc)) from None
-    _journaliser(journal, acteur=acteur, origine=origine, objet=objet, geste="lancer",
-                 avant=None, apres={"lancement": lancement.id}, resultat="fait")
-    return lancement.en_dict()
-
-
 def construire_le_routeur(app: Any) -> APIRouter:
     router = APIRouter(prefix="/v1")
 
@@ -659,10 +632,6 @@ def construire_le_routeur(app: Any) -> APIRouter:
                 _journaliser(journal(), acteur=acteur, origine=origine, objet=objet, geste=nom,
                              avant=None, apres=None, resultat="refus")
                 raise HTTPException(403, "activer une tâche automatique est réservé à la personne")
-            if nom == "lancer":
-                lance = await _lancer_l_agent_du_trigger(app, cible, acteur, origine, objet)
-                if lance is not None:
-                    return {"id": ident, "geste": nom, "lancement": lance}
             if getattr(app.state, "use_fake", False):
                 raise HTTPException(503, "le pilote de wikichat n'est pas branché ici (mode factice)")
             from urllib.parse import quote

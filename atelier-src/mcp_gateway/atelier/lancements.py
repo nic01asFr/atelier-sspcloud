@@ -1661,11 +1661,19 @@ def construire_le_routeur(app: Any) -> Any:
 
             try:
                 l = await lancer_l_agent(
-                    app, agent, {}, acteur=f"automate:{origine}", branche=str(corps.get("branche") or "").strip()
+                    app,
+                    agent,
+                    {},
+                    acteur=f"automate:{origine}",
+                    branche=str(corps.get("branche") or "").strip(),
+                    reglages_du_pilote={
+                        k: corps.get(k) for k in ("nom", "outils", "mode", "mode_de_la_definition", "plafonds")
+                    },
                 )
-            except HorsDuChemin:
-                pass
+            except HorsDuChemin as exc:
+                log.info("lancement de %s par le chemin d'avant : %s", agent, exc)
             except Refus as exc:
+                log.warning("lancement de %s refusé (%s) : %s", agent, origine, exc)
                 return JSONResponse({"statut": REFUSE, "action": None, "erreur": str(exc)}, status_code=403)
             else:
                 return JSONResponse({"statut": FAIT, "action": None, "lancement": l.en_dict()}, status_code=202)

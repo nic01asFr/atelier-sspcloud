@@ -50,7 +50,10 @@
 - [ ] Implémenter ; verts ; `tests/test_lancements*.py` verts.
 - [ ] Commit.
 
-### Task 3: « Lancer maintenant » d'un agent par `lancer_l_agent`
+### Task 3 (abandonnée après relecture) : « Lancer maintenant » d'un agent par `lancer_l_agent`
+
+Ruling : abandonnée. Court-circuiter wikichat perdait sa comptabilité (dernier passage, historique, cooldown) et faisait diverger les deux boutons « Lancer ». La vue Agents garde `/fire`, et le Pilote envoie `agent` (tâche 4).
+
 
 **Files:** Modify `atelier-src/mcp_gateway/atelier/automates.py` (geste `lancer` des triggers); Test `atelier-src/tests/test_lancement_agents_pilote.py`.
 

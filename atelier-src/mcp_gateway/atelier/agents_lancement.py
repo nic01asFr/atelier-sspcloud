@@ -11,8 +11,10 @@ appelle et que l'étape `agent` des compositions appellera (lot 2) :
 5. vérifier que son modèle est servi : refuser plutôt que remplacer ;
 6. lancer par le lanceur de l'Atelier, avec sa durée.
 
-Pas de branche : l'agent travaille dans le dossier du projet, dont il lui faut
-les fichiers non suivis (point ouvert n° 1 de la note).
+Pas de branche par défaut : l'agent travaille dans le dossier du projet, dont
+il lui faut les fichiers non suivis (point ouvert n° 1 de la note). Un tir du
+Pilote (cron, son « Lancer ») apporte la sienne, avec ce que wikichat a tiré de
+la définition (`reglages_du_pilote`).
 """
 
 from __future__ import annotations
@@ -165,15 +167,28 @@ async def lancer_l_agent(
     demandeur: str = "",
     exiger_actif: bool = False,
     branche: str = "",
+    reglages_du_pilote: dict[str, Any] | None = None,
 ) -> Any:
     """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon.
 
     `branche` : celle qu'un tir planifié du Pilote a choisie (J-b3) ; sans elle,
     l'agent travaille dans le dossier du projet.
+
+    `reglages_du_pilote` : ce que wikichat a résolu de la définition du trigger
+    et que l'Atelier ne sait pas relire — les outils en lecture seule
+    (`expandTools` : le Pilote ne montre que la sélection grossière des
+    serveurs), le mode, l'identité wikichat, et la durée quand l'agent n'en
+    déclare pas. La consigne, le modèle, le budget et `duree_min` restent ceux
+    de l'Atelier.
     """
     demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs, exiger_actif=exiger_actif)
     if branche:
         demande["branche"] = branche
+    for cle, valeur in (reglages_du_pilote or {}).items():
+        if cle in ("nom", "outils", "mode", "mode_de_la_definition") and valeur not in (None, "", []):
+            demande[cle] = valeur
+        elif cle == "plafonds" and isinstance(valeur, dict) and "plafonds" not in demande:
+            demande["plafonds"] = dict(valeur)
     # Revérifié sans attente avant de lancer : un lancement concurrent, entré
     # pendant la vérification du modèle, compte. `lancer` est synchrone.
     _tenir_le_budget(app.state.lancements, ident, budget)

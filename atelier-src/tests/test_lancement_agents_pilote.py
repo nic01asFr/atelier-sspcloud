@@ -121,7 +121,33 @@ def test_le_cron_d_un_agent_passe_par_lancer_l_agent(atelier: Any, monde: dict[s
     assert "à ignorer" not in demande["message"]
     assert demande["branche"] == BRANCHE_CRON
     assert demande["_acteur"] == f"automate:{ORIGINE_CRON}"
-    assert "plafonds" not in demande  # la durée vient de l'agent, pas de wikichat
+
+
+def test_le_cron_garde_ce_que_wikichat_a_tire_de_la_definition(atelier: Any, monde: dict[str, Any]) -> None:
+    """Outils en lecture seule (expandTools), mode, identité et durée : wikichat les a résolus.
+
+    Le Pilote ne donne à l'Atelier que la sélection grossière des serveurs ; la
+    prendre ici ouvrirait tout un connecteur à un proposeur en lecture seule.
+    """
+    ident = _agent_sans_parametre(atelier)
+    lecture = ["Read", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
+    r = _poster(
+        atelier, agent=ident, branche=BRANCHE_CRON, nom="rangeur", outils=lecture,
+        mode="plan", mode_de_la_definition=True,
+    )
+    assert r.status_code == 202, r.text
+    demande = monde["lanceur"].demandes[0]
+    assert demande["outils"] == lecture
+    assert demande["mode"] == "plan"
+    assert demande["mode_de_la_definition"] is True
+    assert demande["nom"] == "rangeur"
+    assert demande["plafonds"] == {"duree_s": 300}  # l'agent ne déclare pas de durée
+
+
+def test_la_duree_de_l_agent_l_emporte_sur_celle_de_wikichat(atelier: Any, monde: dict[str, Any]) -> None:
+    ident = _agent_sans_parametre(atelier, duree_min=20)
+    assert _poster(atelier, agent=ident).status_code == 202
+    assert monde["lanceur"].demandes[0]["plafonds"] == {"duree_s": 1200}
 
 
 def test_un_budget_epuise_refuse_le_cron_sans_repli(atelier: Any, reel: Any, monde: dict[str, Any]) -> None:
@@ -159,68 +185,3 @@ def test_sans_agent_rien_ne_change(atelier: Any, reel: Any, monde: dict[str, Any
     assert monde["lanceur"].demandes == []
     assert _avant(reel) == [ORIGINE_CRON]
     assert ident  # l'agent existe, mais rien ne le désigne
-
-
-
-
-# ── Tâche 3 : « Lancer maintenant » de la vue Agents ─────────────────────────
-
-
-def _lancer_depuis_la_vue(atelier: Any, ident: str) -> Any:
-    from test_vue_agents import INTERFACE, _ouvrir_la_session
-
-    _ouvrir_la_session(atelier)
-    return atelier.post("/v1/automates/action", json={"id": f"trigger.{ident}", "geste": "lancer"}, headers=INTERFACE)
-
-
-@pytest.fixture()
-def tirs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Les appels au `/fire` du Pilote : le chemin d'avant."""
-    from mcp_gateway.atelier import automates
-
-    appels: list[str] = []
-
-    async def faux_pilote(app: Any, methode: str, chemin: str) -> Any:
-        appels.append(f"{methode} {chemin}")
-        return {"ok": True}
-
-    monkeypatch.setattr(automates, "_pilote", faux_pilote)
-    return appels
-
-
-def test_lancer_un_agent_depuis_la_vue_passe_par_lancer_l_agent(
-    atelier: Any, monde: dict[str, Any], tirs: list[str]
-) -> None:
-    ident = _agent_sans_parametre(atelier)
-    r = _lancer_depuis_la_vue(atelier, ident)
-    assert r.status_code == 200, r.text
-    assert r.json()["lancement"]["origine"] == f"agent:{ident}"
-    demande = monde["lanceur"].demandes[0]
-    assert demande["_acteur"] == "personne"
-    assert "branche" not in demande  # la personne : dans le dossier du projet
-    assert tirs == []
-    from test_vue_agents import _gestes_au_journal
-
-    gestes = [(e["acteur"], e["action"]["commande"], e["resultat"]) for e in _gestes_au_journal(atelier)]
-    assert ("personne", "automate_lancer", "fait") in gestes
-
-
-def test_un_agent_sans_projet_se_lance_comme_avant(atelier: Any, monde: dict[str, Any], tirs: list[str]) -> None:
-    ident = _agent(atelier, projet=None, nom="Libre", consigne="Ranger.", parametres=None)
-    atelier.app.state.use_fake = False  # le Pilote est le faux `tirs`
-    r = _lancer_depuis_la_vue(atelier, ident)
-    assert r.status_code == 200, r.text
-    assert tirs == [f"POST /pilote/api/agent/{ident}/fire"]
-    assert monde["lanceur"].demandes == []
-
-
-def test_un_budget_epuise_se_dit_dans_la_vue(atelier: Any, monde: dict[str, Any], tirs: list[str]) -> None:
-    from test_commandes_agents import BUDGET
-
-    ident = _agent_sans_parametre(atelier, budget={**BUDGET, "par_jour": 1, "pause_s": 60})
-    assert _lancer_depuis_la_vue(atelier, ident).status_code == 200
-    r = _lancer_depuis_la_vue(atelier, ident)
-    assert r.status_code == 403
-    assert "par jour" in r.json()["detail"]
-    assert tirs == []
-    assert len(monde["lanceur"].demandes) == 1
