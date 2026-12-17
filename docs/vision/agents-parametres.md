@@ -195,4 +195,11 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
 - Un jeton d'agent ne ferme ni ne reprend aucune session MCP. Une exécution restée en cours plus d'un jour ne compte plus dans son plafond.
 - Points du §6 tranchés pour ce lot : pas de quota horaire, seulement le plafond d'exécutions en cours ; le résultat ne contient que le texte de l'agent, sans adresse de téléchargement des fichiers.
 
+**Lancement unique livré (17/12).** Point du §6 « Qui déclenche le cron » tranché : le Pilote de wikichat garde le cron.
+- « Lancer maintenant » dans la vue Agents passe par `lancer_l_agent`, au nom de qui clique, dans le dossier du projet.
+- Quand le Pilote tire un agent (cron ou son propre « Lancer »), sa demande à `POST /v1/lancements` porte `agent: <id>`. L'Atelier lance alors par `lancer_l_agent` avec l'acteur `automate:<origine>` et garde la branche que wikichat a choisie pour un tir planifié.
+- Sur ce chemin, la définition de l'agent fait foi : la consigne remplie avec les valeurs par défaut, le modèle, les outils et la durée (`duree_min`). Le message et la durée envoyés par wikichat sont ignorés.
+- Un refus (budget, modèle, paramètre obligatoire sans valeur) est rendu tel quel, sans repli. Seul un agent que cette voie ne sait pas lancer (inconnu du Pilote, sans projet, Pilote muet) garde le chemin d'avant : c'est le cas des agents MoodBoard, qui n'ont pas de projet.
+- Côté wikichat, l'envoi de `agent` et le suivi à la durée réelle de l'agent font l'objet d'une PR sur son dépôt.
+
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.
