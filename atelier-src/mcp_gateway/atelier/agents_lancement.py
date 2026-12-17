@@ -11,8 +11,10 @@ appelle et que l'étape `agent` des compositions appellera (lot 2) :
 5. vérifier que son modèle est servi : refuser plutôt que remplacer ;
 6. lancer par le lanceur de l'Atelier, avec sa durée.
 
-Pas de branche : l'agent travaille dans le dossier du projet, dont il lui faut
-les fichiers non suivis (point ouvert n° 1 de la note).
+Pas de branche par défaut : l'agent travaille dans le dossier du projet, dont
+il lui faut les fichiers non suivis (point ouvert n° 1 de la note). Un tir du
+Pilote (cron, son « Lancer ») apporte la sienne, avec ce que wikichat a tiré de
+la définition (`reglages_du_pilote`).
 """
 
 from __future__ import annotations
@@ -31,6 +33,15 @@ from mcp_gateway.atelier.models_catalog import modeles_de_l_api, modeles_des_fou
 from mcp_gateway.compositions.entrees import EntreesInvalides, valider_les_entrees
 
 ALIAS = ("", "sonnet", "opus", "haiku")
+
+
+class HorsDuChemin(Refus):
+    """L'agent ne se lance pas par cette voie : inconnu du Pilote, sans projet, ou Pilote muet.
+
+    Seul ce refus laisse un appelant (cron, « Lancer » de la vue Agents) reprendre
+    son chemin d'avant ; un refus ordinaire (valeurs, budget, modèle) ne se
+    contourne jamais.
+    """
 
 
 def origine_de(ident: str) -> str:
@@ -58,15 +69,15 @@ def modele_servi(settings: Any, modele: str) -> tuple[bool, str]:
 async def _agent_du_pilote(app: Any, ident: str) -> dict[str, Any]:
     acces = services_de(app).pilote
     if acces is None:
-        raise Refus("le Pilote de wikichat n'est pas joignable ici : aucun agent ne peut être lancé")
+        raise HorsDuChemin("le Pilote de wikichat n'est pas joignable ici : aucun agent ne peut être lancé")
     try:
         donnees = await acces.lire()
     except Exception as exc:  # noqa: BLE001
-        raise Refus(f"Pilote de wikichat illisible : {type(exc).__name__}: {exc}") from None
+        raise HorsDuChemin(f"Pilote de wikichat illisible : {type(exc).__name__}: {exc}") from None
     for a in (donnees.get("agents") if isinstance(donnees, dict) else None) or []:
         if isinstance(a, dict) and str(a.get("id") or "") == ident:
             return a
-    raise Refus(f"agent inconnu : {ident}")
+    raise HorsDuChemin(f"agent inconnu : {ident}")
 
 
 def _projet_de(settings: Any, dossier: str) -> str:
@@ -75,7 +86,7 @@ def _projet_de(settings: Any, dossier: str) -> str:
     except (ValueError, OSError):
         parties = ()
     if not dossier or not parties:
-        raise Refus("pas encore : un agent sans projet ne se lance pas par cette voie")
+        raise HorsDuChemin("pas encore : un agent sans projet ne se lance pas par cette voie")
     return parties[0]
 
 
@@ -148,10 +159,36 @@ async def preparer_le_lancement(
 
 
 async def lancer_l_agent(
-    app: Any, ident: str, valeurs: Any, *, acteur: str, demandeur: str = "", exiger_actif: bool = False
+    app: Any,
+    ident: str,
+    valeurs: Any,
+    *,
+    acteur: str,
+    demandeur: str = "",
+    exiger_actif: bool = False,
+    branche: str = "",
+    reglages_du_pilote: dict[str, Any] | None = None,
 ) -> Any:
-    """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon."""
+    """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon.
+
+    `branche` : celle qu'un tir planifié du Pilote a choisie (J-b3) ; sans elle,
+    l'agent travaille dans le dossier du projet.
+
+    `reglages_du_pilote` : ce que wikichat a résolu de la définition du trigger
+    et que l'Atelier ne sait pas relire — les outils en lecture seule
+    (`expandTools` : le Pilote ne montre que la sélection grossière des
+    serveurs), le mode, l'identité wikichat, et la durée quand l'agent n'en
+    déclare pas. La consigne, le modèle, le budget et `duree_min` restent ceux
+    de l'Atelier.
+    """
     demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs, exiger_actif=exiger_actif)
+    if branche:
+        demande["branche"] = branche
+    for cle, valeur in (reglages_du_pilote or {}).items():
+        if cle in ("nom", "outils", "mode", "mode_de_la_definition") and valeur not in (None, "", []):
+            demande[cle] = valeur
+        elif cle == "plafonds" and isinstance(valeur, dict) and "plafonds" not in demande:
+            demande["plafonds"] = dict(valeur)
     # Revérifié sans attente avant de lancer : un lancement concurrent, entré
     # pendant la vérification du modèle, compte. `lancer` est synchrone.
     _tenir_le_budget(app.state.lancements, ident, budget)
@@ -163,4 +200,4 @@ async def lancer_l_agent(
     return lancement
 
 
-__all__ = ["lancer_l_agent", "modele_servi", "origine_de", "preparer_le_lancement"]
+__all__ = ["HorsDuChemin", "lancer_l_agent", "modele_servi", "origine_de", "preparer_le_lancement"]

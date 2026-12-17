@@ -195,4 +195,13 @@ Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : l
 - Un jeton d'agent ne ferme ni ne reprend aucune session MCP. Une exécution restée en cours plus d'un jour ne compte plus dans son plafond.
 - Points du §6 tranchés pour ce lot : pas de quota horaire, seulement le plafond d'exécutions en cours ; le résultat ne contient que le texte de l'agent, sans adresse de téléchargement des fichiers.
 
+**Lancement unique livré (17/12).** Point du §6 « Qui déclenche le cron » tranché : le Pilote de wikichat garde le cron, et c'est lui que l'Atelier appelle pour « Lancer maintenant ».
+- Quand le Pilote tire un agent (cron, son « Lancer », ou « Lancer maintenant » de la vue Agents, qui passe par lui), sa demande à `POST /v1/lancements` porte `agent: <id>`. L'Atelier lance alors par `lancer_l_agent`, avec l'acteur `automate:<origine>`.
+- Ce que l'Atelier impose : la consigne remplie avec les valeurs par défaut, le modèle vérifié, le budget de l'agent et sa durée `duree_min`.
+- Ce que wikichat a résolu de la définition et que l'Atelier garde : la branche d'un tir planifié, les outils en lecture seule (`expandTools` ; le Pilote ne montre à l'Atelier que la sélection grossière des serveurs), le mode, l'identité wikichat de l'agent, et la durée quand l'agent n'en déclare pas.
+- Un refus (budget, modèle, paramètre obligatoire sans valeur) est rendu tel quel, sans repli. Seul un agent que cette voie ne sait pas lancer (inconnu du Pilote, sans projet, Pilote muet) garde le chemin d'avant : c'est le cas des agents MoodBoard, qui n'ont pas de projet.
+- La pause entre deux lancements vaut aussi pour un « Lancer » manuel, que le cooldown de wikichat laissait passer.
+- Côté wikichat : envoi de `agent` par les triggers cron, et suivi du lancement jusqu'à la durée retenue par l'Atelier.
+- Limite connue : l'outil `agent_<id>`, les jetons, l'étape `agent` et `atelier_agent_lancer` lancent encore avec la sélection grossière des serveurs, faute de connaître la portée en lecture seule. À corriger en faisant exposer cette portée par le Pilote.
+
 Chaque lot a ses tests rouges d'abord, la suite complète et une vérification sur le pod, avec l'agent bâti 3D comme cas réel : `agent_bati_3d(rnb="NBC3PCQMH64H")`.
