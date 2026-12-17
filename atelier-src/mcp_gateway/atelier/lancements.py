@@ -1651,6 +1651,24 @@ def construire_le_routeur(app: Any) -> Any:
         origine = str(corps.get("origine") or "").strip()[:160]
         if not origine:
             raise HTTPException(422, "origine requise (qui demande ce lancement)")
+        agent = str(corps.pop("agent", None) or "").strip()
+        if agent:
+            # Un trigger d'agent du Pilote (cron, « Lancer » de wikichat) : la
+            # définition de l'agent fait foi, par la même fonction que l'outil,
+            # les jetons et la vue Agents. Seul un agent que cette voie ne sait
+            # pas lancer reprend le chemin d'avant ; un refus ne se contourne pas.
+            from mcp_gateway.atelier.agents_lancement import HorsDuChemin, lancer_l_agent
+
+            try:
+                l = await lancer_l_agent(
+                    app, agent, {}, acteur=f"automate:{origine}", branche=str(corps.get("branche") or "").strip()
+                )
+            except HorsDuChemin:
+                pass
+            except Refus as exc:
+                return JSONResponse({"statut": REFUSE, "action": None, "erreur": str(exc)}, status_code=403)
+            else:
+                return JSONResponse({"statut": FAIT, "action": None, "lancement": l.en_dict()}, status_code=202)
         ctx = Contexte(acteur=f"automate:{origine}", origine=ORIGINE_AUTOMATE, confirme=True)
         reponse = await app.state.commandes.executer(NOM_LANCER, corps, ctx)
         corps_reponse = {"statut": reponse.statut, "action": reponse.action or None}
