@@ -18,7 +18,12 @@ from mcp_gateway.compositions.executor import (
     tool_name_for_composition,
 )
 from mcp_gateway.compositions.entrees import valider_les_entrees
-from mcp_gateway.compositions.validate import validate_for_promotion
+from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de
+from mcp_gateway.compositions.validate import (
+    DefinitionRefusee,
+    problemes_de_promotion,
+    valider_pour_ecriture,
+)
 from mcp_gateway.db import log_audit
 
 log = logging.getLogger(__name__)
@@ -234,7 +239,7 @@ class CompositionService:
         definition = definition_d_agent(ident, list(entrees), schema)
         comp_id = PREFIXE_AGENT + ident
         run_id = new_run_id()
-        self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(entrees)))
+        self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(entrees)), definition)
         if porteur:
             from mcp_gateway.jetons_agents import noter_l_execution
 
@@ -332,8 +337,9 @@ class CompositionService:
             return None
         session_id = suspension.get(_SESSION)
         comp_id = row["composition_id"]
-        definition = self._load_definition(comp_id, state.inputs, reprise=True)
-        self._update_run(run_id, "running", state)
+        definition = self._definition_du_run(run_id, comp_id, state)
+        if not self._update_run(run_id, "running", state, attendu="suspended"):
+            return None  # un autre avis du même lancement l'a déjà reprise
         # Tout ce qui suit est couvert : une exécution passée « running » que
         # rien ne finit n'est plus jamais relue, elle resterait bloquée.
         try:
@@ -449,10 +455,7 @@ class CompositionService:
 
     def create_composition(self, definition: dict[str, Any]) -> dict[str, Any]:
         comp = CompositionDefinition.from_dict(definition)
-        if comp.has_suspending_steps():
-            comp.validate_durable()
-        else:
-            comp.validate_sync()
+        valider_pour_ecriture(comp)
         comp_id = uuid.uuid4().hex[:12]
         self.db.execute(
             """INSERT INTO compositions (id, name, status, definition_json)
@@ -529,10 +532,7 @@ class CompositionService:
             raise KeyError(comp_id)
         comp = CompositionDefinition.from_dict(definition)
         comp.status = str(row["status"])
-        if comp.has_suspending_steps():
-            comp.validate_durable()
-        else:
-            comp.validate_sync()
+        valider_pour_ecriture(comp)
         self.db.execute(
             "UPDATE compositions SET name = ?, definition_json = ? WHERE id = ?",
             (comp.name, json.dumps(comp.to_dict(), ensure_ascii=False), comp_id),
@@ -543,11 +543,7 @@ class CompositionService:
 
     def validate(self, comp_id: str, mark: bool = True) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
-        if definition.has_suspending_steps():
-            definition.validate_durable()
-        else:
-            definition.validate_sync()
-        errors = validate_for_promotion(definition)
+        errors = problemes_de_promotion(definition)
         ok = not errors
         if ok and mark:
             definition.status = "validated"
@@ -566,13 +562,9 @@ class CompositionService:
 
     def promote(self, comp_id: str, status: str = "production") -> dict[str, Any]:
         definition = self._load_definition(comp_id)
-        if definition.has_suspending_steps():
-            definition.validate_durable()
-        else:
-            definition.validate_sync()
-        errors = validate_for_promotion(definition)
+        errors = problemes_de_promotion(definition)
         if errors:
-            raise ValueError("Promotion refusée : " + "; ".join(errors))
+            raise DefinitionRefusee(errors, prefixe="Promotion refusée : ")
         definition.status = status
         self.db.execute(
             """UPDATE compositions SET status = ?, definition_json = ?, promoted_at = datetime('now')
@@ -665,7 +657,9 @@ class CompositionService:
         inputs = valider_les_entrees(definition.input_schema, inputs or {})
         run_id = new_run_id()
         if persist:
-            self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(inputs or {})))
+            self._insert_run(
+                run_id, comp_id, "running", RunState(inputs=dict(inputs or {})), definition
+            )
 
         appelant = self._appelant(session_id)
         if definition.has_suspending_steps():
@@ -702,7 +696,7 @@ class CompositionService:
 
         comp_id = row["composition_id"]
         state = RunState.from_dict(json.loads(row["state_json"]))
-        definition = self._load_definition(comp_id, state.inputs, reprise=True)
+        definition = self._definition_du_run(run_id, comp_id, state)
         if (state.suspension or {}).get("reason") == "agent":
             # Le résultat d'un agent vient de son lancement, pas d'un appelant :
             # sinon n'importe qui inventerait ce que l'agent a rendu.
@@ -710,7 +704,8 @@ class CompositionService:
                 f"Run {run_id} attend la fin d'un agent : l'exécution reprend seule à la fin de son lancement"
             )
 
-        self._update_run(run_id, "running", state)
+        if not self._update_run(run_id, "running", state, attendu="suspended"):
+            raise RuntimeError(f"Run {run_id} n'est plus suspendu : un autre l'a repris ou abandonné")
         outcome = await DurableCompositionExecutor(
             self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
         ).resume(definition, state, response)
@@ -819,14 +814,41 @@ class CompositionService:
         return data
 
     def _insert_run(
-        self, run_id: str, comp_id: str, status: str, state: RunState
+        self,
+        run_id: str,
+        comp_id: str,
+        status: str,
+        state: RunState,
+        definition: CompositionDefinition | None = None,
     ) -> None:
+        """Écrit le run avec la définition qu'il suit : modifier la composition ensuite ne le change pas."""
+        figee = json.dumps(definition.to_dict(), ensure_ascii=False) if definition else None
         self.db.execute(
-            """INSERT INTO composition_runs (id, composition_id, status, state_json)
-               VALUES (?, ?, ?, ?)""",
-            (run_id, comp_id, status, json.dumps(state.to_dict(), ensure_ascii=False)),
+            """INSERT INTO composition_runs (id, composition_id, status, state_json, definition_json)
+               VALUES (?, ?, ?, ?, ?)""",
+            (run_id, comp_id, status, json.dumps(state.to_dict(), ensure_ascii=False), figee),
         )
         self.db.commit()
+
+    def _definition_du_run(self, run_id: str, comp_id: str, state: RunState) -> CompositionDefinition:
+        """La définition que le run a reçue au lancement.
+
+        Un run écrit avant l'instantané n'en a pas : on prend alors la
+        composition telle qu'elle est, une seule fois, et on la fige pour que
+        les reprises suivantes ne dépendent plus de ses modifications.
+        """
+        ligne = self.db.execute(
+            "SELECT definition_json FROM composition_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if ligne and ligne["definition_json"]:
+            return CompositionDefinition.from_dict(json.loads(ligne["definition_json"]))
+        definition = self._load_definition(comp_id, state.inputs, reprise=True)
+        self.db.execute(
+            "UPDATE composition_runs SET definition_json = ? WHERE id = ?",
+            (json.dumps(definition.to_dict(), ensure_ascii=False), run_id),
+        )
+        self.db.commit()
+        return definition
 
     def abandon_run(self, run_id: str, reason: str = "") -> dict[str, Any] | None:
         """Renonce à un run suspendu.
@@ -845,26 +867,53 @@ class CompositionService:
         state.suspension = None
         state.current_step_id = None
         state.error = reason or "Abandonnée."
-        self._update_run(run_id, "abandoned", state)
+        if not self._update_run(run_id, "abandoned", state, attendu=("suspended", "running")):
+            raise ValueError("Seule une exécution en attente peut être abandonnée.")
         return self.get_run(run_id)
 
-    def _update_run(self, run_id: str, status: str, state: RunState) -> None:
+    def _update_run(
+        self,
+        run_id: str,
+        status: str,
+        state: RunState,
+        *,
+        attendu: str | Iterable[str] | None = None,
+    ) -> bool:
+        """Écrit l'état d'un run ; avec `attendu`, seulement s'il est encore dans cet état.
+
+        La condition est dans l'écriture même, pas dans une lecture qui la
+        précède : deux acteurs qui reprennent ou abandonnent le même run
+        arrivent ensemble, un seul passe. Rend False pour celui qui perd, sans
+        rien avoir écrit.
+        """
         precedent = self.db.execute(
             "SELECT status, state_json FROM composition_runs WHERE id = ?", (run_id,)
         ).fetchone()
-        self.db.execute(
-            """UPDATE composition_runs SET status = ?, state_json = ?, updated_at = datetime('now')
-               WHERE id = ?""",
-            (status, json.dumps(state.to_dict(), ensure_ascii=False), run_id),
+        conditions = "id = ?"
+        parametres: list[Any] = [
+            status,
+            json.dumps(state.to_dict(), ensure_ascii=False),
+            run_id,
+        ]
+        if attendu is not None:
+            etats = [attendu] if isinstance(attendu, str) else list(attendu)
+            conditions += " AND status IN (" + ",".join("?" * len(etats)) + ")"
+            parametres.extend(etats)
+        curseur = self.db.execute(
+            f"""UPDATE composition_runs SET status = ?, state_json = ?, updated_at = datetime('now')
+               WHERE {conditions}""",
+            parametres,
         )
         self.db.commit()
+        if curseur.rowcount == 0:
+            return False
         avant = precedent["status"] if precedent else None
         # Attendre un agent ne demande rien à la personne : ni bannière à
         # l'attente, ni bannière de clôture à la reprise.
         if _raison(state.suspension) == "agent" or (
             avant == "suspended" and _raison_enregistree(precedent) == "agent"
         ):
-            return
+            return True
         if status == "suspended" and avant != "suspended":
             # Au passage en attente seulement : une exécution reprise puis
             # suspendue de nouveau préviendra, mais une simple réécriture d'état
@@ -872,6 +921,7 @@ class CompositionService:
             self._prevenir_attente(run_id, state)
         elif avant == "suspended" and status != "suspended":
             self._clore_attente(run_id, status, state)
+        return True
 
     def _clore_attente(self, run_id: str, status: str, state: RunState) -> None:
         """Retirer du téléphone une demande à laquelle on a déjà répondu.
@@ -1036,9 +1086,6 @@ class CompositionService:
         return summary
 
 
-_REF_ENTREE = re.compile(r"\$\{input\.([A-Za-z_][\w]*)\}")
-
-
 def _raison(suspension: Any) -> str:
     return str(suspension.get("reason") or "") if isinstance(suspension, dict) else ""
 
@@ -1053,8 +1100,13 @@ def _raison_enregistree(row: Any) -> str:
 def _entrees_referencees(steps: list[dict[str, Any]]) -> list[str]:
     """Les entrées d'une composition sont celles que ses étapes citent."""
     trouvees: set[str] = set()
-    for step in steps:
-        trouvees.update(_REF_ENTREE.findall(json.dumps(step, ensure_ascii=False)))
+    for expression in expressions_de(steps):
+        try:
+            ref = analyser(expression)
+        except ReferenceInvalide:
+            continue  # la validation d'écriture la refusera, avec son explication
+        if ref.racine == "input" and ref.chemin and isinstance(ref.chemin[0], str):
+            trouvees.add(ref.chemin[0])
     return sorted(trouvees)
 
 

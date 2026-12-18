@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -385,7 +386,7 @@ class DurableCompositionExecutor:
         if step.type == "tool":
             params = resolve_value(step.parameters, state.inputs, state.step_results)
             assert step.tool
-            raw = await self._call_tool(step.tool, params if isinstance(params, dict) else {})
+            raw = await self._appeler_dans_le_delai(step, params if isinstance(params, dict) else {})
             result = _normalize_tool_result(raw)
             state.step_results[step.step_id] = result
             if result["isError"]:
@@ -402,6 +403,22 @@ class DurableCompositionExecutor:
         if step.type == "agent":
             return await self._lancer_l_agent(step, state)
         raise ValueError(f"Type step inconnu: {step.type}")
+
+    async def _appeler_dans_le_delai(self, step: CompositionStep, params: dict[str, Any]) -> dict[str, Any]:
+        """Appelle l'outil ; au-delà de `timeout_seconds`, l'appel est interrompu et l'étape échoue.
+
+        Sans cela, un outil qui ne répond pas bloquait le run sans limite.
+        """
+        assert step.tool
+        delai = step.timeout_seconds
+        if not delai:
+            return await self._call_tool(step.tool, params)
+        try:
+            return await asyncio.wait_for(self._call_tool(step.tool, params), timeout=float(delai))
+        except asyncio.TimeoutError:
+            raise TimeoutError(
+                f"Étape « {step.step_id} » ({step.tool}) : délai de {float(delai):g} s dépassé"
+            ) from None
 
     async def _lancer_l_agent(self, step: CompositionStep, state: RunState) -> dict[str, Any]:
         if self._lancer_agent is None:
