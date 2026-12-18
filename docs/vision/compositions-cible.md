@@ -1,6 +1,6 @@
 # Les compositions de l'Atelier : cible complète et plan de livraison
 
-*Statut : plan à valider, avant tout code. Version 2 du 18/12/2026. Rédigé à partir du code de `main` (a5c4ec7), de l'étude d'un moteur de référence (moteur d'exécution, cycle de vie, personnalisation d'outils, interface) et de l'observation de l'Atelier en marche. Ce qui est déduit sans avoir été observé en exécution est marqué **[déduit]** ; ce qui reste à vérifier, **[à vérifier]**.*
+*Statut : plan à valider, avant tout code. Version 3 du 18/12/2026. Rédigé à partir du code de `main` (a5c4ec7), de l'étude d'un moteur de référence (moteur d'exécution, cycle de vie, personnalisation d'outils, interface) et de l'observation de l'Atelier en marche. Ce qui est déduit sans avoir été observé en exécution est marqué **[déduit]** ; ce qui reste à vérifier, **[à vérifier]**.*
 
 ## 1. Objet
 
@@ -11,7 +11,7 @@ La passerelle intégrée à l'Atelier sait enchaîner des outils (une *compositi
 
 **Cas qui conditionne la cible** : des services image, vidéo et 3D hébergés sur Onyxia, composés entre eux, avec des jobs GPU de plusieurs dizaines de minutes, un seul GPU à séquencer, et des services qui peuvent être arrêtés au moment de l'appel.
 
-**Scénario d'acceptation** (jalon A, § 5) : une composition écrite entièrement par un agent, qui réveille un service image arrêté, génère une image, attend la fin du job, réveille le service vidéo, en tire 5 secondes de vidéo sous un bail GPU, prévient la personne à la fin, **survit à un redémarrage de l'Atelier pendant l'attente**, et peut être annulée à tout moment. Une version de test emploie de faux services et un faux job de 3 minutes.
+**Scénario d'acceptation** (jalon A, § 5) : une composition écrite entièrement par un agent (l'Assistant ou un client distant), qui réveille un service image arrêté, bascule le GPU vers lui, génère une image, attend la fin du job, bascule le GPU vers le service vidéo, en tire 5 secondes de vidéo, prévient la personne à la fin, **survit à un redémarrage de l'Atelier pendant l'attente**, et peut être annulée à tout moment. Une version de test emploie de faux services et un faux job de 3 minutes.
 
 ## 2. Ce qui existe (lu dans `main`, observé dans l'Atelier en marche)
 
@@ -128,6 +128,17 @@ Avant l'appel, le moteur lit l'état du service (`service_status`). Arrêté, il
 - l'attente est visible comme telle (« réveil du service en cours, depuis N s ») ;
 - un service qui répond mal après le réveil échoue l'étape avec la cause lue.
 
+**Basculer le GPU.** Le courtier GPU réel (`sspcloud_mcp/gpu_broker.py`) ne connaît pas de bail : chaque projet a son pod GPU, un seul est actif à la fois, et `gpu_switch` fait basculer le slot (le pod cible monte, les autres descendent). L'état est lu sur les statefulsets réels (`gpu_status`). Une étape déclare donc le projet dont elle a besoin :
+
+```json
+{"step_id": "video", "type": "tool", "tool": "h3video__animate",
+ "gpu": {"projet": "h3video", "attente_max_s": 900}}
+```
+
+Avant l'appel : si le slot est libre ou déjà tenu par ce projet, le moteur appelle `gpu_switch` (sans préemption) et attend que le pod soit prêt ; s'il est tenu par **un autre projet**, le run suspend et interroge `gpu_status` jusqu'à ce qu'il se libère. Passé `attente_max_s`, le run suspend sur une **approbation de la personne** : libérer ou préempter le détenteur est un geste de la personne, jamais d'un modèle ([`gpu-arbitrage.md`](gpu-arbitrage.md), principe 5). Après le run, le slot reste au projet, sauf `"liberer": true`.
+
+**Engagements d'une composition.** `gpu_switch`, `service_deploy` et `project_start` engagent le quota ([`cible.md`](cible.md) § 411). À la validation, le moteur calcule la liste des **engagements** d'une composition (chaque étape avec `gpu` ou un réveil qui pourrait déployer). Lancer une telle composition suit la règle des commandes engageantes de l'Atelier : un premier appel rend un **aperçu** qui énumère ces engagements, et un jeton ; le run ne part qu'avec la confirmation de la personne. Une composition promue en production fige cette liste, approuvée une fois à la promotion. Les étapes qui ne font que lire ou réchauffer n'engagent rien.
+
 ### 4.3 Exécutions
 
 **Statuts** : `running`, `suspended`, `completed`, `failed`, `abandoned` (existant, conservé), `interrupted` (nouveau). Une étape ignorée par `when` a le statut d'étape `skipped`.
@@ -167,7 +178,7 @@ Chaque transition est une instruction conditionnelle (`UPDATE … WHERE id = ? A
 
 **Planificateur** : une tâche asyncio du service, au rythme de 5 s (l'horloge est injectable pour les tests). Elle reprend les `wait_until` échus, exécute les interrogations dues, expire les attentes dépassées, interroge l'état des services en réveil, et reprend les runs `agent` et `subcomposition` dont la fin est connue.
 
-**Limites** : au plus N runs simultanés (réglable). Les étapes qui tiennent le GPU prennent un bail auprès du courtier GPU décrit dans [`gpu-arbitrage.md`](gpu-arbitrage.md) ; tant que ce courtier n'existe pas, un **verrou local nommé** l'imite : une étape demande `gpu: "t4"`, le run attend son tour (suspendu, visible comme tel). Le verrou est un **bail stocké en base avec une échéance**, renouvelé par le planificateur tant que le run vit ; un run mort ne tient pas le GPU.
+**Limites** : au plus N runs simultanés (réglable). Le slot GPU se séquence par l'étape `gpu` ci-dessus, qui lit le courtier réel. En plus, un **verrou local nommé** ordonne entre elles les compositions de l'Atelier qui visent le même projet GPU : c'est un bail stocké en base avec une échéance, renouvelé par le planificateur tant que le run vit, de sorte qu'un run mort ne retient personne. Il ne protège que les compositions ; la vérité sur qui tient le GPU reste celle de `gpu_status`.
 
 **Traçabilité** : chaque appel d'outil d'une composition entre dans le journal unique (acteur, composition, étape, durée, résultat), ce que l'[état des lieux de la passerelle](passerelle-etat-des-lieux.md) relève comme manquant.
 
@@ -184,7 +195,14 @@ Chaque transition est une instruction conditionnelle (`UPDATE … WHERE id = ? A
 | `gateway_cancel_composition` | annule (nouveau) |
 | `gateway_retry_composition_run` | relance avec les mêmes entrées, ou reprend à l'étape en échec ou incertaine (nouveau) |
 
-**Qui les a.** Aujourd'hui seuls l'Assistant et les clients distants disposent de `gateway_*` ; l'agent de projet n'en a aucun, et le contrôle de cohérence de l'Atelier vérifie ce préfixe. Pour que « les agents puissent tout », il faut décider quels acteurs reçoivent ces outils (§ 7, décision 3) et mettre à jour la matrice de [`acteurs-et-acces.md`](acteurs-et-acces.md) § 8 et le contrôle de cohérence **dans le même lot**.
+**Qui les a.** Aujourd'hui seuls l'Assistant et les clients distants disposent de `gateway_*` ; l'agent de projet n'en a aucun, et le contrôle de cohérence vérifie ce préfixe. La matrice d'accès pose le refus par défaut et la déclaration par projet avec un niveau ([`acteurs-et-acces.md`](acteurs-et-acces.md) § 8). Ce plan s'y tient :
+
+- **Assistant** : les huit outils (il a déjà les sept existants).
+- **Clients distants** (claude.ai, Codex…) : la surface qu'ils ont aujourd'hui, étendue aux nouveaux outils sans rien ajouter de plus ; l'état des lieux signale qu'un jeton OAuth donne la surface « sans conversation », ce que le plan d'accès traite (capacités courtes), pas celui-ci.
+- **Agents de projet** : rien par défaut. Plus tard, un service déclarable `compositions` avec les niveaux *aucun*, *lecture* (lister, statut), *projet* (brouillons et lancement de ses propres compositions), livré avec la matrice et non en parallèle.
+- **Agents lancés ou déclarés (automates)** : leur surface reste incluse dans celle du lanceur ; ils ne lancent que des compositions déjà promues, dont les engagements ont été approuvés.
+
+La matrice de [`acteurs-et-acces.md`](acteurs-et-acces.md) § 8 et le contrôle de cohérence sont mis à jour **dans le même lot** que les nouveaux outils.
 
 Les outils engageants gardent la règle de l'Atelier (aperçu puis jeton). L'agent qui a lancé un run est prévenu à sa fin. Promouvoir ou retirer une composition émet la notification de changement de la liste d'outils. Un nom de composition qui entre en collision avec un outil existant est refusé. Les descriptions des outils sont écrites pour guider un modèle (quand l'employer, ce qu'il rend, l'erreur fréquente) et testées : un test vérifie qu'elles nomment tous les types d'étape.
 
@@ -195,7 +213,7 @@ Par paramètre, trois modes : **exposé** (renommable, redécrit, avec valeur pa
 - l'appelant qui passe un paramètre fixé ou caché reçoit un **refus explicite** ;
 - la valeur par défaut d'un paramètre exposé est **appliquée à l'exécution** ;
 - la variante référence l'outil source **par identifiant** et mémorise l'empreinte de son schéma ; si l'outil disparaît ou change, la variante est marquée **obsolète** (liste, écran, appel) au lieu d'échouer sans explication ;
-- une valeur fixée dont le nom de paramètre évoque un secret (`key`, `token`, `secret`, `password`) est **affichée masquée** et signalée à l'enregistrement. Elle n'est pas refusée (le nom ne prouve rien) ; la vraie réponse est une référence à un secret, qui dépend du chantier « secrets » (§ 7).
+- une valeur fixée dont le nom de paramètre évoque un secret (`key`, `token`, `secret`, `password`) est **affichée masquée** et signalée à l'enregistrement. Elle n'est pas refusée (le nom ne prouve rien) ; la vraie réponse est une référence `secret://<id>`, prévue au lot 2 bis du [plan de finition](plan-de-finition.md) (coffre de secrets) ; les compositions l'adopteront quand ce coffre existera, sans inventer un second mécanisme.
 
 ### 4.6 Interface (écran Connecteurs)
 
@@ -217,8 +235,8 @@ Chaque lot est une PR distincte, avec ses tests écrits d'abord, déposée en «
 |---|---|---|---|
 | 0 | **Fondations** : mécanisme de migration de la base ; résolveur unique et grammaire complète (sans `foreach`) ; validation commune sur tous les chemins d'écriture ; instantané de la définition ; transitions atomiques ; `timeout_seconds` appliqué ; outillage de test (faux serveur d'outils, import forcé du code de la branche) | une trentaine de cas de grammaire ; aucune route n'évite la validation ; un run garde sa définition après modification ; migration rejouable | M |
 | 1 | **Exécutions** : statuts, table d'événements, résultats volumineux hors de l'état, reprise après redémarrage avec étape incertaine, annulation, relance, purge, journal unique ; **liste et détail minimaux dans l'écran** | un run interrompu par un redémarrage se reprend ; une étape incertaine demande confirmation ; chronologie lisible par API et à l'écran | L |
-| 2 | **Attendre** : planificateur ; `wait_until` à interrogation ; réveil d'un service arrêté ; limites de runs ; verrou GPU à bail | un faux job de 3 minutes est attendu sans appel manuel ; un service arrêté est réveillé puis appelé ; un service non déployé demande l'approbation ; deux runs se partagent un slot en séquence ; un run mort libère le slot | L |
-| 3 | **Surface des agents** : les huit outils ; décision de profil et matrice mise à jour ; approbation réservée à la personne ; notification de changement de liste d'outils ; collisions de noms | un agent déclare, valide, lance, suit, reprend, annule et relance sans l'interface ; le contrôle de cohérence passe | M |
+| 2 | **Attendre** : planificateur ; `wait_until` à interrogation ; réveil d'un service arrêté ; étape `gpu` (lecture du courtier, bascule sans préemption, approbation si le slot est tenu) ; engagements et aperçu ; verrou local ; limites de runs | un faux job de 3 minutes est attendu sans appel manuel ; un service arrêté est réveillé puis appelé ; un service non déployé demande l'approbation ; un slot tenu par un autre projet fait attendre puis demande la personne ; une composition à engagements rend un aperçu et ne part pas sans jeton ; deux runs se partagent un slot en séquence ; un run mort libère le verrou local | L |
+| 3 | **Surface des agents** : les huit outils pour l'Assistant et les clients distants ; matrice mise à jour ; approbation réservée à la personne ; notification de changement de liste d'outils ; collisions de noms | un agent déclare, valide, lance, suit, reprend, annule et relance sans l'interface ; le contrôle de cohérence passe | M |
 
 **Fin du jalon A** : le scénario d'acceptation du § 1, en version de test. Un essai réel suit, avec les vrais services, quand `generation-images` et `webtools` sont de nouveau en ligne.
 
@@ -245,24 +263,36 @@ Mise à jour de [`fonctionnalites.md`](../fonctionnalites.md), de la matrice des
 - Exécution parallèle générale : tout reste séquentiel ; seul `foreach` accepte `concurrency`, à 1 par défaut.
 - Coffre de secrets et filtrage de l'environnement des serveurs : chantier à part (§ 7).
 
-## 7. Décisions à prendre
+## 7. Décisions
 
-1. **Jalons et ordre** : A (lots 0 à 3) d'abord, puis B ; ou un autre découpage.
-2. **Secrets** : ils sont aujourd'hui dans la configuration des connecteurs et copiés dans l'environnement des agents ; ce plan n'y touche pas. Chantier séparé, à lancer quand ?
-3. **Qui reçoit les outils de composition** : l'Assistant seul (état actuel), aussi les agents de projet, aussi les clients distants par profil de jeton ? Cela touche la matrice d'accès et une zone protégée : c'est à la personne de trancher.
-4. **Verrou GPU** : le courtier de [`gpu-arbitrage.md`](gpu-arbitrage.md) n'existe pas encore ; accepte-t-on le verrou local à bail en attendant ?
-5. **Durées** : purge à 90 jours, expiration d'une pause à 24 h, d'une attente à 30 jours : à confirmer.
-6. **Deux copies du moteur** : le dépôt de la passerelle autonome (Cerema) a divergé de celle de l'Atelier (environ un millier de lignes sur l'exécuteur seul). Recommandation : développer ici, garder les modules du moteur (`executor`, `refs`, `validate`, planificateur) **sans import propre à l'Atelier** (la part « agent » reste de ce côté), et proposer le résultat au dépôt amont dans une PR séparée, plus tard.
+Prises le 18/12/2026 par l'agent de développement, sur délégation de la personne, après vérification dans le code et les documents. Chacune reste révisable.
+
+| # | Question | Décision | Pourquoi |
+|---|---|---|---|
+| 1 | Découpage | Jalon A (lots 0 à 3), puis jalon B (lots 4 à 6) | A débloque le cas réel avec le moins de surface ; B enrichit selon l'usage. |
+| 2 | Secrets | **Pas de chantier à part dans ce plan.** Les compositions adoptent `secret://<id>` quand le coffre du lot 2 bis du [plan de finition](plan-de-finition.md) existe ; en attendant, valeurs sensibles masquées à l'affichage et signalées à l'enregistrement | Le coffre est déjà prévu ailleurs ; en inventer un second créerait deux mécanismes. |
+| 3 | Qui reçoit les outils | Assistant et clients distants au lot 3 ; agents de projet **rien par défaut**, puis un service déclarable `compositions` livré avec la matrice d'accès ; automates : compositions déjà promues, à engagements approuvés | Refus par défaut, déclaration par projet : c'est la règle de [`acteurs-et-acces.md`](acteurs-et-acces.md) § 8. |
+| 4 | GPU | **Pas de bail dans le courtier** (il bascule le slot entre pods, sans préemption). Étape `gpu` qui lit `gpu_status` et appelle `gpu_switch` ; slot tenu par un autre → attente puis approbation de la personne ; verrou local à échéance pour ordonner les compositions entre elles ; `gpu_switch` traité comme **engageant** : aperçu et jeton au lancement | Le courtier réel n'est pas celui de la spécification ; la préemption reste un geste de la personne. |
+| 5 | Durées | On **garde les défauts existants** (demande 300 s, approbation 24 h, attente 24 h par défaut), plafond d'attente 30 jours, interrogation d'au moins 10 s, purge des runs terminés à 90 jours, le tout réglable | Ne pas changer un comportement sans raison ; seule la purge est nouvelle. |
+| 6 | Deux copies du moteur | **Développer dans l'Atelier.** Il est nettement en avance sur le dépôt Cerema : `compositions/service.py` 1062 lignes contre 562, `mcp/gateway.py` 1152 contre 778. Pas de fusion depuis Cerema ; modules du moteur sans import propre à l'Atelier ; PR vers l'amont plus tard, séparée | Il n'y a rien à reprendre de l'amont ; l'écart ne ferait que croître. |
+
+**Ce qui reste à la personne**, parce que le code ne le tranche pas :
+
+- `gpu_switch` est classé *réversible* à [`cible.md`](cible.md) § 279 et *engageant* au § 411 : le document se contredit. Le plan retient *engageant* (le plus prudent) ; à corriger dans `cible.md`.
+- Toute modification d'un fichier de zone protégée (`zones.json`) ou de secrets : le plan n'en prévoit aucune, et s'en abstiendra.
+- La mise en ligne : chaque lot passe par « À valider » ; le redémarrage de l'Atelier après livraison est déjà autorisé d'avance (12/12), l'accord de fusion ne l'est pas.
 
 ## 8. Risques
 
 - **Étape incertaine** : si un redémarrage tombe entre l'appel d'un outil et l'écriture de son issue, le risque de doublon existe quand même pour un outil non idempotent. La confirmation de la personne le borne ; elle ne le supprime pas.
-- **Verrou GPU local** : il ne protège que les compositions. Un autre demandeur du GPU (session Jupyter, autre projet) l'ignore tant que le courtier n'existe pas.
+- **Verrou local** : il n'ordonne que les compositions. Un autre demandeur du GPU (session Jupyter, autre projet) ne le voit pas ; c'est `gpu_status` qui fait foi, et la bascule se fait sans préemption.
 - **Environnement de test** : l'environnement Python du dépôt principal est installé en mode éditable vers son propre dossier. Les tests lancés depuis une branche doivent forcer l'import du code de la branche ; le lot 0 le règle une fois pour toutes.
-- **Version déployée** : l'Atelier en ligne n'a pas été comparé à `main` **[à vérifier]** ; l'essai réel du jalon A commence par là.
-- **Charge** : un planificateur à 5 s interroge des outils distants ; l'intervalle minimal d'une interrogation (`every_seconds`) est borné à 10 s.
+- **Version déployée** : l'Atelier en ligne a démarré le 17/12 vers 03 h 08 UTC, après les commits de l'étape `agent` et des outils `agent_<id>` (16/12) ; il les contient donc très probablement, et il est à une fusion près de `main` au plus (#126, fusionnée dix minutes avant son démarrage). Je n'ai pas pu le lire dans le pod (`atelier-0` n'exécute pas Jupyter) ; l'essai réel du jalon A le vérifiera par la liste des outils.
+- **Charge** : un planificateur à 5 s interroge des outils distants ; l'intervalle minimal d'une interrogation est borné à 10 s.
+- **Interrogation de services arrêtés** : un statut lu sur un service qui dort donne une erreur ; `max_errors` doit tolérer le temps d'un réveil, sinon l'attente échoue à tort.
 
 ## 9. Historique
 
 - **v1 (18/12)** : première version du plan, sept lots horizontaux.
-- **v2 (18/12)** : lots regroupés en deux jalons autour du cas réel ; ajout des conditions `when`, du réveil de service, de la reprise après redémarrage avec étape incertaine, des transitions atomiques, du stockage hors état des résultats volumineux, du mécanisme de migration, du bail GPU ; `transform` retiré ; question des profils qui reçoivent les outils posée ; tailles et scénario d'acceptation ajoutés.
+- **v2 (18/12)** : lots regroupés en deux jalons autour du cas réel ; ajout des conditions `when`, du réveil de service, de la reprise après redémarrage avec étape incertaine, des transitions atomiques, du stockage hors état des résultats volumineux, du mécanisme de migration ; `transform` retiré ; tailles et scénario d'acceptation ajoutés.
+- **v3 (18/12)** : décisions prises (§ 7) ; GPU refondu sur le courtier réel (étape `gpu`, sans bail ni préemption) ; engagements et aperçu au lancement ; périmètre des outils par acteur aligné sur la matrice d'accès ; secrets rattachés au coffre déjà prévu ; version déployée estimée.
