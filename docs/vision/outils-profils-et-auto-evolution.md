@@ -7,7 +7,7 @@ pod) et de la **lecture du code**, puis propose un cadre cible et un ordre de r�
 
 Le code de wikichat (autre dépôt, `nic01asFr/wikichat`, lu au commit `818e940`) a été audité aussi : ses hooks, son
 filtre de profils, son lancement d'agents. Ce qui n'a pas pu être vérifié est dit à chaque fois : le projet de
-référence « bigmcp » n'a pas été lu, et rien de ce qui suit n'a été déployé.
+référence des compositions n'a pas été lu, et rien de ce qui suit n'a été déployé.
 
 ## 1. Ce que les agents ont réellement fait
 
@@ -282,7 +282,7 @@ et plafond dur global ; plafonds de run (étapes, appels, durée, taille d'état
 annulation coopérative avec écriture conditionnelle ; point de reprise par étape et par itération ; grammaire
 d'expressions fermée, sans `eval` ; interdiction de la récursion ; chaque itération repasse par le garde de profil
 de l'appelant ; journal d'événements par étape. Le schéma détaillé et ses contraintes sont dans l'analyse de la
-passerelle ; il reste à le confronter à bigmcp, non lu ici.
+passerelle ; il reste à le confronter à un moteur de référence, non lu ici.
 
 Découvrabilité : mots-clés français pour chaque connecteur, descriptions lisibles et libellés utilisés par la
 recherche, `wikichat` et `Onyxia` déclarés par défaut dans le pool.
@@ -348,7 +348,7 @@ Le lot 2 peut partir tout de suite et ne dépend de rien. Le lot 1 est le prére
 3. Les profils nommés : la liste du §4 convient-elle ?
 4. Le mainteneur de l'Atelier : on l'ouvre après les lots 1 et 3, ou plus tôt, en lecture seule (propositions de
    correctif sans exécution) ?
-5. Compositions : on aligne les boucles sur bigmcp ; il faut me donner accès à ce projet, ou son schéma.
+5. Compositions : on aligne les boucles sur un moteur de référence ; il faut me donner accès à ce projet, ou son schéma.
 6. Wikichat : l'authentification de sa porte REST relève de son dépôt. On la fait dans `nic01asFr/wikichat` (accès en
    écriture à ajouter à la session), ou on la contourne côté Atelier (jeton et pare-feu local) en attendant ?
 
@@ -357,7 +357,7 @@ Le lot 2 peut partir tout de suite et ne dépend de rien. Le lot 1 est le prére
 - Wikichat a été lu (code et documentation), pas exécuté : l'effet d'`asyncRewake` sur un processus `claude -p`
   gardé, le `systemMessage` de relance dans le flux de l'Atelier, et le fait que l'Atelier pose réellement
   `WIKICHAT_PROFIL` et `WIKICHAT_PROJET` sur toutes ses entrées wikichat restent **non vérifiés**.
-- « bigmcp » n'a pas été lu : le schéma de boucles repose sur le moteur actuel et des principes d'ingénierie.
+- Le moteur de référence n'a pas été lu : le schéma de boucles repose sur le moteur actuel et des principes d'ingénierie.
 - Vérifié par moi : l'API REST de wikichat ouverte sans authentification sur le pod, et `fireTrigger` qui ignore
   `enabled` et passe `bypassAutorise: true` en dur ; les secrets dans l'environnement du service et dans `~/work/.secrets/` ; `outils` d'un agent
   écrit seulement une règle `allow` ; « réservé » n'est cité que dans le mandataire Onyxia ; les chiffres d'usage.
