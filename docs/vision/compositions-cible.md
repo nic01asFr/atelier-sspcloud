@@ -136,6 +136,21 @@ Purge : les runs terminés au-delà de 90 jours (réglable), jamais un run `runn
 
 **Limites** : au plus N runs simultanés (réglable). Les étapes qui tiennent le GPU prennent un bail auprès du courtier GPU décrit dans [`gpu-arbitrage.md`](gpu-arbitrage.md) ; tant que ce courtier n'existe pas, un verrou local nommé l'imite (une étape demande `gpu: "t4"` ; le run attend son tour, suspendu, visible comme tel).
 
+**Réveil d'un service arrêté** : un service Onyxia hébergé à la demande peut être arrêté (constaté le 18/12 : `generation-images` et `webtools` répondent 503, leurs pods n'existent pas). Une étape `tool` peut déclarer ce dont elle dépend :
+
+```json
+{"step_id": "rendu", "type": "tool", "tool": "genimg__generate",
+ "reveil": {"service": "generation-images", "attente_max_s": 600}}
+```
+
+Avant l'appel, le moteur lit l'état du service (`service_status`). Arrêté, il appelle **`service_warm`**, puis suspend le run et interroge l'état jusqu'à ce que le service réponde, ou échoue au délai. Règles :
+
+- seul `service_warm` est automatique : l'Atelier le classe *réversible* ([`cible.md`](cible.md) § 410) ;
+- `service_deploy`, `project_start` et `service_provision` sont *engageants* (ils engagent le quota) : si le service n'est pas déployé, le run **suspend sur une approbation de la personne** et ne les appelle jamais seul ;
+- le réveil passe par les mêmes bornes que l'outil Onyxia du projet (`yaml_path` imposé) ; la correspondance entre le nom du connecteur et son fichier de service est **[à vérifier]** ;
+- l'attente est visible comme telle (« réveil du service en cours, depuis N s ») ;
+- un service qui répond mal après le réveil échoue l'étape avec la cause lue, pas un 503 brut.
+
 **Traçabilité** : chaque appel d'outil d'une composition entre dans le journal unique (acteur, composition, étape, durée, résultat), ce que l'[état des lieux de la passerelle](passerelle-etat-des-lieux.md) relève comme manquant.
 
 ### 4.4 Surface des agents
@@ -180,7 +195,7 @@ Chaque lot est une PR distincte sur une branche, avec ses tests, déposée en «
 |---|---|---|
 | 0 | Résolveur unique et grammaire complète ; validation commune appelée par tous les chemins d'écriture ; instantané de la définition | tests de la grammaire (au moins une trentaine de cas) ; aucune route n'évite la validation ; un run garde sa définition après modification |
 | 1 | Exécutions : statuts, table d'événements, reprise après redémarrage, annulation, relance, purge, journal unique | un run interrompu par un redémarrage se reprend ; chronologie lisible par API |
-| 2 | Planificateur ; `wait_until` à interrogation ; limites de runs ; verrou GPU | un faux job de 3 minutes est attendu sans appel manuel ; deux runs se partagent un slot en séquence |
+| 2 | Planificateur ; `wait_until` à interrogation ; réveil d'un service arrêté ; limites de runs ; verrou GPU | un faux job de 3 minutes est attendu sans appel manuel ; un service arrêté est réveillé puis appelé ; un service non déployé demande l'approbation de la personne ; deux runs se partagent un slot en séquence |
 | 3 | `foreach`, `subcomposition`, `transform` | plafonds, cycles, échec propagé testés |
 | 4 | Surface des agents ; approbation réservée à la personne ; notification de changement de liste d'outils ; collisions de noms | un agent déclare, lance, suit, reprend et annule sans l'interface |
 | 5 | Interface : compositeur complet, sélecteur de références, test, exécutions | parcours vérifié dans le navigateur, à toutes les largeurs |
