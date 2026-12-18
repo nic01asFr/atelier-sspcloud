@@ -11,7 +11,7 @@ La passerelle intégrée à l'Atelier sait enchaîner des outils (une *compositi
 
 **Cas qui conditionne la cible** : des services image, vidéo et 3D hébergés sur Onyxia, composés entre eux, avec des jobs GPU de plusieurs dizaines de minutes, un seul GPU à séquencer, et des services qui peuvent être arrêtés au moment de l'appel.
 
-**Scénario d'acceptation** (jalon A, § 5) : une composition écrite entièrement par un agent (l'Assistant ou un client distant), qui réveille un service image arrêté, bascule le GPU vers lui, génère une image, attend la fin du job, bascule le GPU vers le service vidéo, en tire 5 secondes de vidéo, prévient la personne à la fin, **survit à un redémarrage de l'Atelier pendant l'attente**, et peut être annulée à tout moment. Une version de test emploie de faux services et un faux job de 3 minutes.
+**Scénario d'acceptation** (jalon A, § 5) : une composition écrite entièrement par un agent (l'Assistant ou un client distant), qui réveille un service image arrêté, bascule le GPU vers lui, génère une image, attend la fin du job, bascule le GPU vers le service vidéo, en tire 5 secondes de vidéo, **attend son tour si le GPU est tenu par un autre projet**, **rend le GPU à la fin** (et en cas d'annulation ou d'échec), prévient la personne, **survit à un redémarrage de l'Atelier pendant l'attente**, et peut être annulée à tout moment. Une version de test emploie de faux services et un faux job de 3 minutes.
 
 ## 2. Ce qui existe (lu dans `main`, observé dans l'Atelier en marche)
 
@@ -113,29 +113,29 @@ Le fils est un run à part (`parent_run_id`), le parent est suspendu jusqu'à sa
 
 **`approval`** : `allowed_roles` est remplacé par `reponse_par` : `"personne"` (défaut) ou `"personne_ou_agent"`. Un jeton d'agent ne peut pas répondre à une approbation qui exige la personne ; le contrôle est fait à la reprise, par toutes les routes. Un refus **échoue** le run (sauf `optional`).
 
-**Réveil d'un service arrêté** : un service Onyxia hébergé à la demande peut être arrêté. Une étape `tool` peut déclarer ce dont elle dépend :
+**Mobiliser un pod : prendre, attendre, rendre.** Un service Onyxia hébergé à la demande peut être arrêté (constaté le 18/12 : `generation-images` et `webtools` répondent 503, leurs pods n'existent pas), et le GPU est un slot unique que se disputent des projets. Trois verbes, valables pour les deux cas.
 
-```json
-{"step_id": "rendu", "type": "tool", "tool": "genimg__generate",
- "reveil": {"service": "generation-images", "attente_max_s": 600}}
-```
-
-Avant l'appel, le moteur lit l'état du service (`service_status`). Arrêté, il appelle **`service_warm`**, puis suspend le run et interroge l'état jusqu'à ce que le service réponde, ou échoue au délai. Règles :
-
-- seul `service_warm` est automatique : l'Atelier le classe *réversible* ([`cible.md`](cible.md) § 410) ;
-- `service_deploy`, `project_start` et `service_provision` sont *engageants* (ils engagent le quota) : si le service n'est pas déployé, le run **suspend sur une approbation de la personne** et ne les appelle jamais seul ;
-- le réveil passe par les mêmes bornes que l'outil Onyxia du projet (`yaml_path` imposé) ; la correspondance entre le nom du connecteur et son fichier de service est **[à vérifier]** ;
-- l'attente est visible comme telle (« réveil du service en cours, depuis N s ») ;
-- un service qui répond mal après le réveil échoue l'étape avec la cause lue.
-
-**Basculer le GPU.** Le courtier GPU réel (`sspcloud_mcp/gpu_broker.py`) ne connaît pas de bail : chaque projet a son pod GPU, un seul est actif à la fois, et `gpu_switch` fait basculer le slot (le pod cible monte, les autres descendent). L'état est lu sur les statefulsets réels (`gpu_status`). Une étape déclare donc le projet dont elle a besoin :
+*Prendre.* Une étape `tool` déclare ce dont elle dépend :
 
 ```json
 {"step_id": "video", "type": "tool", "tool": "h3video__animate",
- "gpu": {"projet": "h3video", "attente_max_s": 900}}
+ "reveil": {"service": "h3video", "attente_max_s": 600},
+ "gpu": {"projet": "h3video", "liberer": "fin_du_run"}}
 ```
 
-Avant l'appel : si le slot est libre ou déjà tenu par ce projet, le moteur appelle `gpu_switch` (sans préemption) et attend que le pod soit prêt ; s'il est tenu par **un autre projet**, le run suspend et interroge `gpu_status` jusqu'à ce qu'il se libère. Passé `attente_max_s`, le run suspend sur une **approbation de la personne** : libérer ou préempter le détenteur est un geste de la personne, jamais d'un modèle ([`gpu-arbitrage.md`](gpu-arbitrage.md), principe 5). Après le run, le slot reste au projet, sauf `"liberer": true`.
+- **Service arrêté** : le moteur lit l'état (`service_status`) ; arrêté, il appelle `service_warm`, suspend le run et interroge l'état jusqu'à ce que le service réponde. Un service non déployé ne se déploie jamais seul : `service_deploy`, `project_start` et `service_provision` engagent le quota ; le run **suspend sur une demande à la personne**.
+- **GPU** : le courtier réel (`sspcloud_mcp/gpu_broker.py`) ne connaît pas de bail ; chaque projet a son pod GPU, un seul est actif, et `gpu_switch` fait basculer le slot. Si le slot est libre ou déjà tenu par ce projet, le moteur appelle `gpu_switch` (sans préemption) et attend que le pod soit prêt.
+
+*Attendre.* Si le slot est tenu **par un autre projet**, le run **entre dans la file d'attente du GPU** et attend, suspendu ; il n'échoue pas. La file est ordonnée par arrivée ; elle est lisible (position, qui tient le slot, depuis quand). Le moteur interroge `gpu_status` et prend le slot dès qu'il se libère et qu'il est en tête. Le temps maximal d'attente est celui du run (réglable, 24 h par défaut), pas un seuil d'échec court. Après `alerte_apres_s` (10 min par défaut), la personne reçoit une **demande qui ne met pas fin à l'attente** : *continuer d'attendre*, *libérer le détenteur* (sa décision seule, jamais celle d'un modèle : [`gpu-arbitrage.md`](gpu-arbitrage.md), principe 5), ou *annuler le run*. Même règle pour un service qui tarde à répondre au réveil.
+
+*Rendre.* **Ce que le run a pris, il le rend ; ce qu'il n'a pas pris, il n'y touche pas.**
+
+- Le moteur tient le **registre des ressources du run** : pour chaque GPU ou service, s'il l'a *pris* (il l'a réveillé, ou le slot était libre) ou *trouvé* (déjà actif, ou déjà tenu par ce projet pour un autre travail). Seul ce qu'il a pris est rendu.
+- `gpu.liberer` : `"fin_du_run"` (défaut), `"apres_etape"` (libère dès la fin de cette étape, pour laisser la place à la file), ou `"jamais"`. Pour un service réveillé, `reveil.apres` : `"arreter"` ou `"laisser"` (défaut : laisser, un autre peut s'en servir).
+- Le rendu se fait **dans tous les cas de fin** : run terminé, en échec, annulé, abandonné, expiré. Un échec se compense : un run qui plante ne garde jamais le GPU.
+- Le GPU se rend par `gpu_release` ; à l'inverse, un enchaînement qui change de projet n'a pas besoin de rendre : `gpu_switch` bascule d'un pod à l'autre.
+- **Run mort ou interrompu** : tant que l'Atelier tourne, le planificateur renouvelle `vue_vivante_le` de chaque run `running` ou `suspended` qui tient une ressource, quelle que soit la cause de la pause. Un run `interrupted` (redémarrage), ou dont le renouvellement s'est arrêté, qui tient une ressource la **rend après `bail_s`** (15 min par défaut) ; à la reprise, il repasse par la file. Un redémarrage de l'Atelier ne laisse donc jamais le slot retenu par un run qui n'existe plus.
+- Un run qui attend la personne pendant longtemps (approbation, saisie) **garde** son slot : le rendre tuerait le job en cours dans le pod. Pour ne pas bloquer la file, l'étape qui précède la pause déclare `liberer: "apres_etape"`.
 
 **Engagements d'une composition.** `gpu_switch`, `service_deploy` et `project_start` engagent le quota ([`cible.md`](cible.md) § 411). À la validation, le moteur calcule la liste des **engagements** d'une composition (chaque étape avec `gpu` ou un réveil qui pourrait déployer). Lancer une telle composition suit la règle des commandes engageantes de l'Atelier : un premier appel rend un **aperçu** qui énumère ces engagements, et un jeton ; le run ne part qu'avec la confirmation de la personne. Une composition promue en production fige cette liste, approuvée une fois à la promotion. Les étapes qui ne font que lire ou réchauffer n'engagent rien.
 
@@ -174,11 +174,13 @@ Chaque transition est une instruction conditionnelle (`UPDATE … WHERE id = ? A
 
 **Migration de la base.** Un petit mécanisme de schéma est introduit au lot 0 : une table `schema_version` et des migrations numérotées, chacune idempotente (ajout de colonne gardé par `PRAGMA table_info`). Les runs existants sont migrés sans perte : l'instantané manquant est reconstruit une fois depuis la composition courante, puis figé.
 
+**Ressources** : table `composition_run_resources` (`run_id`, `genre` gpu ou service, `reference`, `etat` en_attente / tenue / rendue, `prise_par_le_run`, `en_file_depuis`, `prise_le`, `rendue_le`, `vue_vivante_le`). Elle porte à la fois la file d'attente du GPU et le registre de ce qu'il faut rendre ; sa lecture suffit à dire qui attend, qui tient, et depuis quand.
+
 **Purge** : les runs terminés au-delà de 90 jours (réglable), jamais un run `running` ou `suspended`.
 
 **Planificateur** : une tâche asyncio du service, au rythme de 5 s (l'horloge est injectable pour les tests). Elle reprend les `wait_until` échus, exécute les interrogations dues, expire les attentes dépassées, interroge l'état des services en réveil, et reprend les runs `agent` et `subcomposition` dont la fin est connue.
 
-**Limites** : au plus N runs simultanés (réglable). Le slot GPU se séquence par l'étape `gpu` ci-dessus, qui lit le courtier réel. En plus, un **verrou local nommé** ordonne entre elles les compositions de l'Atelier qui visent le même projet GPU : c'est un bail stocké en base avec une échéance, renouvelé par le planificateur tant que le run vit, de sorte qu'un run mort ne retient personne. Il ne protège que les compositions ; la vérité sur qui tient le GPU reste celle de `gpu_status`.
+**Limites** : au plus N runs simultanés (réglable). Le slot GPU se séquence par la file et le registre décrits en § 4.2, qui lisent le courtier réel ; ils n'ordonnent que les compositions de l'Atelier, et la vérité sur qui tient le GPU reste celle de `gpu_status`.
 
 **Traçabilité** : chaque appel d'outil d'une composition entre dans le journal unique (acteur, composition, étape, durée, résultat), ce que l'[état des lieux de la passerelle](passerelle-etat-des-lieux.md) relève comme manquant.
 
@@ -235,7 +237,7 @@ Chaque lot est une PR distincte, avec ses tests écrits d'abord, déposée en «
 |---|---|---|---|
 | 0 | **Fondations** : mécanisme de migration de la base ; résolveur unique et grammaire complète (sans `foreach`) ; validation commune sur tous les chemins d'écriture ; instantané de la définition ; transitions atomiques ; `timeout_seconds` appliqué ; outillage de test (faux serveur d'outils, import forcé du code de la branche) | une trentaine de cas de grammaire ; aucune route n'évite la validation ; un run garde sa définition après modification ; migration rejouable | M |
 | 1 | **Exécutions** : statuts, table d'événements, résultats volumineux hors de l'état, reprise après redémarrage avec étape incertaine, annulation, relance, purge, journal unique ; **liste et détail minimaux dans l'écran** | un run interrompu par un redémarrage se reprend ; une étape incertaine demande confirmation ; chronologie lisible par API et à l'écran | L |
-| 2 | **Attendre** : planificateur ; `wait_until` à interrogation ; réveil d'un service arrêté ; étape `gpu` (lecture du courtier, bascule sans préemption, approbation si le slot est tenu) ; engagements et aperçu ; verrou local ; limites de runs | un faux job de 3 minutes est attendu sans appel manuel ; un service arrêté est réveillé puis appelé ; un service non déployé demande l'approbation ; un slot tenu par un autre projet fait attendre puis demande la personne ; une composition à engagements rend un aperçu et ne part pas sans jeton ; deux runs se partagent un slot en séquence ; un run mort libère le verrou local | L |
+| 2 | **Attendre** : planificateur ; `wait_until` à interrogation ; réveil d'un service arrêté ; **mobilisation d'un pod** (réveil, file d'attente du GPU, bascule sans préemption, rendu dans tous les cas de fin, registre des ressources, balayage des runs morts) ; engagements et aperçu ; limites de runs | un faux job de 3 minutes est attendu sans appel manuel ; un service arrêté est réveillé puis appelé ; un service non déployé demande l'approbation ; un slot tenu par un autre projet met le run en file, sans échec, puis la personne est alertée ; le GPU pris est rendu à la fin, en échec et à l'annulation ; ce qui était déjà tenu n'est pas rendu ; un run mort rend le slot après `bail_s` ; deux runs en file passent dans l'ordre d'arrivée ; une composition à engagements rend un aperçu et ne part pas sans jeton | L |
 | 3 | **Surface des agents** : les huit outils pour l'Assistant et les clients distants ; matrice mise à jour ; approbation réservée à la personne ; notification de changement de liste d'outils ; collisions de noms | un agent déclare, valide, lance, suit, reprend, annule et relance sans l'interface ; le contrôle de cohérence passe | M |
 
 **Fin du jalon A** : le scénario d'acceptation du § 1, en version de test. Un essai réel suit, avec les vrais services, quand `generation-images` et `webtools` sont de nouveau en ligne.
@@ -272,7 +274,7 @@ Prises le 18/12/2026 par l'agent de développement, sur délégation de la perso
 | 1 | Découpage | Jalon A (lots 0 à 3), puis jalon B (lots 4 à 6) | A débloque le cas réel avec le moins de surface ; B enrichit selon l'usage. |
 | 2 | Secrets | **Pas de chantier à part dans ce plan.** Les compositions adoptent `secret://<id>` quand le coffre du lot 2 bis du [plan de finition](plan-de-finition.md) existe ; en attendant, valeurs sensibles masquées à l'affichage et signalées à l'enregistrement | Le coffre est déjà prévu ailleurs ; en inventer un second créerait deux mécanismes. |
 | 3 | Qui reçoit les outils | Assistant et clients distants au lot 3 ; agents de projet **rien par défaut**, puis un service déclarable `compositions` livré avec la matrice d'accès ; automates : compositions déjà promues, à engagements approuvés | Refus par défaut, déclaration par projet : c'est la règle de [`acteurs-et-acces.md`](acteurs-et-acces.md) § 8. |
-| 4 | GPU | **Pas de bail dans le courtier** (il bascule le slot entre pods, sans préemption). Étape `gpu` qui lit `gpu_status` et appelle `gpu_switch` ; slot tenu par un autre → attente puis approbation de la personne ; verrou local à échéance pour ordonner les compositions entre elles ; `gpu_switch` traité comme **engageant** : aperçu et jeton au lancement | Le courtier réel n'est pas celui de la spécification ; la préemption reste un geste de la personne. |
+| 4 | GPU et pods | **Mobilisation complète : prendre, attendre en file, rendre.** Pas de bail dans le courtier (il bascule le slot entre pods, sans préemption) : étape `gpu` qui lit `gpu_status` et appelle `gpu_switch` ; file d'attente d'abord, jamais un échec court ; **rendu dans tous les cas de fin** de ce que le run a pris, et de cela seul ; libérer le détenteur reste à la personne ; `gpu_switch` traité comme **engageant** (aperçu et jeton) | Le courtier réel n'est pas celui de la spécification ; le slot est unique et partagé : il faut qu'un run sache attendre sans le bloquer et le rendre sans le perdre. |
 | 5 | Durées | On **garde les défauts existants** (demande 300 s, approbation 24 h, attente 24 h par défaut), plafond d'attente 30 jours, interrogation d'au moins 10 s, purge des runs terminés à 90 jours, le tout réglable | Ne pas changer un comportement sans raison ; seule la purge est nouvelle. |
 | 6 | Deux copies du moteur | **Développer dans l'Atelier.** Il est nettement en avance sur le dépôt Cerema : `compositions/service.py` 1062 lignes contre 562, `mcp/gateway.py` 1152 contre 778. Pas de fusion depuis Cerema ; modules du moteur sans import propre à l'Atelier ; PR vers l'amont plus tard, séparée | Il n'y a rien à reprendre de l'amont ; l'écart ne ferait que croître. |
 
@@ -285,7 +287,8 @@ Prises le 18/12/2026 par l'agent de développement, sur délégation de la perso
 ## 8. Risques
 
 - **Étape incertaine** : si un redémarrage tombe entre l'appel d'un outil et l'écriture de son issue, le risque de doublon existe quand même pour un outil non idempotent. La confirmation de la personne le borne ; elle ne le supprime pas.
-- **Verrou local** : il n'ordonne que les compositions. Un autre demandeur du GPU (session Jupyter, autre projet) ne le voit pas ; c'est `gpu_status` qui fait foi, et la bascule se fait sans préemption.
+- **File locale** : elle n'ordonne que les compositions. Un autre demandeur du GPU (session Jupyter, autre projet) ne la voit pas ; c'est `gpu_status` qui fait foi, la bascule se fait sans préemption, et un détenteur extérieur qui ne rend jamais laisse le run en attente jusqu'à l'alerte à la personne.
+- **Rendre tue le pod** : rendre le GPU éteint le pod du projet et le job qui y tourne. Le moteur ne rend qu'à la fin du run, ou à la fin d'une étape déclarée `apres_etape` dont le job est terminé ; jamais pendant une interrogation de job.
 - **Environnement de test** : l'environnement Python du dépôt principal est installé en mode éditable vers son propre dossier. Les tests lancés depuis une branche doivent forcer l'import du code de la branche ; le lot 0 le règle une fois pour toutes.
 - **Version déployée** : l'Atelier en ligne a démarré le 17/12 vers 03 h 08 UTC, après les commits de l'étape `agent` et des outils `agent_<id>` (16/12) ; il les contient donc très probablement, et il est à une fusion près de `main` au plus (#126, fusionnée dix minutes avant son démarrage). Je n'ai pas pu le lire dans le pod (`atelier-0` n'exécute pas Jupyter) ; l'essai réel du jalon A le vérifiera par la liste des outils.
 - **Charge** : un planificateur à 5 s interroge des outils distants ; l'intervalle minimal d'une interrogation est borné à 10 s.
@@ -296,3 +299,4 @@ Prises le 18/12/2026 par l'agent de développement, sur délégation de la perso
 - **v1 (18/12)** : première version du plan, sept lots horizontaux.
 - **v2 (18/12)** : lots regroupés en deux jalons autour du cas réel ; ajout des conditions `when`, du réveil de service, de la reprise après redémarrage avec étape incertaine, des transitions atomiques, du stockage hors état des résultats volumineux, du mécanisme de migration ; `transform` retiré ; tailles et scénario d'acceptation ajoutés.
 - **v3 (18/12)** : décisions prises (§ 7) ; GPU refondu sur le courtier réel (étape `gpu`, sans bail ni préemption) ; engagements et aperçu au lancement ; périmètre des outils par acteur aligné sur la matrice d'accès ; secrets rattachés au coffre déjà prévu ; version déployée estimée.
+- **v3.1 (18/12)** : mobilisation d'un pod en trois verbes (prendre, attendre en file, rendre) ; registre des ressources du run ; rendu dans tous les cas de fin ; balayage des runs morts ; attente sans échec court, avec alerte à la personne.
