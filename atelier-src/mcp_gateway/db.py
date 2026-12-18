@@ -6,6 +6,7 @@ from pathlib import Path
 from mcp_gateway.config import settings
 from mcp_gateway.credentials import migrate_credentials_schema
 from mcp_gateway.registry import migrate_sidecars_schema
+from mcp_gateway.schema_migrations import migrer
 from mcp_gateway.server_enable import migrate_server_enable_schema
 from mcp_gateway.profiles import migrate_user_profiles_schema
 from mcp_gateway.tool_cache import migrate_tool_cache_schema
@@ -74,6 +75,7 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     migrate_server_enable_schema(conn)
     migrate_user_profiles_schema(conn)
     migrate_tool_cache_schema(conn)
+    migrer(conn)
     return conn
 
 
