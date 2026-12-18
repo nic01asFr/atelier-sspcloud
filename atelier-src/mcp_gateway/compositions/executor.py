@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Awaitable
 
+from mcp_gateway.compositions.conditions import problemes_de
 from mcp_gateway.compositions.refs import resolve_value
 
 SYNC_STEP_TYPES = {"tool"}
@@ -188,12 +189,51 @@ def _validate_elicit_config(elicit: dict[str, Any] | None, step_id: str) -> None
 def _validate_wait_until_config(wait_until: dict[str, Any] | None, step_id: str) -> None:
     if not wait_until or not isinstance(wait_until, dict):
         raise ValueError(f"step {step_id}: bloc wait_until requis")
-    if (
-        not wait_until.get("wait_seconds")
-        and not wait_until.get("resume_at")
-        and not wait_until.get("until")
-    ):
-        raise ValueError(f"step {step_id}: wait_seconds, resume_at ou until requis")
+    echeances = [cle for cle in ("wait_seconds", "resume_at", "until") if wait_until.get(cle)]
+    if "poll" in wait_until:
+        if echeances:
+            raise ValueError(
+                f"step {step_id}: wait_until.poll ne se cumule pas avec {', '.join(echeances)}"
+            )
+        problemes = problemes_d_interrogation(wait_until["poll"])
+        if problemes:
+            raise ValueError(f"step {step_id}: wait_until.poll : " + "; ".join(problemes))
+        return
+    if not echeances:
+        raise ValueError(f"step {step_id}: wait_seconds, resume_at, until ou poll requis")
+
+
+# Les réglages d'une attente par interrogation, avec leurs valeurs par défaut.
+SONDAGE_CHAQUE_S = 30
+SONDAGE_DUREE_MAX_S = 3600
+SONDAGE_ERREURS_MAX = 3
+
+
+def problemes_d_interrogation(poll: Any) -> list[str]:
+    """Ce qui rend l'interrogation d'un job inutilisable ; liste vide si elle est correcte."""
+    if not isinstance(poll, dict):
+        return ["« poll » doit être un objet"]
+    problemes: list[str] = []
+    if not isinstance(poll.get("tool"), str) or not poll["tool"].strip():
+        problemes.append("« tool » (l'outil de statut) est requis")
+    if "parameters" in poll and not isinstance(poll["parameters"], dict):
+        problemes.append("« parameters » doit être un objet")
+    if "done_when" not in poll:
+        problemes.append("« done_when » (la condition de fin) est requis")
+    else:
+        problemes.extend(f"done_when : {p}" for p in problemes_de(poll["done_when"]))
+    if poll.get("failed_when") is not None:
+        problemes.extend(f"failed_when : {p}" for p in problemes_de(poll["failed_when"]))
+    for cle, entier in (("every_seconds", False), ("max_seconds", False), ("max_errors", True)):
+        if cle not in poll:
+            continue
+        valeur = poll[cle]
+        bon = isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and valeur > 0
+        if bon and entier and int(valeur) != valeur:
+            bon = False
+        if not bon:
+            problemes.append(f"« {cle} » doit être un nombre positif" + (" entier" if entier else ""))
+    return problemes
 
 
 def _validate_approval_config(approval: dict[str, Any] | None, step_id: str) -> None:
@@ -275,11 +315,13 @@ class SyncCompositionExecutor:
         observateur: Observateur | None = None,
         arret_demande: Callable[[], bool] | None = None,
         persister: Callable[[RunState], None] | None = None,
+        horloge: Callable[[], datetime] | None = None,
     ):
         self._call_tool = call_tool
         self._observateur = observateur
         self._arret_demande = arret_demande
         self._persister = persister
+        self._horloge = horloge
 
     async def run(
         self, definition: CompositionDefinition, inputs: dict[str, Any] | None = None
@@ -290,6 +332,7 @@ class SyncCompositionExecutor:
             observateur=self._observateur,
             arret_demande=self._arret_demande,
             persister=self._persister,
+            horloge=self._horloge,
         ).run(definition, inputs)
         return outcome.state
 
@@ -302,8 +345,10 @@ class DurableCompositionExecutor:
         observateur: Observateur | None = None,
         arret_demande: Callable[[], bool] | None = None,
         persister: Callable[[RunState], None] | None = None,
+        horloge: Callable[[], datetime] | None = None,
     ):
         self._call_tool = call_tool
+        self._horloge = horloge or (lambda: datetime.now(timezone.utc))
         self._lancer_agent = lancer_agent
         self._observateur = observateur
         self._arret_demande = arret_demande
@@ -344,8 +389,23 @@ class DurableCompositionExecutor:
             state.step_results[step_id] = _wrap_structured(response)
             state.step_status[step_id] = "succeeded"
         elif step.type == "wait_until":
-            state.step_results[step_id] = _wrap_structured(response or {"resumed_at": _utcnow_iso()})
-            state.step_status[step_id] = "succeeded"
+            verdict = response.get("sondage") if isinstance(response, dict) and (step.wait_until or {}).get("poll") else None
+            if verdict == "echec":
+                erreur = str(response.get("erreur") or f"Étape « {step_id} » : l'interrogation a échoué")
+                state.step_status[step_id] = "failed"
+                self._noter("step_failed", step_id, {"erreur": erreur, "facultative": step.optional})
+                state.suspension = None
+                state.current_step_id = None
+                if not step.optional:
+                    state.error = erreur
+                    return ExecutionOutcome("failed", state)
+                state.skipped_steps[step_id] = erreur
+            elif verdict == "fini":
+                state.step_results[step_id] = response["resultat"]
+                state.step_status[step_id] = "succeeded"
+            else:
+                state.step_results[step_id] = _wrap_structured(response or {"resumed_at": _utcnow_iso()})
+                state.step_status[step_id] = "succeeded"
         elif step.type == "approval":
             if not isinstance(response, dict) or "approved" not in response:
                 raise ValueError("Réponse approval doit contenir approved (bool)")
@@ -457,11 +517,11 @@ class DurableCompositionExecutor:
                 raise StepFailed(step.step_id, step.tool, result["text"])
             return None
         if step.type == "elicit":
-            return _build_elicit_suspend(step, state)
+            return _build_elicit_suspend(step, state, self._horloge())
         if step.type == "wait_until":
-            return _build_wait_until_suspend(step, state)
+            return _build_wait_until_suspend(step, state, self._horloge())
         if step.type == "approval":
-            return _build_approval_suspend(step, state)
+            return _build_approval_suspend(step, state, self._horloge())
         if step.type == "agent":
             return await self._lancer_l_agent(step, state)
         raise ValueError(f"Type step inconnu: {step.type}")
@@ -554,21 +614,48 @@ def _find_step(definition: CompositionDefinition, step_id: str) -> CompositionSt
     raise KeyError(step_id)
 
 
-def _build_elicit_suspend(step: CompositionStep, state: RunState) -> dict[str, Any]:
+def _avec_expiration(suspension: dict[str, Any], cfg: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Une demande n'expire que si l'étape le déclare : on ne devine pas la patience de la personne.
+
+    Le délai par défaut de `ttl_seconds` n'est qu'une indication d'affichage ;
+    une question posée le soir doit encore l'être le lendemain matin.
+    """
+    delai = cfg.get("ttl_seconds")
+    if isinstance(delai, (int, float)) and not isinstance(delai, bool) and delai > 0:
+        suspension["expire_at"] = (now + timedelta(seconds=float(delai))).isoformat()
+    return suspension
+
+
+def _build_elicit_suspend(step: CompositionStep, state: RunState, now: datetime) -> dict[str, Any]:
     cfg = step.elicit or {}
     message = resolve_value(cfg.get("message", ""), state.inputs, state.step_results)
-    return {
+    suspension = {
         "reason": "elicit",
         "step_id": step.step_id,
         "message": message,
         "schema": cfg.get("schema") or {"type": "object", "properties": {}},
         "ttl_seconds": int(cfg.get("ttl_seconds") or 300),
     }
+    return _avec_expiration(suspension, cfg, now)
 
 
-def _build_wait_until_suspend(step: CompositionStep, state: RunState) -> dict[str, Any]:
+def _build_wait_until_suspend(
+    step: CompositionStep, state: RunState, now: datetime
+) -> dict[str, Any]:
     cfg = step.wait_until or {}
-    now = datetime.now(timezone.utc)
+    if cfg.get("poll"):
+        poll = cfg["poll"]
+        return {
+            "reason": "poll",
+            "step_id": step.step_id,
+            "started_at": now.isoformat(),
+            "next_poll_at": now.isoformat(),
+            "polls": 0,
+            "errors": 0,
+            "every_seconds": float(poll.get("every_seconds") or SONDAGE_CHAQUE_S),
+            "max_seconds": float(poll.get("max_seconds") or SONDAGE_DUREE_MAX_S),
+            "max_errors": int(poll.get("max_errors") or SONDAGE_ERREURS_MAX),
+        }
     if cfg.get("resume_at"):
         resume_at = str(cfg["resume_at"])
     elif cfg.get("until"):
@@ -601,7 +688,7 @@ def _parse_duration(spec: str) -> int:
     raise ValueError(f"Durée wait_until invalide: {spec}")
 
 
-def _build_approval_suspend(step: CompositionStep, state: RunState) -> dict[str, Any]:
+def _build_approval_suspend(step: CompositionStep, state: RunState, now: datetime) -> dict[str, Any]:
     cfg = step.approval or {}
     message = resolve_value(cfg.get("message", ""), state.inputs, state.step_results)
     schema = cfg.get("response_schema") or {
@@ -612,7 +699,7 @@ def _build_approval_suspend(step: CompositionStep, state: RunState) -> dict[str,
         },
         "required": ["approved"],
     }
-    return {
+    suspension = {
         "reason": "approval",
         "step_id": step.step_id,
         "message": message,
@@ -620,6 +707,7 @@ def _build_approval_suspend(step: CompositionStep, state: RunState) -> dict[str,
         "allowed_roles": cfg.get("allowed_roles") or [],
         "ttl_seconds": int(cfg.get("ttl_seconds") or 86400),
     }
+    return _avec_expiration(suspension, cfg, now)
 
 
 def _validate_elicit_response(schema: dict[str, Any], response: Any) -> None:

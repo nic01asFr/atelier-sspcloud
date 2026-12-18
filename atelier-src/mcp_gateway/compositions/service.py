@@ -6,6 +6,7 @@ import logging
 import re
 import sqlite3
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable
 
@@ -14,13 +15,18 @@ from mcp_gateway.compositions.executor import (
     DurableCompositionExecutor,
     RunState,
     SyncCompositionExecutor,
+    SONDAGE_CHAQUE_S,
+    TAILLE_MAX_DETAIL,
     ToolCaller,
+    _normalize_tool_result,
     new_run_id,
+    sans_secrets,
     tool_name_for_composition,
 )
+from mcp_gateway.compositions.conditions import evaluer
 from mcp_gateway.compositions.entrees import valider_les_entrees
 from mcp_gateway.compositions.stockage import StockageDesResultats
-from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de
+from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de, resolve_value
 from mcp_gateway.compositions.validate import (
     DefinitionRefusee,
     problemes_de_promotion,
@@ -33,6 +39,9 @@ log = logging.getLogger(__name__)
 # La session de qui a lancé l'exécution, gardée dans une attente d'agent pour
 # que la suite joue sous son profil. Jamais rendue : `_sans_session`.
 _SESSION = "_session"
+# Les attentes que le moteur conduit seul : elles ne demandent rien à la personne,
+# donc ni bannière à l'attente ni bannière de clôture.
+_ATTENTES_SANS_PERSONNE = ("agent", "poll")
 
 # Une exécution lancée par l'outil `agent_<id>` (docs/vision/agents-parametres.md,
 # §4.4) : sa composition n'est pas enregistrée, elle se reconstruit à la demande.
@@ -188,6 +197,8 @@ class CompositionService:
         # Les images et gros textes des résultats vont dans `runs/<run>/`, à côté de la base.
         self._stockage = StockageDesResultats(self._dossier_des_donnees())
         # L'étape `agent` : branchée par l'Atelier (`etape_agent.py`), absente sinon.
+        # L'heure : injectable, pour que les épreuves règlent l'attente sans dormir.
+        self._horloge: Callable[[], datetime] = _maintenant
         self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
         self._lire_un_lancement: Callable[[str], dict[str, Any] | None] | None = None
         self._agents_exposes: Callable[[], list[dict[str, Any]]] | None = None
@@ -280,6 +291,7 @@ class CompositionService:
             observateur=self._enregistreur(run_id),
             arret_demande=self._arret_demande(run_id),
             persister=self._persister(run_id),
+            horloge=self._horloge,
         ).run(definition, entrees)
         log_audit(
             self.db,
@@ -369,34 +381,254 @@ class CompositionService:
         suspension = state.suspension or {}
         if suspension.get("reason") != "agent" or suspension.get("lancement") != lancement:
             return None
-        session_id = suspension.get(_SESSION)
-        comp_id = row["composition_id"]
+        return await self._reprendre_seul(
+            run_id,
+            row["composition_id"],
+            state,
+            resultat,
+            suspension.get(_SESSION),
+            {"lancement": lancement},
+        )
+
+    async def _reprendre_seul(
+        self,
+        run_id: str,
+        comp_id: str,
+        state: RunState,
+        reponse: Any,
+        session_id: str | None,
+        audit: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Reprend une exécution suspendue sans personne : agent fini, job fini, échéance.
+
+        Le passage en « running » se fait avant toute attente : un second avis
+        pour la même attente trouve l'exécution déjà reprise et ne joue rien
+        (None). Tout ce qui suit est couvert : une exécution passée « running »
+        que rien ne finit n'est plus jamais relue, elle resterait bloquée.
+        """
         definition = self._definition_du_run(run_id, comp_id, state)
         if not self._update_run(run_id, "running", state, attendu="suspended"):
-            return None  # un autre avis du même lancement l'a déjà reprise
-        # Tout ce qui suit est couvert : une exécution passée « running » que
-        # rien ne finit n'est plus jamais relue, elle resterait bloquée.
+            return None
         try:
             outcome = await DurableCompositionExecutor(
                 self._appelant(session_id),
                 lancer_agent=self._lanceur_pour(run_id),
                 observateur=self._enregistreur(run_id),
                 arret_demande=self._arret_demande(run_id),
-            persister=self._persister(run_id),
-            ).resume(definition, state, resultat)
+                persister=self._persister(run_id),
+            horloge=self._horloge,
+            ).resume(definition, state, reponse)
             log_audit(
                 self.db,
                 "composition.resume",
-                {"run_id": run_id, "composition_id": comp_id, "status": outcome.status, "lancement": lancement},
+                {"run_id": run_id, "composition_id": comp_id, "status": outcome.status, **audit},
             )
             return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
         except Exception as exc:  # noqa: BLE001
-            log.exception("reprise de %s après %s", run_id, lancement)
+            log.exception("reprise de %s", run_id)
             state.error = f"{type(exc).__name__}: {exc}"
             state.suspension = None
             state.current_step_id = None
             self._update_run(run_id, "failed", state)
             return self._run_result(run_id, comp_id, "failed", state)
+
+    # ── ce que le planificateur relit ───────────────────────────────────
+
+    def _attentes_en_cours(self) -> list[tuple[str, dict[str, Any]]]:
+        """(exécution, suspension) de chaque exécution suspendue, sans charger leurs résultats."""
+        sortie: list[tuple[str, dict[str, Any]]] = []
+        for ligne in self.db.execute(
+            "SELECT id, json_extract(state_json, '$.suspension') AS suspension "
+            "FROM composition_runs WHERE status = 'suspended'"
+        ).fetchall():
+            try:
+                suspension = json.loads(ligne["suspension"]) if ligne["suspension"] else None
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if isinstance(suspension, dict):
+                sortie.append((ligne["id"], suspension))
+        return sortie
+
+    async def reprendre_les_echeances(self, maintenant: datetime | None = None) -> list[str]:
+        """Reprend les attentes de durée dont l'heure est venue ; rend les exécutions reprises."""
+        maintenant = maintenant or self._horloge()
+        reprises: list[str] = []
+        for run_id, suspension in self._attentes_en_cours():
+            echeance = _date(suspension.get("resume_at")) if suspension.get("reason") == "wait_until" else None
+            if echeance is None or echeance > maintenant:
+                continue
+            if await self._reprendre_sans_lever_une_echeance(run_id, maintenant):
+                reprises.append(run_id)
+        return reprises
+
+    async def _reprendre_sans_lever_une_echeance(self, run_id: str, maintenant: datetime) -> bool:
+        try:
+            ligne = self.db.execute(
+                "SELECT composition_id, status, state_json FROM composition_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if not ligne or ligne["status"] != "suspended":
+                return False
+            state = self._etat_complet(json.loads(ligne["state_json"]))
+            suspension = state.suspension or {}
+            if suspension.get("reason") != "wait_until":
+                return False
+            resultat = await self._reprendre_seul(
+                run_id,
+                ligne["composition_id"],
+                state,
+                {"resumed_at": maintenant.isoformat()},
+                suspension.get(_SESSION),
+                {"echeance": True},
+            )
+            return resultat is not None
+        except Exception:  # noqa: BLE001 — un run en panne ne prive pas les autres
+            log.exception("reprise à l'échéance de %s", run_id)
+            return False
+
+    async def sonder_les_jobs_dus(self, maintenant: datetime | None = None) -> list[str]:
+        """Interroge chaque job dont l'heure est venue ; rend les exécutions qui ont avancé."""
+        maintenant = maintenant or self._horloge()
+        avancees: list[str] = []
+        for run_id, suspension in self._attentes_en_cours():
+            if suspension.get("reason") != "poll":
+                continue
+            due = _date(suspension.get("next_poll_at"))
+            if due is not None and due > maintenant:
+                continue
+            try:
+                if await self.sonder(run_id, maintenant) is not None:
+                    avancees.append(run_id)
+            except Exception:  # noqa: BLE001 — un job en panne ne prive pas les autres
+                log.exception("interrogation du run %s", run_id)
+        return avancees
+
+    def faire_expirer(self, maintenant: datetime | None = None) -> list[str]:
+        """Fait échouer les demandes dont le délai déclaré est dépassé."""
+        maintenant = maintenant or self._horloge()
+        expirees: list[str] = []
+        for run_id, suspension in self._attentes_en_cours():
+            limite = _date(suspension.get("expire_at"))
+            if limite is None or limite > maintenant:
+                continue
+            ligne = self.get_run(run_id)
+            if not ligne or ligne["status"] != "suspended":
+                continue
+            state = RunState.from_dict(ligne.get("state") or {})
+            etape = str(suspension.get("step_id") or "")
+            state.error = (
+                f"Délai d'attente dépassé : l'étape « {etape} » attendait une réponse "
+                f"depuis plus de {float(suspension.get('ttl_seconds') or 0):g} s."
+            )
+            state.step_status[etape] = "failed"
+            state.suspension = None
+            state.current_step_id = None
+            if self._update_run(run_id, "failed", state, attendu="suspended"):
+                self._noter(run_id, "run_failed", etape, {"erreur": state.error, "expiree": True})
+                expirees.append(run_id)
+        return expirees
+
+    # ── l'attente par interrogation ─────────────────────────────────────
+
+    async def sonder(self, run_id: str, maintenant: datetime | None = None) -> dict[str, Any] | None:
+        """Interroge le job qu'une étape `wait_until.poll` attend, si c'est l'heure.
+
+        Rend None tant que le job tourne (ou si rien n'est dû) ; rend le
+        résultat du run quand l'interrogation le fait avancer ou échouer.
+        Aucun appel manuel : le planificateur la déclenche à l'échéance.
+        """
+        maintenant = maintenant or self._horloge()
+        ligne = self.db.execute(
+            "SELECT composition_id, status, state_json FROM composition_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if not ligne or ligne["status"] != "suspended":
+            return None
+        state = self._etat_complet(json.loads(ligne["state_json"]))
+        susp = state.suspension or {}
+        if susp.get("reason") != "poll":
+            return None
+        due = _date(susp.get("next_poll_at"))
+        if due is not None and due > maintenant:
+            return None
+        comp_id = ligne["composition_id"]
+        definition = self._definition_du_run(run_id, comp_id, state)
+        etape = _etape(definition, str(susp.get("step_id")))
+        poll = ((etape.wait_until or {}).get("poll") or {}) if etape else {}
+        if not poll:
+            return None
+        session_id = susp.get(_SESSION)
+        n = int(susp.get("polls") or 0) + 1
+        debut = _date(susp.get("started_at")) or maintenant
+        ecoule = max(0.0, (maintenant - debut).total_seconds())
+        outil = str(poll["tool"])
+
+        resultat: dict[str, Any] | None = None
+        erreur: str | None = None
+        try:
+            params = resolve_value(poll.get("parameters") or {}, state.inputs, state.step_results)
+            brut = await self._appelant(session_id)(outil, params if isinstance(params, dict) else {})
+            resultat = _normalize_tool_result(brut)
+            if resultat["isError"]:
+                erreur = (resultat["text"] or "").strip() or "réponse d'erreur sans détail"
+        except Exception as exc:  # noqa: BLE001 — une panne du service de statut n'est pas celle du job
+            erreur = f"{type(exc).__name__}: {exc}"
+
+        erreurs = int(susp.get("errors") or 0)
+        reponse: dict[str, Any] | None = None
+        if erreur is not None:
+            erreurs += 1
+            issue = "erreur"
+            if erreurs >= int(susp.get("max_errors") or 1):
+                issue = "echec"
+                reponse = {
+                    "sondage": "echec",
+                    "erreur": f"Étape « {susp.get('step_id')} » : {erreurs} interrogations de {outil} "
+                    f"en erreur de suite : {erreur[:300]}",
+                }
+        else:
+            erreurs = 0
+            assert resultat is not None
+            if poll.get("failed_when") and evaluer(poll["failed_when"], resultat):
+                issue = "echec"
+                reponse = {
+                    "sondage": "echec",
+                    "erreur": f"Étape « {susp.get('step_id')} » : le job a échoué "
+                    f"(dernier statut : {_resume_du_statut(resultat)})",
+                }
+            elif evaluer(poll["done_when"], resultat):
+                issue = "fini"
+                reponse = {
+                    "sondage": "fini",
+                    "resultat": {**resultat, "polls": n, "waited_seconds": int(ecoule)},
+                }
+            else:
+                issue = "en_cours"
+        if reponse is None and ecoule >= float(susp.get("max_seconds") or SONDAGE_CHAQUE_S):
+            issue = "echec"
+            reponse = {
+                "sondage": "echec",
+                "erreur": f"Étape « {susp.get('step_id')} » : le job n'a pas fini en "
+                f"{float(susp['max_seconds']):g} s ({n} interrogations)"
+                + (f" ; dernier statut : {_resume_du_statut(resultat)}" if resultat else ""),
+            }
+
+        detail: dict[str, Any] = {"n": n, "issue": issue}
+        if resultat is not None:
+            detail["statut"] = _resume_du_statut(resultat)
+        if erreur is not None:
+            detail["erreur"] = erreur[:300]
+        self._noter(run_id, "poll", str(susp.get("step_id")), detail)
+
+        if reponse is not None:
+            return await self._reprendre_seul(
+                run_id, comp_id, state, reponse, session_id, {"interrogations": n}
+            )
+        susp["polls"] = n
+        susp["errors"] = erreurs
+        susp["next_poll_at"] = (maintenant + timedelta(seconds=float(susp.get("every_seconds") or SONDAGE_CHAQUE_S))).isoformat()
+        state.suspension = susp
+        self._update_run(run_id, "suspended", state, attendu="suspended")
+        return None
+
 
     async def _apres_le_pas(
         self, run_id: str, comp_id: str, status: str, state: RunState, session_id: str | None
@@ -406,7 +638,7 @@ class CompositionService:
         arrive avant que l'exécution soit écrite « suspendue »)."""
         suspension = state.suspension or {}
         en_attente_d_agent = status == "suspended" and suspension.get("reason") == "agent"
-        if en_attente_d_agent and session_id:
+        if status == "suspended" and suspension.get("reason") in _ATTENTES_SANS_PERSONNE and session_id:
             suspension[_SESSION] = session_id
         if not self._update_run(run_id, status, state, attendu="running"):
             # Le run n'est plus « en cours » : il a été annulé pendant l'étape.
@@ -735,6 +967,7 @@ class CompositionService:
                 observateur=self._enregistreur(run_id) if persist else None,
                 arret_demande=self._arret_demande(run_id) if persist else None,
                 persister=self._persister(run_id) if persist else None,
+                horloge=self._horloge,
             ).run(definition, inputs)
             state = outcome.state
             status = outcome.status
@@ -744,6 +977,7 @@ class CompositionService:
                 observateur=self._enregistreur(run_id) if persist else None,
                 arret_demande=self._arret_demande(run_id) if persist else None,
                 persister=self._persister(run_id) if persist else None,
+                horloge=self._horloge,
             ).run(definition, inputs)
             status = "failed" if state.error else "completed"
 
@@ -786,6 +1020,7 @@ class CompositionService:
             observateur=self._enregistreur(run_id),
             arret_demande=self._arret_demande(run_id),
             persister=self._persister(run_id),
+            horloge=self._horloge,
         ).resume(definition, state, response)
         log_audit(
             self.db,
@@ -1183,6 +1418,7 @@ class CompositionService:
                 observateur=self._enregistreur(run_id),
                 arret_demande=self._arret_demande(run_id),
                 persister=self._persister(run_id),
+            horloge=self._horloge,
             ).relancer(definition, state)
         except Exception as exc:  # noqa: BLE001 — un run « en cours » que rien ne finit resterait bloqué
             log.exception("relance du run %s", run_id)
@@ -1291,8 +1527,8 @@ class CompositionService:
         avant = precedent["status"] if precedent else None
         # Attendre un agent ne demande rien à la personne : ni bannière à
         # l'attente, ni bannière de clôture à la reprise.
-        if _raison(state.suspension) == "agent" or (
-            avant == "suspended" and _raison_enregistree(precedent) == "agent"
+        if _raison(state.suspension) in _ATTENTES_SANS_PERSONNE or (
+            avant == "suspended" and _raison_enregistree(precedent) in _ATTENTES_SANS_PERSONNE
         ):
             return True
         if status == "suspended" and avant != "suspended":
@@ -1465,6 +1701,27 @@ class CompositionService:
         summary = CompositionService._row_to_summary(row)
         summary["definition"] = json.loads(row["definition_json"])
         return summary
+
+
+def _maintenant() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _date(valeur: Any) -> datetime | None:
+    if not isinstance(valeur, str) or not valeur:
+        return None
+    try:
+        date = datetime.fromisoformat(valeur)
+    except ValueError:
+        return None
+    return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
+
+
+def _resume_du_statut(resultat: dict[str, Any]) -> str:
+    """Le dernier statut lu, lisible et sans secret, pour un message ou la chronologie."""
+    valeur = resultat.get("structured")
+    brut = json.dumps(sans_secrets(valeur), ensure_ascii=False) if valeur is not None else str(resultat.get("text") or "")
+    return brut[:200]
 
 
 def _raison(suspension: Any) -> str:

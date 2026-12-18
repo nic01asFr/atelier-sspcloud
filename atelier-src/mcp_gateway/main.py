@@ -129,7 +129,12 @@ async def lifespan(app: FastAPI):
         app.state.upstream_status = await app.state.pool.startup()
 
     asyncio.create_task(_probe_upstreams())
+    from mcp_gateway.compositions.planificateur import Planificateur
+
+    app.state.planificateur = Planificateur(app.state.compositions)
+    app.state.planificateur.demarrer()
     yield
+    await app.state.planificateur.arreter()
     await app.state.pool.shutdown()
     app.state.db.close()
 

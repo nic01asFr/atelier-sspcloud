@@ -50,6 +50,21 @@ egal(
   "une étape en échec dit pourquoi"
 );
 egal(
+  libelleEvenement({ kind: "poll", step_id: "rendu", detail: { n: 3, issue: "en_cours", statut: '{"state": "running"}' } }),
+  'Étape « rendu » : interrogation 3, le job tourne encore ({"state": "running"})',
+  "une interrogation dit où en est le job"
+);
+egal(
+  libelleEvenement({ kind: "poll", step_id: "rendu", detail: { n: 4, issue: "fini" } }),
+  "Étape « rendu » : interrogation 4, le job est fini",
+  "une interrogation qui conclut le dit"
+);
+egal(
+  libelleEvenement({ kind: "poll", step_id: "rendu", detail: { n: 1, issue: "erreur", erreur: "réseau" } }),
+  "Étape « rendu » : interrogation 1 en erreur — réseau",
+  "une interrogation en erreur dit pourquoi"
+);
+egal(
   libelleEvenement({ kind: "run_interrupted", detail: { etape_incertaine: "lent" } }),
   "Interrompue pendant l'étape « lent » : elle a peut-être eu lieu",
   "l'étape incertaine est nommée"

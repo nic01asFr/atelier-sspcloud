@@ -132,6 +132,7 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
 
     app.state.tools_change_tracker = ToolsChangeTracker()
     app.state.compositions = CompositionService(app.state.db, composition_tool_call)
+    brancher_le_planificateur(app)
     app.state.upstream_status: dict[str, str] = {"status": "probing"}
     # Les verbes de l'Atelier — conduire une conversation — servis par la même
     # porte que le pool. Ils tiennent aux magasins du service, que seul ce
@@ -188,13 +189,26 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
             await app.state.compositions.reprendre_les_agents_finis()
         except Exception:  # noqa: BLE001 — le démarrage continue
             log.exception("attentes d'agent non relues au démarrage")
+        # Après la reprise des runs interrompus : le planificateur ne doit pas
+        # reprendre à l'échéance un run que le redémarrage vient de relire.
+        app.state.planificateur.demarrer()
         from mcp_gateway.atelier.mcp_sync import noter_les_sondes
         await asyncio.to_thread(noter_les_sondes, atelier_settings, app.state.upstream_status)
 
     asyncio.create_task(_probe())
 
 
+def brancher_le_planificateur(app: Any) -> None:
+    """Ce qui reprend un run seul : échéances, jobs à interroger, demandes expirées."""
+    from mcp_gateway.compositions.planificateur import Planificateur
+
+    app.state.planificateur = Planificateur(app.state.compositions)
+
+
 async def gateway_shutdown(app: FastAPI) -> None:
+    planificateur = getattr(app.state, "planificateur", None)
+    if planificateur is not None:
+        await planificateur.arreter()
     pool = getattr(app.state, "pool", None)
     if pool:
         await pool.shutdown()

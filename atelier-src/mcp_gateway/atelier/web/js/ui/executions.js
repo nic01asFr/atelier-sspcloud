@@ -76,6 +76,13 @@ export function libelleEvenement(e) {
       return `${etape} : reprise`;
     case "step_skipped":
       return `${etape} : ignorée`;
+    case "poll": {
+      const rang = `${etape} : interrogation ${detail.n}`;
+      if (detail.issue === "fini") return `${rang}, le job est fini`;
+      if (detail.issue === "echec") return `${rang}, le job a échoué${detail.statut ? " (" + detail.statut + ")" : ""}`;
+      if (detail.issue === "erreur") return `${rang} en erreur${detail.erreur ? " — " + detail.erreur : ""}`;
+      return `${rang}, le job tourne encore${detail.statut ? " (" + detail.statut + ")" : ""}`;
+    }
     case "run_suspended":
       return "En attente d'une réponse";
     case "run_completed":
