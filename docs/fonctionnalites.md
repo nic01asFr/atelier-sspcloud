@@ -604,7 +604,14 @@ agents, projet par projet, avec leurs secrets par référence.
 **La personne** (vue Connecteurs) : ajouter, sonder, activer, décrire un connecteur ; voir ses
 outils ; « Accorder un secret » (liste des **noms** de `~/work/.secrets/`, jamais une valeur) ;
 choisir les connecteurs d'un projet ou d'une conversation ; créer des **compositions** (plusieurs
-outils enchaînés, `${input.x}` et `${etape.champ}`), les tester et les promouvoir.
+outils enchaînés, `${input.x}` et `${etape.champ}`), les tester et les promouvoir. Le détail d'une
+composition liste ses **exécutions** : leur statut (en cours, en attente, terminée, échouée,
+annulée, **interrompue**), leur chronologie étape par étape avec les durées, et deux gestes,
+**Annuler** (un appel d'outil déjà parti va à son terme) et **Relancer** (à l'étape qui a manqué ;
+si l'Atelier s'est arrêté pendant l'appel d'un outil, l'étape est *incertaine* et la relance
+demande d'abord confirmation). Un run arrêté entre deux étapes par un redémarrage repart seul ;
+les runs terminés depuis plus de 90 jours sont purgés ; les images d'un résultat vivent dans
+`runs/<run>/` à côté de la base, pas dans l'état du run.
 
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
@@ -622,8 +629,8 @@ le pool (J9). Les plugins Claude Code et leurs serveurs MCP sont écartés par
 `--strict-mcp-config` (tension T19).
 
 **Code** : `mcp_gateway/` (`registry.py`, `upstream/`, `mcp/gateway.py`, `tool_search.py`,
-`compositions/`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
-`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`.
+`compositions/`, `schema_migrations.py`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
+`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/executions.js`.
 **Doc** : [`atelier-mcp-unified.md`](archives/mcp/atelier-mcp-unified.md),
 [`atelier-mcp-distant.md`](atelier-mcp-distant.md).
 

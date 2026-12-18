@@ -1159,6 +1159,49 @@ export async function actOnComposition(token, id, action, body) {
   return res.json();
 }
 
+/** Les exécutions de compositions, les plus récentes d'abord ; filtrables par composition et statut. */
+export async function listCompositionRuns(token, { composition_id, status, limit } = {}) {
+  const q = new URLSearchParams();
+  if (composition_id) q.set("composition_id", composition_id);
+  if (status) q.set("status", status);
+  if (limit) q.set("limit", String(limit));
+  const suite = q.toString() ? `?${q}` : "";
+  const res = await fetch(`/v1/composition-runs${suite}`, { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Une exécution, avec sa chronologie. */
+export async function getCompositionRun(token, runId) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}`, {
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Annule une exécution en attente ou en cours. */
+export async function cancelCompositionRun(token, runId, raison) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/cancel`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ raison: raison || "" }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Relance une exécution interrompue ou en échec ; `confirmer` rejoue une étape incertaine. */
+export async function retryCompositionRun(token, runId, { depuis, confirmer } = {}) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/retry`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ depuis: depuis || "etape", confirmer: !!confirmer }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 export async function deleteComposition(token, id) {
   const res = await fetch(`/v1/compositions/${encodeURIComponent(id)}`, {
     method: "DELETE",

@@ -2495,13 +2495,82 @@ def build_app(
         MCP : le service est branché sur l'appelant d'outils de la passerelle.
         """
         try:
-            return await _compositions(request).execute(comp_id, (body or {}).get("inputs") or {})
+            return await _compositions(request).execute(
+                comp_id, (body or {}).get("inputs") or {}, acteur="écran"
+            )
         except EntreesInvalides as exc:
             raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(501, str(exc)) from exc
+
+    @router.get("/composition-runs")
+    def composition_runs_list(
+        request: Request,
+        status: str | None = None,
+        composition_id: str | None = None,
+        limit: int = 30,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Les exécutions de compositions, les plus récentes d'abord."""
+        runs = _compositions(request).list_runs(status=status, composition_id=composition_id, limit=limit)
+        return {"runs": runs}
+
+    @router.get("/composition-runs/{run_id}")
+    def composition_run_get(
+        request: Request,
+        run_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Une exécution : son état, et sa chronologie étape par étape."""
+        svc = _compositions(request)
+        run = svc.get_run(run_id)
+        if not run:
+            raise HTTPException(404, "exécution introuvable")
+        return {**run, "events": svc.evenements(run_id)}
+
+    @router.post("/composition-runs/{run_id}/cancel")
+    def composition_run_cancel(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Annule une exécution en attente ou en cours (l'appel d'outil en cours va à son terme)."""
+        try:
+            run = _compositions(request).cancel_run(run_id, str((body or {}).get("raison") or ""))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if run is None:
+            raise HTTPException(404, "exécution introuvable")
+        return run
+
+    @router.post("/composition-runs/{run_id}/retry")
+    async def composition_run_retry(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Relance une exécution interrompue ou en échec, à l'étape qui a manqué ou depuis le début."""
+        from mcp_gateway.compositions.service import ConfirmationRequise
+
+        corps = body or {}
+        try:
+            return await _compositions(request).retry_run(
+                run_id,
+                depuis=str(corps.get("depuis") or "etape"),
+                confirmer=bool(corps.get("confirmer")),
+            )
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except ConfirmationRequise as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except EntreesInvalides as exc:
+            raise HTTPException(400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.get("/mcp/servers/a-decrire")
     def mcp_a_decrire(

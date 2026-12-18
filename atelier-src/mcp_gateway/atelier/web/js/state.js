@@ -156,6 +156,9 @@ export function createState() {
     // Résultat de la dernière exécution lancée depuis l'écran : on lançait
     // sans rien montrer d'autre qu'un mot d'état.
     compositionRun: null,
+    // Les exécutions de la composition ouverte (null tant qu'on les lit), et celle dont on lit la chronologie.
+    compositionRuns: null,
+    compositionRunOuvert: null,
     // Composition ouverte dans l'onglet Connecteurs.
     compositions: [],
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
@@ -413,6 +416,14 @@ export function setSelectedCompositionId(state, id) {
 
 export function setCompositionRun(state, run) {
   state.compositionRun = run;
+}
+
+export function setCompositionRuns(state, runs) {
+  state.compositionRuns = Array.isArray(runs) ? runs : null;
+}
+
+export function setCompositionRunOuvert(state, run) {
+  state.compositionRunOuvert = run || null;
 }
 
 export function setCompositionDraft(state, draft) {

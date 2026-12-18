@@ -174,6 +174,16 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
         app.state.upstream_status = await app.state.pool.startup()
         # Les exécutions dont l'agent a fini pendant l'arrêt : après la
         # connexion des serveurs, que leurs étapes suivantes appellent.
+        # Les runs que l'arrêt a laissés « en cours » : repris à l'étape suivante,
+        # ou en attente de confirmation si l'arrêt est tombé pendant un appel.
+        try:
+            await app.state.compositions.reprendre_apres_redemarrage()
+        except Exception:  # noqa: BLE001 — le démarrage continue
+            log.exception("runs interrompus non relus au démarrage")
+        try:
+            app.state.compositions.purger()
+        except Exception:  # noqa: BLE001 — le démarrage continue
+            log.exception("purge des anciens runs ignorée")
         try:
             await app.state.compositions.reprendre_les_agents_finis()
         except Exception:  # noqa: BLE001 — le démarrage continue

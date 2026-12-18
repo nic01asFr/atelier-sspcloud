@@ -64,6 +64,8 @@ export function createConnectorActions(ctx) {
     S.setConnectorPanel(state, "detail");
     S.setShellMode(state, "connecteurs", "detail");
     state.compositionDetail = null;
+    S.setCompositionRuns(state, null);
+    S.setCompositionRunOuvert(state, null);
     render();
     try {
       state.compositionDetail = await api.getComposition(state.token, id);
@@ -71,6 +73,60 @@ export function createConnectorActions(ctx) {
       S.setError(state, err.message || String(err));
     }
     render();
+    await chargerExecutions(id);
+  }
+
+  /** Les exécutions de la composition ouverte ; la chronologie ouverte se relit avec. */
+  async function chargerExecutions(compId) {
+    try {
+      const j = await api.listCompositionRuns(state.token, { composition_id: compId, limit: 15 });
+      if (state.selectedCompositionId !== compId) return;
+      S.setCompositionRuns(state, j.runs || []);
+    } catch {
+      S.setCompositionRuns(state, []);
+    }
+    const ouvert = state.compositionRunOuvert;
+    if (ouvert) {
+      try {
+        S.setCompositionRunOuvert(state, await api.getCompositionRun(state.token, ouvert.id));
+      } catch {
+        S.setCompositionRunOuvert(state, null);
+      }
+    }
+    render();
+  }
+
+  /** Ouvre la chronologie d'une exécution ; un second clic la referme. */
+  async function ouvrirExecution(runId) {
+    if (state.compositionRunOuvert && state.compositionRunOuvert.id === runId) {
+      S.setCompositionRunOuvert(state, null);
+      return render();
+    }
+    await withErreur(async () => {
+      S.setCompositionRunOuvert(state, await api.getCompositionRun(state.token, runId));
+    });
+  }
+
+  async function annulerExecution(run) {
+    if (!confirm("Annuler cette exécution ? Un appel d'outil déjà parti ira à son terme.")) return;
+    await withErreur(async () => {
+      await api.cancelCompositionRun(state.token, run.id, "Annulée depuis l'écran");
+      await chargerExecutions(state.selectedCompositionId);
+    });
+  }
+
+  /** Relance à l'étape qui a manqué ; une étape incertaine demande d'abord un accord. */
+  async function relancerExecution(run) {
+    await withErreur(async () => {
+      try {
+        await api.retryCompositionRun(state.token, run.id, {});
+      } catch (err) {
+        if (err.status !== 409) throw err;
+        if (!confirm(`${err.message}\n\nLa rejouer quand même ?`)) return;
+        await api.retryCompositionRun(state.token, run.id, { confirmer: true });
+      }
+      await chargerExecutions(state.selectedCompositionId);
+    });
   }
 
   /** Activer une composition la rend appelable ; la désactiver la retire. */
@@ -141,6 +197,7 @@ export function createConnectorActions(ctx) {
       // ne disait ni ce qui était sorti, ni quelle étape avait cédé.
       S.setCompositionRun(state, { ...res, composition_id: comp.id, inputs });
       render();
+      await chargerExecutions(comp.id);
     });
   }
 
@@ -501,6 +558,9 @@ export function createConnectorActions(ctx) {
     chargerClientsDistants,
     revoquerClientDistant,
     selectComposition,
+    ouvrirExecution,
+    annulerExecution,
+    relancerExecution,
     toggleComposition,
     runComposition,
     deleteComposition,

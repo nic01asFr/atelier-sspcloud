@@ -6,6 +6,7 @@ import logging
 import re
 import sqlite3
 import uuid
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable
 
 from mcp_gateway.compositions.executor import (
@@ -18,6 +19,7 @@ from mcp_gateway.compositions.executor import (
     tool_name_for_composition,
 )
 from mcp_gateway.compositions.entrees import valider_les_entrees
+from mcp_gateway.compositions.stockage import StockageDesResultats
 from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de
 from mcp_gateway.compositions.validate import (
     DefinitionRefusee,
@@ -173,16 +175,42 @@ def _single_view(step_result: object) -> object:
     return step_result.get("content") or step_result
 
 
+class ConfirmationRequise(ValueError):
+    """La relance rejouerait une étape qui a peut-être déjà eu lieu : la personne doit le confirmer."""
+
+
 class CompositionService:
     def __init__(self, db: sqlite3.Connection, call_tool: ToolCaller):
         self.db = db
         self._call_tool = call_tool
         self._sync = SyncCompositionExecutor(call_tool)
         self._durable = DurableCompositionExecutor(call_tool)
+        # Les images et gros textes des résultats vont dans `runs/<run>/`, à côté de la base.
+        self._stockage = StockageDesResultats(self._dossier_des_donnees())
         # L'étape `agent` : branchée par l'Atelier (`etape_agent.py`), absente sinon.
         self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
         self._lire_un_lancement: Callable[[str], dict[str, Any] | None] | None = None
         self._agents_exposes: Callable[[], list[dict[str, Any]]] | None = None
+
+    def _dossier_des_donnees(self) -> Path | None:
+        """Le dossier de la base ; aucun pour une base en mémoire."""
+        try:
+            for ligne in self.db.execute("PRAGMA database_list").fetchall():
+                if ligne[1] == "main" and ligne[2]:
+                    return Path(ligne[2]).parent
+        except sqlite3.Error:
+            log.exception("dossier de données de la passerelle introuvable")
+        return None
+
+    def _etat_json(self, run_id: str, state: RunState) -> str:
+        """L'état tel qu'il s'écrit : les gros contenus sont déjà dans des fichiers."""
+        return json.dumps(self._stockage.alleger_l_etat(run_id, state.to_dict()), ensure_ascii=False)
+
+    def _etat_complet(self, brut: dict[str, Any]) -> RunState:
+        """L'état tel qu'on s'en sert : les références sont remplacées par leur contenu."""
+        complet = dict(brut)
+        complet["step_results"] = self._stockage.rehydrater(brut.get("step_results") or {})
+        return RunState.from_dict(complet)
 
     # ── l'étape agent ───────────────────────────────────────────────────
 
@@ -239,13 +267,19 @@ class CompositionService:
         definition = definition_d_agent(ident, list(entrees), schema)
         comp_id = PREFIXE_AGENT + ident
         run_id = new_run_id()
-        self._insert_run(run_id, comp_id, "running", RunState(inputs=dict(entrees)), definition)
+        self._insert_run(
+            run_id, comp_id, "running", RunState(inputs=dict(entrees)), definition, acteur or ("session" if session_id else None)
+        )
         if porteur:
             from mcp_gateway.jetons_agents import noter_l_execution
 
             noter_l_execution(self.db, run_id, porteur)
         outcome = await DurableCompositionExecutor(
-            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id, acteur)
+            self._appelant(session_id),
+            lancer_agent=self._lanceur_pour(run_id, acteur),
+            observateur=self._enregistreur(run_id),
+            arret_demande=self._arret_demande(run_id),
+            persister=self._persister(run_id),
         ).run(definition, entrees)
         log_audit(
             self.db,
@@ -331,7 +365,7 @@ class CompositionService:
         ).fetchone()
         if not row or row["status"] != "suspended":
             return None
-        state = RunState.from_dict(json.loads(row["state_json"]))
+        state = self._etat_complet(json.loads(row["state_json"]))
         suspension = state.suspension or {}
         if suspension.get("reason") != "agent" or suspension.get("lancement") != lancement:
             return None
@@ -344,7 +378,11 @@ class CompositionService:
         # rien ne finit n'est plus jamais relue, elle resterait bloquée.
         try:
             outcome = await DurableCompositionExecutor(
-                self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+                self._appelant(session_id),
+                lancer_agent=self._lanceur_pour(run_id),
+                observateur=self._enregistreur(run_id),
+                arret_demande=self._arret_demande(run_id),
+            persister=self._persister(run_id),
             ).resume(definition, state, resultat)
             log_audit(
                 self.db,
@@ -370,7 +408,17 @@ class CompositionService:
         en_attente_d_agent = status == "suspended" and suspension.get("reason") == "agent"
         if en_attente_d_agent and session_id:
             suspension[_SESSION] = session_id
-        self._update_run(run_id, status, state)
+        if not self._update_run(run_id, status, state, attendu="running"):
+            # Le run n'est plus « en cours » : il a été annulé pendant l'étape.
+            # Ce qui est écrit est la vérité ; la fin de l'étape n'y change rien.
+            stocke = self.get_run(run_id) or {}
+            return self._run_result(
+                run_id, comp_id, str(stocke.get("status") or status), RunState.from_dict(stocke.get("state") or {})
+            )
+        if status in ("completed", "failed", "suspended"):
+            self._noter(
+                run_id, f"run_{status}", None, {"erreur": state.error} if state.error else {}
+            )
         if en_attente_d_agent:
             lancement = str(suspension.get("lancement") or "")
             deja = self._fin_connue(lancement)
@@ -610,6 +658,15 @@ class CompositionService:
         ).fetchone()
         if not row:
             return False
+        for ligne in self.db.execute(
+            "SELECT id FROM composition_runs WHERE composition_id = ?", (comp_id,)
+        ).fetchall():
+            self._stockage.supprimer(ligne["id"])
+        self.db.execute(
+            "DELETE FROM composition_run_events WHERE run_id IN "
+            "(SELECT id FROM composition_runs WHERE composition_id = ?)",
+            (comp_id,),
+        )
         self.db.execute("DELETE FROM composition_runs WHERE composition_id = ?", (comp_id,))
         self.db.execute("DELETE FROM compositions WHERE id = ?", (comp_id,))
         self.db.commit()
@@ -651,26 +708,43 @@ class CompositionService:
         inputs: dict[str, Any] | None = None,
         persist: bool = True,
         session_id: str | None = None,
+        acteur: str | None = None,
     ) -> dict[str, Any]:
+        """Lance une composition.
+
+        `acteur` dit qui lance, en clair, pour la chronologie et le journal.
+        L'identifiant de session, lui, est un secret : il sert à lier l'appelant
+        d'outils et n'est jamais écrit. À défaut d'acteur, on note « session ».
+        """
         definition = self._load_definition(comp_id)
         # Avant toute exécution : des entrées fausses ne jouent aucune étape.
         inputs = valider_les_entrees(definition.input_schema, inputs or {})
         run_id = new_run_id()
         if persist:
             self._insert_run(
-                run_id, comp_id, "running", RunState(inputs=dict(inputs or {})), definition
+                run_id, comp_id, "running", RunState(inputs=dict(inputs or {})), definition,
+                acteur or ("session" if session_id else None),
             )
 
         appelant = self._appelant(session_id)
         if definition.has_suspending_steps():
             # Sans exécution enregistrée, rien ne reprendrait : pas d'agent lancé.
             outcome = await DurableCompositionExecutor(
-                appelant, lancer_agent=self._lanceur_pour(run_id) if persist else None
+                appelant,
+                lancer_agent=self._lanceur_pour(run_id) if persist else None,
+                observateur=self._enregistreur(run_id) if persist else None,
+                arret_demande=self._arret_demande(run_id) if persist else None,
+                persister=self._persister(run_id) if persist else None,
             ).run(definition, inputs)
             state = outcome.state
             status = outcome.status
         else:
-            state = await SyncCompositionExecutor(appelant).run(definition, inputs)
+            state = await SyncCompositionExecutor(
+                appelant,
+                observateur=self._enregistreur(run_id) if persist else None,
+                arret_demande=self._arret_demande(run_id) if persist else None,
+                persister=self._persister(run_id) if persist else None,
+            ).run(definition, inputs)
             status = "failed" if state.error else "completed"
 
         if persist:
@@ -695,7 +769,7 @@ class CompositionService:
             raise RuntimeError(f"Run {run_id} n'est pas suspendu (status={row['status']})")
 
         comp_id = row["composition_id"]
-        state = RunState.from_dict(json.loads(row["state_json"]))
+        state = self._etat_complet(json.loads(row["state_json"]))
         definition = self._definition_du_run(run_id, comp_id, state)
         if (state.suspension or {}).get("reason") == "agent":
             # Le résultat d'un agent vient de son lancement, pas d'un appelant :
@@ -707,7 +781,11 @@ class CompositionService:
         if not self._update_run(run_id, "running", state, attendu="suspended"):
             raise RuntimeError(f"Run {run_id} n'est plus suspendu : un autre l'a repris ou abandonné")
         outcome = await DurableCompositionExecutor(
-            self._appelant(session_id), lancer_agent=self._lanceur_pour(run_id)
+            self._appelant(session_id),
+            lancer_agent=self._lanceur_pour(run_id),
+            observateur=self._enregistreur(run_id),
+            arret_demande=self._arret_demande(run_id),
+            persister=self._persister(run_id),
         ).resume(definition, state, response)
         log_audit(
             self.db,
@@ -717,34 +795,39 @@ class CompositionService:
         return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
 
     def list_runs(
-        self, *, status: str | None = None, limit: int = 30, include_state: bool = False
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 30,
+        include_state: bool = False,
+        composition_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Liste les runs. Par défaut sans state_json (évite de charger des Mo de step_results)."""
         limit = max(1, min(limit, 100))
         # Ne pas SELECT state_json sauf include_state — colonnes lourdes (sorties QGIS).
         cols = (
             "r.id, r.composition_id, r.status, r.created_at, r.updated_at, "
-            "c.name AS composition_name"
+            "r.finished_at, r.launched_by, r.parent_run_id, c.name AS composition_name"
         )
         if include_state:
             cols += ", r.state_json"
+        filtres: list[str] = []
+        valeurs: list[Any] = []
         if status:
-            rows = self.db.execute(
-                f"""SELECT {cols}
-                   FROM composition_runs r
-                   JOIN compositions c ON c.id = r.composition_id
-                   WHERE r.status = ?
-                   ORDER BY r.updated_at DESC LIMIT ?""",
-                (status, limit),
-            ).fetchall()
-        else:
-            rows = self.db.execute(
-                f"""SELECT {cols}
-                   FROM composition_runs r
-                   JOIN compositions c ON c.id = r.composition_id
-                   ORDER BY r.updated_at DESC LIMIT ?""",
-                (limit,),
-            ).fetchall()
+            filtres.append("r.status = ?")
+            valeurs.append(status)
+        if composition_id:
+            filtres.append("r.composition_id = ?")
+            valeurs.append(composition_id)
+        clause = ("WHERE " + " AND ".join(filtres)) if filtres else ""
+        rows = self.db.execute(
+            f"""SELECT {cols}
+               FROM composition_runs r
+               JOIN compositions c ON c.id = r.composition_id
+               {clause}
+               ORDER BY r.updated_at DESC LIMIT ?""",
+            (*valeurs, limit),
+        ).fetchall()
         out: list[dict[str, Any]] = []
         for row in rows:
             data = dict(row)
@@ -798,6 +881,10 @@ class CompositionService:
         data = dict(row)
         if not data.get("composition_name") and str(data.get("composition_id") or "").startswith(PREFIXE_AGENT):
             data["composition_name"] = "Agent " + str(data["composition_id"])[len(PREFIXE_AGENT):]
+        data.pop("definition_json", None)
+        data["etape_incertaine"] = (
+            self._etape_incertaine(run_id) if data.get("status") == "interrupted" else None
+        )
         data["state"] = json.loads(data.pop("state_json"))
         if isinstance(data["state"], dict) and "suspension" in data["state"]:
             data["state"]["suspension"] = _sans_session(data["state"]["suspension"])
@@ -820,15 +907,124 @@ class CompositionService:
         status: str,
         state: RunState,
         definition: CompositionDefinition | None = None,
+        lance_par: str | None = None,
     ) -> None:
         """Écrit le run avec la définition qu'il suit : modifier la composition ensuite ne le change pas."""
         figee = json.dumps(definition.to_dict(), ensure_ascii=False) if definition else None
         self.db.execute(
-            """INSERT INTO composition_runs (id, composition_id, status, state_json, definition_json)
-               VALUES (?, ?, ?, ?, ?)""",
-            (run_id, comp_id, status, json.dumps(state.to_dict(), ensure_ascii=False), figee),
+            """INSERT INTO composition_runs
+                   (id, composition_id, status, state_json, definition_json, launched_by)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (run_id, comp_id, status, self._etat_json(run_id, state), figee, lance_par),
         )
         self.db.commit()
+        self._noter(run_id, "run_started", None, {"composition": comp_id})
+
+    def _persister(self, run_id: str) -> Callable[[RunState], None]:
+        """Écrit l'état du run après chaque étape, tant qu'il est « en cours »."""
+
+        def ecrire(state: RunState) -> None:
+            self._update_run(run_id, "running", state, attendu="running")
+
+        return ecrire
+
+    def _arret_demande(self, run_id: str) -> Callable[[], bool]:
+        """Vrai dès que le run n'est plus « en cours » : annulé, ou repris par un autre."""
+
+        def demande() -> bool:
+            ligne = self.db.execute(
+                "SELECT status FROM composition_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            return ligne is not None and ligne["status"] != "running"
+
+        return demande
+
+    def _enregistreur(self, run_id: str) -> Callable[[str, str | None, dict[str, Any], int | None], None]:
+        """Ce que l'exécuteur appelle à chaque fait du run : il va dans la chronologie."""
+
+        def noter(genre: str, step_id: str | None, detail: dict[str, Any], duree_ms: int | None) -> None:
+            self._noter(run_id, genre, step_id, detail, duree_ms)
+            if genre in ("step_succeeded", "step_failed") and detail.get("tool"):
+                self._journaliser_l_appel(run_id, genre, step_id, detail, duree_ms)
+
+        return noter
+
+    def _journaliser_l_appel(
+        self, run_id: str, genre: str, step_id: str | None, detail: dict[str, Any], duree_ms: int | None
+    ) -> None:
+        """Une ligne au journal unique par appel d'outil : qui, quelle composition, quelle étape, combien de temps.
+
+        Ni les valeurs envoyées ni le résultat n'y entrent : ils peuvent porter
+        des secrets, et la chronologie du run les garde, masqués, pour qui veut lire.
+        """
+        try:
+            ligne = self.db.execute(
+                """SELECT r.launched_by, r.composition_id, c.name
+                   FROM composition_runs r LEFT JOIN compositions c ON c.id = r.composition_id
+                   WHERE r.id = ?""",
+                (run_id,),
+            ).fetchone()
+            echec = genre == "step_failed"
+            entree: dict[str, Any] = {
+                "run_id": run_id,
+                "composition": (ligne["name"] or ligne["composition_id"]) if ligne else "",
+                "step_id": step_id,
+                "tool": detail.get("tool"),
+                "statut": "echec" if echec else "ok",
+                "duree_ms": duree_ms,
+                "acteur": (ligne["launched_by"] or "") if ligne else "",
+            }
+            if echec:
+                entree["erreur"] = str(detail.get("erreur") or "")[:300]
+            log_audit(self.db, "composition.step", entree)
+        except sqlite3.Error:
+            log.exception("journal : appel du run %s non consigné", run_id)
+
+    def _noter(
+        self,
+        run_id: str,
+        genre: str,
+        step_id: str | None,
+        detail: dict[str, Any] | None = None,
+        duree_ms: int | None = None,
+    ) -> None:
+        """Ajoute un fait à la chronologie ; une chronologie qui échoue ne doit jamais faire échouer le run."""
+        try:
+            self.db.execute(
+                """INSERT INTO composition_run_events (run_id, seq, step_id, kind, duration_ms, detail_json)
+                   VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM composition_run_events WHERE run_id = ?),
+                           ?, ?, ?, ?)""",
+                (
+                    run_id,
+                    run_id,
+                    step_id,
+                    genre,
+                    duree_ms,
+                    json.dumps(detail or {}, ensure_ascii=False, default=str),
+                ),
+            )
+            self.db.commit()
+        except sqlite3.Error:
+            log.exception("chronologie du run %s : %s non consigné", run_id, genre)
+
+    def evenements(self, run_id: str) -> list[dict[str, Any]]:
+        """La chronologie d'un run, dans l'ordre."""
+        lignes = self.db.execute(
+            """SELECT seq, step_id, kind, at, duration_ms, detail_json
+               FROM composition_run_events WHERE run_id = ? ORDER BY seq""",
+            (run_id,),
+        ).fetchall()
+        return [
+            {
+                "seq": ligne["seq"],
+                "step_id": ligne["step_id"],
+                "kind": ligne["kind"],
+                "at": ligne["at"],
+                "duration_ms": ligne["duration_ms"],
+                "detail": json.loads(ligne["detail_json"] or "{}"),
+            }
+            for ligne in lignes
+        ]
 
     def _definition_du_run(self, run_id: str, comp_id: str, state: RunState) -> CompositionDefinition:
         """La définition que le run a reçue au lancement.
@@ -850,8 +1046,189 @@ class CompositionService:
         self.db.commit()
         return definition
 
+    async def reprendre_apres_redemarrage(self) -> list[str]:
+        """Au démarrage : les runs que l'arrêt de l'Atelier a laissés « en cours ».
+
+        Arrêté entre deux étapes, un run repart seul à la suivante. Arrêté pendant
+        l'appel d'un outil, il est *incertain* : l'outil a peut-être agi, et le
+        rejouer pourrait dupliquer un job. Il attend alors la confirmation de la
+        personne, sauf si l'étape se déclare `rejouable`.
+        """
+        repris: list[str] = []
+        lignes = self.db.execute("SELECT id FROM composition_runs WHERE status = 'running'").fetchall()
+        for ligne in lignes:
+            run_id = ligne["id"]
+            try:
+                if await self._interrompre_puis_reprendre(run_id):
+                    repris.append(run_id)
+            except Exception:  # noqa: BLE001 — un run en panne ne prive pas les autres
+                log.exception("reprise du run %s après redémarrage", run_id)
+        return repris
+
+    async def _interrompre_puis_reprendre(self, run_id: str) -> bool:
+        row = self.get_run(run_id)
+        if not row or row["status"] != "running":
+            return False
+        state = RunState.from_dict(row.get("state") or {})
+        evenements = self.evenements(run_id)
+        incertaine = (
+            evenements[-1]["step_id"] if evenements and evenements[-1]["kind"] == "step_started" else None
+        )
+        if incertaine:
+            try:
+                definition = self._definition_du_run(run_id, row["composition_id"], state)
+                rejouable = bool(_etape(definition, incertaine) and _etape(definition, incertaine)._raw.get("rejouable"))
+            except KeyError:
+                rejouable = False
+        else:
+            rejouable = False
+
+        if not evenements:
+            etat_a_ecrire = "Interrompu par un redémarrage : on ne sait pas où le run en était."
+            automatique = False
+        elif incertaine and not rejouable:
+            etat_a_ecrire = (
+                f"Étape « {incertaine} » : l'Atelier s'est arrêté pendant son appel ; "
+                "elle a peut-être déjà eu lieu."
+            )
+            automatique = False
+        else:
+            etat_a_ecrire = None
+            automatique = True
+
+        state.suspension = None
+        state.current_step_id = None
+        state.error = etat_a_ecrire
+        if not self._update_run(run_id, "interrupted", state, attendu="running"):
+            return False
+        self._noter(
+            run_id,
+            "run_interrupted",
+            incertaine if not automatique else None,
+            {
+                "etape_incertaine": incertaine if not automatique else None,
+                "reprise_auto": automatique,
+                "chronologie_absente": not evenements,
+            },
+        )
+        if not automatique:
+            return False
+        await self._reprendre_le_cours(run_id, "interrupted", None)
+        return True
+
+    async def retry_run(
+        self,
+        run_id: str,
+        *,
+        depuis: str = "etape",
+        confirmer: bool = False,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Relance un run interrompu ou en échec.
+
+        `depuis="etape"` reprend à l'étape en échec ou incertaine : ce qui a
+        réussi n'est pas rejoué. `depuis="debut"` ouvre un nouveau run avec les
+        mêmes entrées, lié au premier. Une étape incertaine (l'Atelier s'est
+        arrêté pendant l'appel) demande `confirmer=True`.
+        """
+        row = self.get_run(run_id)
+        if not row:
+            raise KeyError(run_id)
+        if row["status"] not in ("interrupted", "failed"):
+            raise ValueError("Seule une exécution interrompue ou en échec peut être relancée.")
+        if depuis == "debut":
+            resultat = await self.execute(
+                row["composition_id"], dict((row.get("state") or {}).get("inputs") or {}), session_id=session_id
+            )
+            self.db.execute(
+                "UPDATE composition_runs SET parent_run_id = ? WHERE id = ?", (run_id, resultat["run_id"])
+            )
+            self.db.commit()
+            return resultat
+        if depuis != "etape":
+            raise ValueError("depuis : « etape » ou « debut ».")
+        incertaine = self._etape_incertaine(run_id) if row["status"] == "interrupted" else None
+        if incertaine and not confirmer:
+            raise ConfirmationRequise(
+                f"L'étape « {incertaine} » a peut-être déjà eu lieu : l'Atelier s'est arrêté pendant son appel. "
+                "Confirmez pour la rejouer."
+            )
+        return await self._reprendre_le_cours(run_id, row["status"], session_id)
+
+    def _etape_incertaine(self, run_id: str) -> str | None:
+        for evenement in reversed(self.evenements(run_id)):
+            if evenement["kind"] == "run_interrupted":
+                return evenement["detail"].get("etape_incertaine")
+        return None
+
+    async def _reprendre_le_cours(self, run_id: str, attendu: str, session_id: str | None) -> dict[str, Any]:
+        """Remet le run « en cours » et le rejoue depuis la première étape non réussie."""
+        row = self.get_run(run_id)
+        if not row:
+            raise KeyError(run_id)
+        comp_id = row["composition_id"]
+        state = self._etat_complet(row.get("state") or {})
+        state.error = None
+        state.suspension = None
+        state.current_step_id = None
+        state.step_status = {k: v for k, v in state.step_status.items() if v == "succeeded"}
+        definition = self._definition_du_run(run_id, comp_id, state)
+        if not self._update_run(run_id, "running", state, attendu=attendu):
+            raise ValueError("Cette exécution a déjà été relancée ou changée d'état.")
+        self._noter(run_id, "run_retried", None, {"depuis_l_etat": attendu})
+        try:
+            outcome = await DurableCompositionExecutor(
+                self._appelant(session_id),
+                lancer_agent=self._lanceur_pour(run_id),
+                observateur=self._enregistreur(run_id),
+                arret_demande=self._arret_demande(run_id),
+                persister=self._persister(run_id),
+            ).relancer(definition, state)
+        except Exception as exc:  # noqa: BLE001 — un run « en cours » que rien ne finit resterait bloqué
+            log.exception("relance du run %s", run_id)
+            state.error = f"{type(exc).__name__}: {exc}"
+            self._update_run(run_id, "failed", state)
+            return self._run_result(run_id, comp_id, "failed", state)
+        log_audit(
+            self.db,
+            "composition.retry",
+            {"run_id": run_id, "composition_id": comp_id, "status": outcome.status},
+        )
+        return await self._apres_le_pas(run_id, comp_id, outcome.status, outcome.state, session_id)
+
+    def purger(self, jours: int = 90) -> int:
+        """Efface les runs terminés depuis plus de `jours` jours, avec leur chronologie et leurs fichiers.
+
+        Jamais un run en cours, en attente ou interrompu : ceux-là ont encore
+        quelque chose à faire ou à décider. Rend le nombre de runs effacés.
+        """
+        anciens = self.db.execute(
+            """SELECT id FROM composition_runs
+               WHERE status IN ('completed', 'failed', 'abandoned')
+                 AND COALESCE(finished_at, updated_at) < datetime('now', ?)""",
+            (f"-{int(jours)} days",),
+        ).fetchall()
+        for ligne in anciens:
+            run_id = ligne["id"]
+            self._stockage.supprimer(run_id)
+            self.db.execute("DELETE FROM composition_run_events WHERE run_id = ?", (run_id,))
+            self.db.execute("DELETE FROM composition_runs WHERE id = ?", (run_id,))
+        self.db.commit()
+        if anciens:
+            log_audit(self.db, "composition.purge", {"runs": len(anciens), "jours": int(jours)})
+        return len(anciens)
+
     def abandon_run(self, run_id: str, reason: str = "") -> dict[str, Any] | None:
-        """Renonce à un run suspendu.
+        """Ancien nom de `cancel_run`, que les routes et l'écran appellent encore."""
+        return self.cancel_run(run_id, reason)
+
+    def cancel_run(self, run_id: str, reason: str = "") -> dict[str, Any] | None:
+        """Renonce à un run en attente ou en cours.
+
+        Un run en cours n'est pas coupé : l'appel d'outil qui tourne va à son
+        terme, car on ne sait pas défaire ce qu'un outil a commencé. Mais le run
+        ne part pas sur l'étape suivante, et la fin de l'étape ne réécrit pas
+        l'annulation.
 
         Sans ce geste, une exécution mise en attente ne peut plus que reprendre :
         elle reste dans la liste des choses à traiter, et dans le compteur, sans
@@ -862,13 +1239,14 @@ class CompositionService:
         if not row:
             return None
         if row["status"] not in ("suspended", "running"):
-            raise ValueError("Seule une exécution en attente peut être abandonnée.")
+            raise ValueError("Seule une exécution en attente ou en cours peut être annulée.")
         state = RunState.from_dict(row.get("state") or {})
         state.suspension = None
         state.current_step_id = None
-        state.error = reason or "Abandonnée."
+        state.error = reason or "Annulée."
         if not self._update_run(run_id, "abandoned", state, attendu=("suspended", "running")):
-            raise ValueError("Seule une exécution en attente peut être abandonnée.")
+            raise ValueError("Seule une exécution en attente ou en cours peut être annulée.")
+        self._noter(run_id, "run_abandoned", None, {"raison": state.error})
         return self.get_run(run_id)
 
     def _update_run(
@@ -892,7 +1270,8 @@ class CompositionService:
         conditions = "id = ?"
         parametres: list[Any] = [
             status,
-            json.dumps(state.to_dict(), ensure_ascii=False),
+            self._etat_json(run_id, state),
+            status,
             run_id,
         ]
         if attendu is not None:
@@ -900,7 +1279,9 @@ class CompositionService:
             conditions += " AND status IN (" + ",".join("?" * len(etats)) + ")"
             parametres.extend(etats)
         curseur = self.db.execute(
-            f"""UPDATE composition_runs SET status = ?, state_json = ?, updated_at = datetime('now')
+            f"""UPDATE composition_runs SET status = ?, state_json = ?, updated_at = datetime('now'),
+                   finished_at = CASE WHEN ? IN ('completed', 'failed', 'abandoned')
+                                      THEN datetime('now') ELSE NULL END
                WHERE {conditions}""",
             parametres,
         )
@@ -1095,6 +1476,10 @@ def _raison_enregistree(row: Any) -> str:
         return _raison(json.loads(row["state_json"] or "{}").get("suspension"))
     except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError):
         return ""
+
+
+def _etape(definition: CompositionDefinition, step_id: str) -> Any:
+    return next((s for s in definition.steps if s.step_id == step_id), None)
 
 
 def _entrees_referencees(steps: list[dict[str, Any]]) -> list[str]:

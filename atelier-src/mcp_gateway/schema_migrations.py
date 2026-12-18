@@ -31,8 +31,29 @@ def _m1_instantane_de_la_definition(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE composition_runs ADD COLUMN definition_json TEXT")
 
 
+def _m2_chronologie_des_runs(conn: sqlite3.Connection) -> None:
+    """La chronologie d'un run, et de quoi suivre qui l'a lancé et quand il a fini."""
+    colonnes = _colonnes(conn, "composition_runs")
+    for nom in ("parent_run_id", "launched_by", "finished_at"):
+        if nom not in colonnes:
+            conn.execute(f"ALTER TABLE composition_runs ADD COLUMN {nom} TEXT")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS composition_run_events (
+               run_id TEXT NOT NULL,
+               seq INTEGER NOT NULL,
+               step_id TEXT,
+               kind TEXT NOT NULL,
+               at TEXT NOT NULL DEFAULT (datetime('now')),
+               duration_ms INTEGER,
+               detail_json TEXT,
+               PRIMARY KEY (run_id, seq)
+           )"""
+    )
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _m1_instantane_de_la_definition),
+    (2, _m2_chronologie_des_runs),
 ]
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -214,6 +215,8 @@ def tool_name_for_composition(name: str) -> str:
 
 
 ToolCaller = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+# Reçoit chaque fait d'un run : (genre, étape ou None, détail, durée en ms ou None).
+Observateur = Callable[[str, str | None, dict[str, Any], int | None], None]
 # Lance un agent du Pilote avec ses valeurs : rend {"lancement", "conversation"}.
 LanceurDAgent = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -266,27 +269,63 @@ class ExecutionOutcome:
 
 
 class SyncCompositionExecutor:
-    def __init__(self, call_tool: ToolCaller):
+    def __init__(
+        self,
+        call_tool: ToolCaller,
+        observateur: Observateur | None = None,
+        arret_demande: Callable[[], bool] | None = None,
+        persister: Callable[[RunState], None] | None = None,
+    ):
         self._call_tool = call_tool
+        self._observateur = observateur
+        self._arret_demande = arret_demande
+        self._persister = persister
 
     async def run(
         self, definition: CompositionDefinition, inputs: dict[str, Any] | None = None
     ) -> RunState:
         definition.validate_sync()
-        outcome = await DurableCompositionExecutor(self._call_tool).run(definition, inputs)
+        outcome = await DurableCompositionExecutor(
+            self._call_tool,
+            observateur=self._observateur,
+            arret_demande=self._arret_demande,
+            persister=self._persister,
+        ).run(definition, inputs)
         return outcome.state
 
 
 class DurableCompositionExecutor:
-    def __init__(self, call_tool: ToolCaller, lancer_agent: LanceurDAgent | None = None):
+    def __init__(
+        self,
+        call_tool: ToolCaller,
+        lancer_agent: LanceurDAgent | None = None,
+        observateur: Observateur | None = None,
+        arret_demande: Callable[[], bool] | None = None,
+        persister: Callable[[RunState], None] | None = None,
+    ):
         self._call_tool = call_tool
         self._lancer_agent = lancer_agent
+        self._observateur = observateur
+        self._arret_demande = arret_demande
+        # Écrit l'état après chaque étape : sans cela, un redémarrage perdrait ce qui est déjà fait.
+        self._persister = persister
+
+    def _noter(
+        self, genre: str, step_id: str | None, detail: dict[str, Any] | None = None, duree_ms: int | None = None
+    ) -> None:
+        if self._observateur is not None:
+            self._observateur(genre, step_id, detail or {}, duree_ms)
 
     async def run(
         self, definition: CompositionDefinition, inputs: dict[str, Any] | None = None
     ) -> ExecutionOutcome:
         definition.validate_durable()
         state = RunState(inputs=dict(inputs or {}))
+        return await self._run_from_index(definition, state, 0)
+
+    async def relancer(self, definition: CompositionDefinition, state: RunState) -> ExecutionOutcome:
+        """Reprend un run interrompu ou en échec : les étapes réussies ne sont pas rejouées."""
+        definition.validate_durable()
         return await self._run_from_index(definition, state, 0)
 
     async def resume(
@@ -299,6 +338,7 @@ class DurableCompositionExecutor:
         if not step_id:
             raise ValueError("step_id suspension manquant")
         step = _find_step(definition, step_id)
+        self._noter("step_resumed", step_id, {"type": step.type})
         if step.type == "elicit":
             _validate_elicit_response(step.elicit or {}, response)
             state.step_results[step_id] = _wrap_structured(response)
@@ -312,6 +352,7 @@ class DurableCompositionExecutor:
             if response.get("approved") is False and not step.optional:
                 state.step_status[step_id] = "failed"
                 state.error = str(response.get("reason") or "Rejeté")
+                self._noter("step_failed", step_id, {"erreur": state.error})
                 state.suspension = None
                 state.current_step_id = None
                 return ExecutionOutcome("failed", state)
@@ -331,6 +372,7 @@ class DurableCompositionExecutor:
                 if str(resultat.get("erreur") or "").strip():
                     erreur += f" : {str(resultat['erreur']).strip()[:300]}"
                 state.step_status[step_id] = "failed"
+                self._noter("step_failed", step_id, {"erreur": erreur, "facultative": step.optional})
                 state.suspension = None
                 state.current_step_id = None
                 if not step.optional:
@@ -352,21 +394,38 @@ class DurableCompositionExecutor:
         steps = definition.steps
         for index in range(start_index, len(steps)):
             step = steps[index]
-            if state.step_status.get(step.step_id) == "succeeded":
+            if state.step_status.get(step.step_id) == "succeeded" or step.step_id in state.skipped_steps:
                 continue
+            if self._arret_demande is not None and self._arret_demande():
+                # Annulé pendant l'étape précédente : on ne part pas sur la suivante.
+                state.current_step_id = None
+                return ExecutionOutcome("abandoned", state)
             state.current_step_id = step.step_id
             state.next_step_index = index
             state.step_status[step.step_id] = "in_progress"
+            self._noter("step_started", step.step_id, _debut_d_etape(step))
+            debut = time.monotonic()
             try:
                 suspend = await self._execute_step(step, state)
+                duree = int((time.monotonic() - debut) * 1000)
                 if suspend:
                     state.step_status[step.step_id] = "suspended"
                     state.suspension = suspend
                     state.next_step_index = index + 1
+                    self._noter(
+                        "step_suspended", step.step_id, {"raison": suspend.get("reason")}, duree
+                    )
                     return ExecutionOutcome("suspended", state)
                 state.step_status[step.step_id] = "succeeded"
+                self._noter("step_succeeded", step.step_id, _fin_d_etape(step, state), duree)
             except Exception as exc:
                 state.step_status[step.step_id] = "failed"
+                self._noter(
+                    "step_failed",
+                    step.step_id,
+                    {"erreur": str(exc), "facultative": step.optional, "tool": step.tool},
+                    int((time.monotonic() - debut) * 1000),
+                )
                 state.current_step_id = None
                 if not step.optional:
                     state.error = str(exc)
@@ -374,6 +433,9 @@ class DurableCompositionExecutor:
                 # Une étape déclarée facultative ne doit pas condamner le run :
                 # sa panne est consignée, le statut final reste celui des autres.
                 state.skipped_steps[step.step_id] = str(exc)
+            if self._persister is not None:
+                state.next_step_index = index + 1
+                self._persister(state)
         state.current_step_id = None
         state.suspension = None
         state.next_step_index = len(steps)
@@ -433,6 +495,56 @@ class DurableCompositionExecutor:
             "lancement": str(lance.get("lancement") or ""),
             "conversation": str(lance.get("conversation") or ""),
         }
+
+
+_SECRET = re.compile(
+    r"token|secret|passw|passwd|mot_de_passe|api[_-]?key|authorization|cookie|cl[eé]f?$|credential",
+    re.IGNORECASE,
+)
+# Au-delà, le détail d'un événement n'est plus qu'un aperçu : la chronologie sert à lire, pas à archiver.
+TAILLE_MAX_DETAIL = 60_000
+
+
+def sans_secrets(valeur: Any) -> Any:
+    """Copie de la valeur dont les champs au nom de secret sont masqués."""
+    if isinstance(valeur, dict):
+        return {
+            k: "***" if _SECRET.search(str(k)) else sans_secrets(v) for k, v in valeur.items()
+        }
+    if isinstance(valeur, list):
+        return [sans_secrets(v) for v in valeur]
+    return valeur
+
+
+def _debut_d_etape(step: CompositionStep) -> dict[str, Any]:
+    """Ce qui permet de comprendre l'appel sans en garder les valeurs, qui peuvent être secrètes."""
+    detail: dict[str, Any] = {"type": step.type}
+    if step.tool:
+        detail["tool"] = step.tool
+    if step.parameters:
+        detail["parametres"] = sorted(step.parameters)
+    return detail
+
+
+def _fin_d_etape(step: CompositionStep, state: RunState) -> dict[str, Any]:
+    detail: dict[str, Any] = {"type": step.type}
+    if step.tool:
+        detail["tool"] = step.tool
+    resultat = state.step_results.get(step.step_id)
+    if isinstance(resultat, dict):
+        # Le texte d'un résultat structuré en est la copie sérialisée : on ne garde
+        # que la version dont les secrets sont masqués. Un texte libre reste tel quel.
+        structure = resultat.get("structured")
+        resume: dict[str, Any] = {"image": bool(resultat.get("image"))}
+        if structure is not None:
+            resume["structured"] = sans_secrets(structure)
+        else:
+            resume["text"] = resultat.get("text")
+        brut = json.dumps(resume, ensure_ascii=False)
+        if len(brut) > TAILLE_MAX_DETAIL:
+            resume = {"tronque": True, "apercu": brut[:4000], "image": resume["image"]}
+        detail["resultat"] = resume
+    return detail
 
 
 def _find_step(definition: CompositionDefinition, step_id: str) -> CompositionStep:

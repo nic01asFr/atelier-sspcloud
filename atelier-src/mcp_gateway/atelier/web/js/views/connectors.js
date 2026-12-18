@@ -5,6 +5,7 @@ import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
+import { renderExecutions } from "../ui/executions.js";
 
 // Les états que le moteur de compositions écrit, dits dans la langue de
 // l'écran. Affichés tels quels, « production » ou « failed » côtoyaient
@@ -29,9 +30,12 @@ export const ETATS_EXECUTION = {
   completed: "terminée",
   running: "en cours",
   waiting: "en attente",
+  suspended: "en attente",
   paused: "en attente",
   failed: "échouée",
   cancelled: "annulée",
+  abandoned: "annulée",
+  interrupted: "interrompue",
 };
 
 export function statutLisible(statut, table = STATUTS_COMPOSITION) {
@@ -326,6 +330,9 @@ function renderCompositionDetail(comp, state, actions) {
   body.appendChild(head);
 
   renderDerniereExecution(state, comp, body);
+  body.appendChild(
+    renderExecutions({ runs: state.compositionRuns, ouvert: state.compositionRunOuvert }, actions)
+  );
 
   const def = comp.definition || comp;
   const entrees = Object.keys(def.input_schema?.properties || {});
