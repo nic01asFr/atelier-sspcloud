@@ -208,7 +208,7 @@ def _valeur(
         if identifiant is None:
             raise ReferenceIntrouvable(
                 ref.texte,
-                f"l'étape « {ref.nom} » n'a pas de résultat (inconnue, pas encore exécutée, ou en échec).",
+                f"l'étape « {ref.nom} » n'a pas de résultat (inconnue, pas encore exécutée, ignorée par sa condition « when », ou en échec).",
             )
         racine = etapes[identifiant]
     return _parcourir(racine, ref.chemin, ref)
@@ -219,7 +219,7 @@ def _parcourir(courant: Any, chemin: tuple[Any, ...], ref: Reference) -> Any:
         if segment is JOKER:
             if not isinstance(courant, list):
                 raise ReferenceIntrouvable(
-                    ref.texte, f"« [*] » demande une liste, et la valeur est {_decrire(courant)}."
+                    ref.texte, f"« [*] » demande une liste, et la valeur est {decrire(courant)}."
                 )
             reste = chemin[i + 1 :]
             sorties: list[Any] = []
@@ -241,7 +241,7 @@ def _parcourir(courant: Any, chemin: tuple[Any, ...], ref: Reference) -> Any:
             courant = _element(courant, int(segment), ref)
         else:
             raise ReferenceIntrouvable(
-                ref.texte, f"« {segment} » est introuvable : la valeur est {_decrire(courant)}."
+                ref.texte, f"« {segment} » est introuvable : la valeur est {decrire(courant)}."
             )
     return courant
 
@@ -249,14 +249,14 @@ def _parcourir(courant: Any, chemin: tuple[Any, ...], ref: Reference) -> Any:
 def _element(courant: Any, index: int, ref: Reference) -> Any:
     if not isinstance(courant, list):
         raise ReferenceIntrouvable(
-            ref.texte, f"[{index}] demande une liste, et la valeur est {_decrire(courant)}."
+            ref.texte, f"[{index}] demande une liste, et la valeur est {decrire(courant)}."
         )
     if index >= len(courant):
         raise ReferenceIntrouvable(ref.texte, f"[{index}] est hors de la liste ({len(courant)} éléments).")
     return courant[index]
 
 
-def _decrire(valeur: Any) -> str:
+def decrire(valeur: Any) -> str:
     if valeur is None:
         return "nulle"
     return {

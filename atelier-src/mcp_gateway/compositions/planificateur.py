@@ -1,10 +1,11 @@
 """Le planificateur : ce qui reprend un run sans que personne n'y touche.
 
-Une tâche du service passe à intervalle régulier (5 s) et fait trois choses :
+Une tâche du service passe à intervalle régulier (5 s) et fait quatre choses :
 
 - reprendre les attentes de durée dont l'échéance est passée ;
 - interroger les jobs que des étapes `wait_until.poll` attendent, quand
   c'est l'heure de la prochaine interrogation ;
+- reprendre les parents dont une sous-composition a fini sans les prévenir ;
 - faire échouer les demandes dont le délai déclaré est dépassé.
 
 L'horloge est celle du service : les épreuves la règlent sans dormir. Un passage
@@ -41,6 +42,8 @@ class Planificateur:
             ("echeances", self._service.reprendre_les_echeances),
             ("sondages", self._service.sonder_les_jobs_dus),
             ("pods", self._service.avancer_les_ressources),
+            # Un fils fini sans que personne ait prévenu son parent : annulé, expiré, fini pendant un arrêt.
+            ("sous_compositions", self._service.reprendre_les_sous_compositions_finies),
         ):
             try:
                 bilan[nom] = await etape(maintenant)

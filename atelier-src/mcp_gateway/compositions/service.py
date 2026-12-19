@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable, Iterable
 from mcp_gateway.compositions.executor import (
     CompositionDefinition,
     DurableCompositionExecutor,
+    PROFONDEUR_MAX,
     RunState,
     SyncCompositionExecutor,
     SONDAGE_CHAQUE_S,
@@ -39,8 +40,8 @@ from mcp_gateway.compositions.stockage import StockageDesResultats
 from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de, resolve_value
 from mcp_gateway.compositions.validate import (
     DefinitionRefusee,
+    problemes_d_ecriture,
     problemes_de_promotion,
-    valider_pour_ecriture,
 )
 from mcp_gateway.db import log_audit
 
@@ -51,7 +52,10 @@ log = logging.getLogger(__name__)
 _SESSION = "_session"
 # Les attentes que le moteur conduit seul : elles ne demandent rien à la personne,
 # donc ni bannière à l'attente ni bannière de clôture.
-_ATTENTES_SANS_PERSONNE = ("agent", "poll", "ressource")
+_ATTENTES_SANS_PERSONNE = ("agent", "poll", "ressource", "subcomposition")
+# Le lanceur d'un run fils : « sous-composition:<run du parent> ». Ce n'est pas `parent_run_id` seul qui le dit,
+# car une relance depuis le début lie aussi un run à celui qu'elle remplace.
+PREFIXE_SOUS_COMPOSITION = "sous-composition:"
 
 # Une exécution lancée par l'outil `agent_<id>` (docs/vision/agents-parametres.md,
 # §4.4) : sa composition n'est pas enregistrée, elle se reconstruit à la demande.
@@ -298,6 +302,11 @@ def phrase_d_attente(suspension: Any) -> str:
         )
     if raison == "agent":
         return f"Un agent travaille pour l'étape « {etape} » ; l'exécution reprend seule à la fin de son lancement."
+    if raison == "subcomposition":
+        return (
+            f"La sous-composition « {suspension.get('composition') or ''} » travaille pour l'étape « {etape} » "
+            f"(exécution {suspension.get('run_id') or '?'}) ; l'exécution reprend seule à sa fin."
+        )
     return f"L'exécution attend à l'étape « {etape} »."
 
 
@@ -549,6 +558,7 @@ class CompositionService:
                 horloge=self._horloge,
                 mobiliser=self._mobiliser_pour(run_id),
                 apres_etape=self._apres_etape_pour(run_id),
+                lancer_sous_composition=self._sous_compositions_pour(run_id, session_id),
             ).resume(definition, state, reponse)
             log_audit(
                 self.db,
@@ -563,6 +573,167 @@ class CompositionService:
             state.current_step_id = None
             self._update_run(run_id, "failed", state)
             return self._run_result(run_id, comp_id, "failed", state)
+
+    # ── l'étape subcomposition ──────────────────────────────────────────
+
+    def _trouver_la_composition(self, reference: str) -> dict[str, Any] | None:
+        """La composition qu'une étape désigne : par identifiant, sinon par nom ; None si elle n'existe pas.
+
+        `ValueError` si le nom désigne plusieurs compositions : on ne devine pas.
+        """
+        reference = reference.strip()
+        ligne = self.db.execute("SELECT id, name FROM compositions WHERE id = ?", (reference,)).fetchone()
+        if ligne:
+            return dict(ligne)
+        lignes = self.db.execute("SELECT id, name FROM compositions WHERE name = ?", (reference,)).fetchall()
+        if not lignes:
+            lignes = [
+                r
+                for r in self.db.execute("SELECT id, name FROM compositions").fetchall()
+                if str(r["name"]).casefold() == reference.casefold()
+            ]
+        if len(lignes) > 1:
+            raise ValueError(
+                f"« {reference} » désigne {len(lignes)} compositions : nommez-la par son identifiant "
+                f"({', '.join(str(r['id']) for r in lignes)})"
+            )
+        return dict(lignes[0]) if lignes else None
+
+    def _profondeur_du_run(self, run_id: str) -> int:
+        """Combien de runs parents ce run a au-dessus de lui (0 pour un run lancé directement)."""
+        profondeur = 0
+        courant = run_id
+        while profondeur <= PROFONDEUR_MAX + 1:
+            ligne = self.db.execute(
+                "SELECT launched_by, parent_run_id FROM composition_runs WHERE id = ?", (courant,)
+            ).fetchone()
+            if not ligne or not str(ligne["launched_by"] or "").startswith(PREFIXE_SOUS_COMPOSITION) or not ligne["parent_run_id"]:
+                return profondeur
+            profondeur += 1
+            courant = ligne["parent_run_id"]
+        return profondeur
+
+    def _sous_compositions_pour(self, run_id: str, session_id: str | None) -> Any:
+        """Ce que l'exécuteur du run appelle pour lancer une étape `subcomposition`.
+
+        Le fils est un run à part : sa propre chronologie, ses propres reprises.
+        Il s'exécute sous la session du parent, donc sous le profil de son
+        lanceur : une composition fille ne donne jamais plus de droits.
+        """
+
+        async def lance(reference: str, entrees: dict[str, Any]) -> dict[str, Any]:
+            cible = self._trouver_la_composition(reference)
+            if cible is None:
+                raise ValueError(f"la composition « {reference} » est introuvable")
+            niveau = self._profondeur_du_run(run_id) + 1
+            if niveau > PROFONDEUR_MAX:
+                raise ValueError(
+                    f"profondeur maximale dépassée : au plus {PROFONDEUR_MAX} niveaux de sous-compositions "
+                    f"(« {cible['name']} » serait le niveau {niveau})"
+                )
+            lancement = await self.execute(
+                cible["id"],
+                entrees,
+                session_id=session_id,
+                acteur=f"{PREFIXE_SOUS_COMPOSITION}{run_id}",
+                enfant_de=run_id,
+            )
+            fils = {
+                "run_id": lancement["run_id"],
+                "composition": cible["name"],
+                "status": lancement["status"],
+                "erreur": lancement.get("error"),
+            }
+            if lancement["status"] == "completed":
+                fils["resultat"] = self._resultat_du_fils(lancement["run_id"], cible["name"])
+            return fils
+
+        return lance
+
+    def _resultat_du_fils(self, run_id: str, nom: str) -> dict[str, Any]:
+        """Le résultat qu'un fils terminé donne à l'étape de son parent : celui de sa dernière étape réussie.
+
+        Comme si cette étape avait été écrite dans le parent : `${fils.structured.x}`
+        se lit pareil. Le run et la composition y sont ajoutés pour les retrouver.
+        """
+        ligne = self.db.execute("SELECT state_json FROM composition_runs WHERE id = ?", (run_id,)).fetchone()
+        etat = self._etat_complet(json.loads(ligne["state_json"])) if ligne else RunState()
+        derniere: Any = None
+        for etape in reversed(list(etat.step_results)):
+            if etat.step_status.get(etape) == "succeeded":
+                derniere = etat.step_results[etape]
+                break
+        base = dict(derniere) if isinstance(derniere, dict) else {"text": "", "structured": derniere}
+        base.pop("content", None)  # double `text` et `structured` : le parent n'en garde pas une troisième copie
+        return {**base, "run_id": run_id, "composition": nom}
+
+    async def _reprendre_le_parent(self, enfant_id: str) -> dict[str, Any] | None:
+        """Un fils est terminé : si son parent l'attend, le parent reprend. None si rien n'est à reprendre.
+
+        Appelé à la fin de chaque pas d'un run, et par le planificateur pour ce
+        qui a échappé à ce chemin (annulation, expiration, arrêt de l'Atelier).
+        Le passage du parent en « running » est atomique : un second appel ne rejoue rien.
+        """
+        ligne = self.db.execute(
+            "SELECT status, launched_by, parent_run_id, state_json FROM composition_runs WHERE id = ?", (enfant_id,)
+        ).fetchone()
+        if (
+            not ligne
+            or ligne["status"] not in ("completed", "failed", "abandoned")
+            or not ligne["parent_run_id"]
+            or not str(ligne["launched_by"] or "").startswith(PREFIXE_SOUS_COMPOSITION)
+        ):
+            return None
+        parent = self.db.execute(
+            "SELECT composition_id, status, state_json FROM composition_runs WHERE id = ?", (ligne["parent_run_id"],)
+        ).fetchone()
+        if not parent or parent["status"] != "suspended":
+            return None
+        etat = self._etat_complet(json.loads(parent["state_json"]))
+        suspension = etat.suspension or {}
+        if suspension.get("reason") != "subcomposition" or suspension.get("run_id") != enfant_id:
+            return None
+        nom = str(suspension.get("composition") or "")
+        reponse: dict[str, Any] = {"status": ligne["status"], "run_id": enfant_id, "composition": nom}
+        if ligne["status"] == "completed":
+            reponse["resultat"] = self._resultat_du_fils(enfant_id, nom)
+        else:
+            reponse["erreur"] = json.loads(ligne["state_json"]).get("error")
+        return await self._reprendre_seul(
+            ligne["parent_run_id"],
+            parent["composition_id"],
+            etat,
+            reponse,
+            suspension.get(_SESSION),
+            {"sous_composition": enfant_id},
+        )
+
+    async def _reprendre_le_parent_sans_lever(self, enfant_id: str) -> dict[str, Any] | None:
+        try:
+            return await self._reprendre_le_parent(enfant_id)
+        except Exception:  # noqa: BLE001 — la fin d'un fils ne doit pas faire échouer la lecture de son résultat
+            log.exception("reprise du parent après la fin de %s", enfant_id)
+            return None
+
+    async def reprendre_les_sous_compositions_finies(self, maintenant: datetime | None = None) -> list[str]:
+        """Les parents dont le fils a fini sans que personne les prévienne : annulation, expiration, arrêt de l'Atelier."""
+        repris: list[str] = []
+        for run_id, suspension in self._attentes_en_cours():
+            if suspension.get("reason") != "subcomposition" or not suspension.get("run_id"):
+                continue
+            if await self._reprendre_le_parent_sans_lever(str(suspension["run_id"])) is not None:
+                repris.append(run_id)
+        return repris
+
+    def _enfants_en_cours(self, run_id: str) -> list[str]:
+        return [
+            ligne["id"]
+            for ligne in self.db.execute(
+                """SELECT id FROM composition_runs
+                   WHERE parent_run_id = ? AND launched_by LIKE ? AND status IN ('suspended', 'running')""",
+                (run_id, f"{PREFIXE_SOUS_COMPOSITION}%"),
+            ).fetchall()
+        ]
 
     # ── les pods : prendre, attendre, rendre ────────────────────────────
 
@@ -1009,6 +1180,14 @@ class CompositionService:
                 repris = await self._reprendre_sur_agent(run_id, lancement, deja)
                 if repris is not None:
                     return repris
+        if status == "suspended" and suspension.get("reason") == "subcomposition":
+            # Le fils a pu finir avant que le parent soit écrit « suspendu » : il ne reviendrait plus.
+            repris = await self._reprendre_le_parent_sans_lever(str(suspension.get("run_id") or ""))
+            if repris is not None:
+                return repris
+        if status in ("completed", "failed", "abandoned"):
+            # Si ce run est le fils d'une étape qui l'attend, son parent reprend.
+            await self._reprendre_le_parent_sans_lever(run_id)
         return self._run_result(run_id, comp_id, status, state)
 
     def _appelant(self, session_id: str | None):
@@ -1084,9 +1263,94 @@ class CompositionService:
             raise KeyError(comp_id)
         return CompositionDefinition.from_dict(json.loads(row["definition_json"]))
 
+    def engagements(self, definition: CompositionDefinition, _vus: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        """Ce que la composition engage, celles qu'elle lance comprises.
+
+        Le parent qui en lance une autre engage ce qu'engage sa fille : c'est
+        lui que la personne a confirmé, et le fils ne le redemande pas.
+        """
+        sortie = engagements_de(definition)
+        for etape in definition.steps:
+            if etape.type != "subcomposition":
+                continue
+            reference = str((etape._raw.get("subcomposition") or {}).get("composition") or "").strip()
+            try:
+                cible = self._trouver_la_composition(reference) if reference else None
+                fille = self._load_definition(cible["id"]) if cible and cible["id"] not in _vus else None
+            except (ValueError, KeyError):
+                continue  # introuvable ou ambiguë : l'écriture et l'exécution le disent
+            if cible is None or fille is None:
+                continue
+            for engagement in self.engagements(fille, (*_vus, cible["id"])):
+                sortie.append({**engagement, "etape": f"{etape.step_id}/{engagement['etape']}"})
+        return sortie
+
+    def _valider_l_ecriture(self, comp: CompositionDefinition, comp_id: str | None = None) -> None:
+        """La validation commune, plus ce que seule la base sait : les compositions que celle-ci lance."""
+        problemes = problemes_d_ecriture(comp) + self.problemes_de_sous_compositions(comp, comp_id)
+        if problemes:
+            raise DefinitionRefusee(problemes)
+
+    def problemes_de_sous_compositions(self, definition: CompositionDefinition, comp_id: str | None = None) -> list[str]:
+        """Les écarts d'une définition vis-à-vis des compositions qu'elle lance : cible introuvable, cycle, profondeur.
+
+        `comp_id` est la composition qu'on est en train d'écrire (None pour une nouvelle) :
+        c'est elle qu'un cycle ramènerait à son point de départ.
+        """
+        problemes: list[str] = []
+        hauteur = self._hauteur_des_sous_compositions(definition, comp_id, (comp_id,) if comp_id else (), problemes)
+        if hauteur > PROFONDEUR_MAX:
+            problemes.append(
+                f"Trop de niveaux de sous-compositions (profondeur {hauteur}, au plus {PROFONDEUR_MAX} sont permis)"
+            )
+        return problemes
+
+    def _hauteur_des_sous_compositions(
+        self,
+        definition: CompositionDefinition,
+        racine: str | None,
+        chemin: tuple[str, ...],
+        problemes: list[str],
+    ) -> int:
+        """Le plus long enchaînement de sous-compositions sous cette définition ; les cycles et cibles perdues s'ajoutent à `problemes`."""
+        hauteur = 0
+        for etape in definition.steps:
+            if etape.type != "subcomposition":
+                continue
+            reference = str((etape._raw.get("subcomposition") or {}).get("composition") or "").strip()
+            if not reference:
+                continue  # la forme du bloc est refusée par la validation commune
+            try:
+                cible = self._trouver_la_composition(reference)
+            except ValueError as exc:
+                problemes.append(f"Étape « {etape.step_id} » : {exc}")
+                continue
+            if cible is None:
+                problemes.append(f"Étape « {etape.step_id} » : la composition « {reference} » est introuvable")
+                continue
+            if cible["id"] in chemin or cible["id"] == racine:
+                noms = [self._nom_de(i) for i in chemin if i] + [cible["name"]]
+                problemes.append(
+                    f"Étape « {etape.step_id} » : cycle entre compositions ({' → '.join(noms)}) : "
+                    "une composition ne peut pas se relancer elle-même, même de loin"
+                )
+                continue
+            try:
+                fille = self._load_definition(cible["id"])
+            except KeyError:
+                continue
+            hauteur = max(
+                hauteur, 1 + self._hauteur_des_sous_compositions(fille, racine, (*chemin, cible["id"]), problemes)
+            )
+        return hauteur
+
+    def _nom_de(self, comp_id: str) -> str:
+        ligne = self.db.execute("SELECT name FROM compositions WHERE id = ?", (comp_id,)).fetchone()
+        return str(ligne["name"]) if ligne else comp_id
+
     def create_composition(self, definition: dict[str, Any]) -> dict[str, Any]:
         comp = CompositionDefinition.from_dict(definition)
-        valider_pour_ecriture(comp)
+        self._valider_l_ecriture(comp)
         comp_id = uuid.uuid4().hex[:12]
         self.db.execute(
             """INSERT INTO compositions (id, name, status, definition_json)
@@ -1165,7 +1429,7 @@ class CompositionService:
             raise KeyError(comp_id)
         comp = CompositionDefinition.from_dict(definition)
         comp.status = str(row["status"])
-        valider_pour_ecriture(comp)
+        self._valider_l_ecriture(comp, comp_id)
         self.db.execute(
             "UPDATE compositions SET name = ?, definition_json = ? WHERE id = ?",
             (comp.name, json.dumps(comp.to_dict(), ensure_ascii=False), comp_id),
@@ -1176,7 +1440,7 @@ class CompositionService:
 
     def validate(self, comp_id: str, mark: bool = True) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
-        errors = problemes_de_promotion(definition)
+        errors = problemes_de_promotion(definition) + self.problemes_de_sous_compositions(definition, comp_id)
         ok = not errors
         if ok and mark:
             definition.status = "validated"
@@ -1214,10 +1478,13 @@ class CompositionService:
             courante = self._load_definition(comp_id)
         else:
             raise ValueError("Donnez composition_id ou definition.")
-        erreurs = list(problemes_de_promotion(courante))
+        erreurs = list(problemes_de_promotion(courante)) + self.problemes_de_sous_compositions(courante, comp_id)
         if outils_autorises is not None:
             for etape in courante.steps:
                 outils = [etape.tool] if etape.type == "tool" else []
+                faire = (etape._raw.get("foreach") or {}).get("do") if etape.type == "foreach" else None
+                if isinstance(faire, dict) and isinstance(faire.get("tool"), str):
+                    outils.append(faire["tool"])
                 poll = (etape.wait_until or {}).get("poll") if etape.type == "wait_until" else None
                 if isinstance(poll, dict) and isinstance(poll.get("tool"), str):
                     outils.append(poll["tool"])
@@ -1230,7 +1497,7 @@ class CompositionService:
 
     def promote(self, comp_id: str, status: str = "production", confirmation: str | None = None) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
-        errors = problemes_de_promotion(definition)
+        errors = problemes_de_promotion(definition) + self.problemes_de_sous_compositions(definition, comp_id)
         if errors:
             raise DefinitionRefusee(errors, prefixe="Promotion refusée : ")
         self._refuser_une_collision_de_nom(comp_id, definition.name)
@@ -1244,7 +1511,7 @@ class CompositionService:
             (
                 status,
                 json.dumps(definition.to_dict(), ensure_ascii=False),
-                json.dumps(engagements_de(definition), sort_keys=True, ensure_ascii=False),
+                json.dumps(self.engagements(definition), sort_keys=True, ensure_ascii=False),
                 comp_id,
             ),
         )
@@ -1362,24 +1629,30 @@ class CompositionService:
         session_id: str | None = None,
         acteur: str | None = None,
         confirmation: str | None = None,
+        enfant_de: str | None = None,
     ) -> dict[str, Any]:
         """Lance une composition.
 
         `acteur` dit qui lance, en clair, pour la chronologie et le journal.
         L'identifiant de session, lui, est un secret : il sert à lier l'appelant
         d'outils et n'est jamais écrit. À défaut d'acteur, on note « session ».
+
+        `enfant_de` : le run d'une composition qui lance celle-ci (étape
+        `subcomposition`). Le fils ne repasse ni par l'accord d'engagements, déjà
+        donné pour le parent qui les énumère, ni par la limite de runs, qu'un
+        parent déjà admis a franchie.
         """
         definition = self._load_definition(comp_id)
         # Avant toute exécution : des entrées fausses ne jouent aucune étape.
         inputs = valider_les_entrees(definition.input_schema, inputs or {})
-        if persist:
+        if persist and not enfant_de:
             self._exiger_l_accord(comp_id, definition, inputs, confirmation)
             self._verifier_la_limite()
         run_id = new_run_id()
         if persist:
             self._insert_run(
                 run_id, comp_id, "running", RunState(inputs=dict(inputs or {})), definition,
-                acteur or ("session" if session_id else None),
+                acteur or ("session" if session_id else None), parent_run_id=enfant_de,
             )
 
         appelant = self._appelant(session_id)
@@ -1394,6 +1667,7 @@ class CompositionService:
                 horloge=self._horloge,
                 mobiliser=self._mobiliser_pour(run_id) if persist else None,
                 apres_etape=self._apres_etape_pour(run_id) if persist else None,
+                lancer_sous_composition=self._sous_compositions_pour(run_id, session_id) if persist else None,
             ).run(definition, inputs)
             state = outcome.state
             status = outcome.status
@@ -1457,7 +1731,7 @@ class CompositionService:
         *,
         genre: str = "execution",
     ) -> None:
-        engagements = engagements_de(definition)
+        engagements = self.engagements(definition)
         if not engagements:
             return
         if genre == "execution" and (self._mobilisation is None or self._accord_deja_donne(comp_id, engagements)):
@@ -1532,6 +1806,11 @@ class CompositionService:
             )
 
         suspension = state.suspension or {}
+        if suspension.get("reason") == "subcomposition":
+            raise RuntimeError(
+                f"Run {run_id} attend la fin de la sous-composition « {suspension.get('composition') or ''} » "
+                f"(exécution {suspension.get('run_id') or '?'}) : l'exécution reprend seule à sa fin"
+            )
         if (
             par == "agent"
             and suspension.get("reason") == "approval"
@@ -1553,6 +1832,7 @@ class CompositionService:
             horloge=self._horloge,
             mobiliser=self._mobiliser_pour(run_id),
             apres_etape=self._apres_etape_pour(run_id),
+            lancer_sous_composition=self._sous_compositions_pour(run_id, session_id),
         ).resume(definition, state, response)
         log_audit(
             self.db,
@@ -1706,14 +1986,15 @@ class CompositionService:
         state: RunState,
         definition: CompositionDefinition | None = None,
         lance_par: str | None = None,
+        parent_run_id: str | None = None,
     ) -> None:
         """Écrit le run avec la définition qu'il suit : modifier la composition ensuite ne le change pas."""
         figee = json.dumps(definition.to_dict(), ensure_ascii=False) if definition else None
         self.db.execute(
             """INSERT INTO composition_runs
-                   (id, composition_id, status, state_json, definition_json, launched_by)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (run_id, comp_id, status, self._etat_json(run_id, state), figee, lance_par),
+                   (id, composition_id, status, state_json, definition_json, launched_by, parent_run_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (run_id, comp_id, status, self._etat_json(run_id, state), figee, lance_par, parent_run_id),
         )
         self.db.commit()
         self._noter(run_id, "run_started", None, {"composition": comp_id})
@@ -1742,7 +2023,7 @@ class CompositionService:
 
         def noter(genre: str, step_id: str | None, detail: dict[str, Any], duree_ms: int | None) -> None:
             self._noter(run_id, genre, step_id, detail, duree_ms)
-            if genre in ("step_succeeded", "step_failed") and detail.get("tool"):
+            if genre in ("step_succeeded", "step_failed", "item_succeeded", "item_failed") and detail.get("tool"):
                 self._journaliser_l_appel(run_id, genre, step_id, detail, duree_ms)
 
         return noter
@@ -1762,7 +2043,7 @@ class CompositionService:
                    WHERE r.id = ?""",
                 (run_id,),
             ).fetchone()
-            echec = genre == "step_failed"
+            echec = genre in ("step_failed", "item_failed")
             entree: dict[str, Any] = {
                 "run_id": run_id,
                 "composition": (ligne["name"] or ligne["composition_id"]) if ligne else "",
@@ -1988,6 +2269,7 @@ class CompositionService:
                 horloge=self._horloge,
                 mobiliser=self._mobiliser_pour(run_id),
                 apres_etape=self._apres_etape_pour(run_id),
+                lancer_sous_composition=self._sous_compositions_pour(run_id, session_id),
             ).relancer(definition, state)
         except Exception as exc:  # noqa: BLE001 — un run « en cours » que rien ne finit resterait bloqué
             log.exception("relance du run %s", run_id)
@@ -2052,6 +2334,12 @@ class CompositionService:
         if not self._update_run(run_id, "abandoned", state, attendu=("suspended", "running")):
             raise ValueError("Seule une exécution en attente ou en cours peut être annulée.")
         self._noter(run_id, "run_abandoned", None, {"raison": state.error})
+        # Annuler le parent annule ce qu'il avait lancé : un fils sans parent travaillerait pour rien.
+        for enfant in self._enfants_en_cours(run_id):
+            try:
+                self.cancel_run(enfant, "Le run qui l'avait lancé a été annulé.")
+            except ValueError:
+                pass  # déjà fini ou annulé entre-temps
         return self.get_run(run_id)
 
     def _update_run(

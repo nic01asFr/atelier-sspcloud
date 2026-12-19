@@ -650,6 +650,15 @@ et ce qu'elle attend), `gateway_composition_run_status` (étape courante, temps 
 l'Atelier. Deux compositions ne peuvent pas prendre le même nom d'outil, et activer ou retirer une composition
 prévient les clients que la liste des outils a changé.
 
+**Composer plus : conditions, boucles, sous-compositions.** Toute étape accepte `when` (un chemin et un
+opérateur : `equals`, `in`, `exists`, `lt`, `lte`, `gt`, `gte`, `not`) : elle n'a lieu que si la condition tient,
+sinon elle est ignorée et le run continue. Une étape `foreach` appelle un outil pour chaque élément d'une liste, dans
+l'ordre, jusqu'à 50 éléments (au-delà, elle refuse sans rien appeler) ; `${_item}`, `${_index}` et `${_root}` se
+lisent dans son `do`, et son résultat garde la place de chaque élément. Une étape `subcomposition` lance une autre
+composition (cinq niveaux au plus, sans cycle) : le parent attend sa fin, l'échec ou l'annulation du fils fait échouer
+l'étape, et annuler le parent annule le fils. Ce que le fils engage (le GPU, par exemple) figure dans l'aperçu du
+parent. Ces blocs se déclarent par un assistant ; l'écran Compositions ne sait pas encore les modifier.
+
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
 

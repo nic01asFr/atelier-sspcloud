@@ -167,7 +167,18 @@ META_TOOLS = [
             "ou « personne_ou_agent » pour qu'un assistant puisse répondre), "
             "`wait_until` (attend : `wait_until.wait_seconds`, ou `wait_until.poll` pour interroger l'outil de statut d'un job jusqu'à ce que `done_when` soit vrai : "
             "`tool`, `parameters`, `done_when` {path, equals|in|exists|lt|gt}, `failed_when`, `every_seconds`, `max_seconds`), "
-            "`agent` (lance un agent de l'Atelier : `agent`, `parameters`). "
+            "`agent` (lance un agent de l'Atelier : `agent`, `parameters`), "
+            "`foreach` (appelle un outil pour chaque élément d'une liste, dans l'ordre : `foreach.items` = une liste ou "
+            "${étape.chemin}, `foreach.do` = {tool, parameters} où `${_item}`, `${_index}` et `${_root}` (la liste entière) "
+            "se lisent, `max_items` (50 au plus : au-delà l'étape échoue, rien n'est tronqué), `concurrency` (1 par défaut, "
+            "10 au plus), `on_error` = « stop » (défaut) ou « continue » ; rend {results, errors, count, total} où "
+            "`results[i]` répond à l'élément i, `null` s'il a échoué), "
+            "`subcomposition` (lance une autre composition, par nom ou identifiant : `subcomposition.composition`, "
+            "`subcomposition.inputs` ; le parent attend sa fin, l'échec du fils fait échouer l'étape, cinq niveaux au plus, "
+            "pas de cycle ; le résultat se lit comme celui de la dernière étape du fils). "
+            "Toute étape accepte `when` {path, equals|in|exists|lt|lte|gt|gte, ou not} : elle n'a lieu que si la condition tient, "
+            "sinon elle est ignorée (le `path` commence par `input.` ou par une étape antérieure, ex. `controle.structured.score`) ; "
+            "lire le résultat d'une étape ignorée demande un repli : ${étape.structured.x ?? valeur}. "
             "Sur une étape `tool`, `gpu` {projet} prend le GPU d'un pod (avec file d'attente) et `reveil` {service} réveille un service. "
             "${input.nom} désigne une valeur qui change à chaque exécution (déduite, inutile de la déclarer), "
             "${step_<étape>.structured} reprend le résultat d'une étape précédente. "
@@ -193,7 +204,7 @@ META_TOOLS = [
                             "label": {"type": "string", "description": "Nom de l'étape."},
                             "type": {
                                 "type": "string",
-                                "enum": ["tool", "elicit", "approval", "wait_until", "agent"],
+                                "enum": ["tool", "elicit", "approval", "wait_until", "agent", "foreach", "subcomposition"],
                                 "description": "Genre d'étape. Défaut : tool.",
                             },
                             "tool": {"type": "string", "description": "Nom exact de l'outil (étape tool)."},
@@ -204,6 +215,18 @@ META_TOOLS = [
                             "elicit": {"type": "object"},
                             "approval": {"type": "object"},
                             "wait_until": {"type": "object"},
+                            "foreach": {
+                                "type": "object",
+                                "description": "Étape foreach : items, do {tool, parameters}, max_items, concurrency, on_error.",
+                            },
+                            "subcomposition": {
+                                "type": "object",
+                                "description": "Étape subcomposition : composition (nom ou identifiant), inputs.",
+                            },
+                            "when": {
+                                "type": "object",
+                                "description": "Condition d'exécution de l'étape : {path, equals|in|exists|lt|lte|gt|gte} ou {not: …}.",
+                            },
                             "agent": {"type": "string", "description": "Identifiant de l'agent (étape agent)."},
                             "optional": {"type": "boolean", "description": "Un échec de cette étape n'arrête pas l'exécution."},
                             "gpu": {"type": "object"},

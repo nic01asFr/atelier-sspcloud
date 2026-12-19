@@ -67,6 +67,16 @@ def problemes_de(condition: Any) -> list[str]:
     return problemes
 
 
+def chemins_de(condition: Any) -> list[str]:
+    """Les chemins qu'une condition lit, `not` compris : de quoi contrôler à l'écriture qu'ils mènent quelque part."""
+    if not isinstance(condition, dict):
+        return []
+    if "not" in condition:
+        return chemins_de(condition["not"])
+    chemin = condition.get("path")
+    return [chemin] if isinstance(chemin, str) else []
+
+
 def evaluer(condition: Any, racine: Any) -> bool:
     """Vrai si la condition tient pour cette valeur ; `ConditionInvalide` si elle est mal écrite."""
     problemes = problemes_de(condition)

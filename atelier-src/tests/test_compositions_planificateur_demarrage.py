@@ -35,6 +35,9 @@ class ServiceBidon:
     async def avancer_les_ressources(self, maintenant):
         return []
 
+    async def reprendre_les_sous_compositions_finies(self, maintenant):
+        return []
+
 
 def test_le_planificateur_est_branche_sur_le_service_des_compositions() -> None:
     app = SimpleNamespace(state=SimpleNamespace(compositions=ServiceBidon()))

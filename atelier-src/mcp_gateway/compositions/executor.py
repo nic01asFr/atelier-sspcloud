@@ -9,16 +9,23 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Awaitable
 
-from mcp_gateway.compositions.conditions import problemes_de
-from mcp_gateway.compositions.refs import resolve_value
+from mcp_gateway.compositions.conditions import ConditionInvalide, evaluer, problemes_de
+from mcp_gateway.compositions.refs import decrire, resolve_value
 from mcp_gateway.compositions.ressources import mobilise
 
-SYNC_STEP_TYPES = {"tool"}
+# `foreach` est un enchaînement d'appels d'outils, sans attente : il tient dans le même moteur qu'un `tool`.
+SYNC_STEP_TYPES = {"tool", "foreach"}
 # Qui peut répondre à une approbation : la personne seule (défaut), ou aussi un agent.
 REPONSE_PAR = ("personne", "personne_ou_agent")
 REPONSE_PAR_DEFAUT = "personne"
-DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval", "agent"}
+DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval", "agent", "foreach", "subcomposition"}
 SUSPENDING_STEP_TYPES = {"elicit", "wait_until", "wait_callback", "approval", "subcomposition", "agent"}
+# « Pour chaque » : plafond dur d'éléments (au-delà, refus et non troncature), appels simultanés, et conduite en cas d'échec.
+FOREACH_MAX_ITEMS = 50
+FOREACH_CONCURRENCE_MAX = 10
+FOREACH_SI_ERREUR = ("stop", "continue")
+# Une composition lance une composition, qui en lance une autre : au plus cinq niveaux sous la première.
+PROFONDEUR_MAX = 5
 # Les états d'un lancement de l'Atelier après lesquels il ne jouera plus rien.
 ETATS_FINAUX_D_AGENT = {"fini", "echec", "delai", "arrete", "interrompu"}
 
@@ -34,6 +41,10 @@ def _sans_bruit_http(detail: str) -> str:
     texte = re.sub(r"\s*for url '[^']*'", "", texte)
     texte = re.sub(r"^Upstream error:\s*", "", texte.strip())
     return texte.strip() or detail.strip()
+
+
+class ArretDemande(Exception):
+    """Le run a été annulé pendant l'étape : on ne part pas sur l'élément suivant."""
 
 
 class StepFailed(Exception):
@@ -140,6 +151,9 @@ class CompositionDefinition:
             return False
         if str(step.tool).startswith("composition_"):
             return False
+        # Une étape qui n'a lieu que sous condition n'est pas l'outil, simplement personnalisé.
+        if condition_de(step) is not None:
+            return False
         return True
 
     def source_tool(self) -> str | None:
@@ -149,9 +163,13 @@ class CompositionDefinition:
 
     def validate_sync(self) -> None:
         self._validate(allowed=SYNC_STEP_TYPES, label="sync v0.4")
+        self._valider_les_blocs()
 
     def validate_durable(self) -> None:
         self._validate(allowed=DURABLE_STEP_TYPES, label="durable v0.5")
+        self._valider_les_blocs()
+
+    def _valider_les_blocs(self) -> None:
         for step in self.steps:
             if step.type == "elicit":
                 _validate_elicit_config(step.elicit, step.step_id)
@@ -159,6 +177,10 @@ class CompositionDefinition:
                 _validate_wait_until_config(step.wait_until, step.step_id)
             if step.type == "approval":
                 _validate_approval_config(step.approval, step.step_id)
+            if step.type == "foreach":
+                _validate_foreach_config(step._raw.get("foreach"), step.step_id)
+            if step.type == "subcomposition":
+                _validate_subcomposition_config(step._raw.get("subcomposition"), step.step_id)
 
     def _validate(self, allowed: set[str], label: str) -> None:
         if not self.name.strip():
@@ -241,6 +263,54 @@ def problemes_d_interrogation(poll: Any) -> list[str]:
     return problemes
 
 
+def _entier_borne(valeur: Any, plus_petit: int, plus_grand: int) -> bool:
+    return isinstance(valeur, int) and not isinstance(valeur, bool) and plus_petit <= valeur <= plus_grand
+
+
+def _validate_foreach_config(foreach: Any, step_id: str) -> None:
+    if not foreach or not isinstance(foreach, dict):
+        raise ValueError(f"step {step_id}: bloc foreach requis")
+    if foreach.get("items") in (None, ""):
+        raise ValueError(f"step {step_id}: foreach.items requis (une liste, ou une référence à une liste)")
+    faire = foreach.get("do")
+    if not faire or not isinstance(faire, dict):
+        raise ValueError(f"step {step_id}: foreach.do requis (un objet {{\"tool\": ..., \"parameters\": {{...}}}})")
+    if faire.get("type", "tool") != "tool":
+        raise ValueError(
+            f"step {step_id}: foreach.do ne sait appeler qu'un outil (type « {faire.get('type')} » refusé)"
+        )
+    if not isinstance(faire.get("tool"), str) or not faire["tool"].strip():
+        raise ValueError(f"step {step_id}: foreach.do.tool requis")
+    if "parameters" in faire and not isinstance(faire["parameters"], dict):
+        raise ValueError(f"step {step_id}: foreach.do.parameters doit être un objet")
+    if "max_items" in foreach and not _entier_borne(foreach["max_items"], 1, FOREACH_MAX_ITEMS):
+        raise ValueError(f"step {step_id}: foreach.max_items doit être un entier de 1 à {FOREACH_MAX_ITEMS}")
+    if "concurrency" in foreach and not _entier_borne(foreach["concurrency"], 1, FOREACH_CONCURRENCE_MAX):
+        raise ValueError(
+            f"step {step_id}: foreach.concurrency doit être un entier de 1 à {FOREACH_CONCURRENCE_MAX}"
+        )
+    if "on_error" in foreach and foreach["on_error"] not in FOREACH_SI_ERREUR:
+        raise ValueError(f"step {step_id}: foreach.on_error doit valoir « stop » ou « continue »")
+
+
+def _validate_subcomposition_config(sous: Any, step_id: str) -> None:
+    if not sous or not isinstance(sous, dict):
+        raise ValueError(f"step {step_id}: bloc subcomposition requis")
+    cible = sous.get("composition")
+    if not isinstance(cible, str) or not cible.strip():
+        raise ValueError(
+            f"step {step_id}: subcomposition.composition requis (le nom ou l'identifiant de la composition à lancer)"
+        )
+    if "inputs" in sous and not isinstance(sous["inputs"], dict):
+        raise ValueError(f"step {step_id}: subcomposition.inputs doit être un objet")
+
+
+def condition_de(step: CompositionStep) -> dict[str, Any] | None:
+    """La condition `when` d'une étape ; None si elle s'exécute toujours."""
+    quand = step._raw.get("when")
+    return quand if quand is not None else None
+
+
 def _validate_approval_config(approval: dict[str, Any] | None, step_id: str) -> None:
     if not approval or not isinstance(approval, dict):
         raise ValueError(f"step {step_id}: bloc approval requis")
@@ -269,6 +339,10 @@ ToolCaller = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 Observateur = Callable[[str, str | None, dict[str, Any], int | None], None]
 # Lance un agent du Pilote avec ses valeurs : rend {"lancement", "conversation"}.
 LanceurDAgent = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+# Lance une composition (nom ou identifiant, entrées) comme un run à part. Rend
+# {"run_id", "composition", "status", "erreur", "resultat"} : `resultat` n'est
+# là que si le fils est terminé (« completed »).
+LanceurDeSousComposition = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 # Prépare les pods d'une étape : rend None si l'outil peut être appelé, sinon la suspension d'attente.
 Mobilisateur = Callable[["CompositionStep", "RunState"], Awaitable["dict[str, Any] | None"]]
 # Appelé après chaque étape réussie : rend ce que l'étape avait déclaré à libérer.
@@ -362,11 +436,13 @@ class DurableCompositionExecutor:
         horloge: Callable[[], datetime] | None = None,
         mobiliser: Mobilisateur | None = None,
         apres_etape: ApresEtape | None = None,
+        lancer_sous_composition: LanceurDeSousComposition | None = None,
     ):
         self._call_tool = call_tool
         self._horloge = horloge or (lambda: datetime.now(timezone.utc))
         self._mobiliser = mobiliser
         self._apres_etape = apres_etape
+        self._lancer_sous_composition = lancer_sous_composition
         self._lancer_agent = lancer_agent
         self._observateur = observateur
         self._arret_demande = arret_demande
@@ -473,6 +549,16 @@ class DurableCompositionExecutor:
                 state.skipped_steps[step_id] = erreur
             else:
                 state.step_status[step_id] = "succeeded"
+        elif step.type == "subcomposition":
+            fin = response if isinstance(response, dict) else {}
+            if fin.get("status") == "completed":
+                state.step_results[step_id] = fin.get("resultat") or {}
+                state.step_status[step_id] = "succeeded"
+            else:
+                # Le fils a échoué ou a été annulé : l'étape du parent échoue, sauf si elle est facultative.
+                echec = self._echec_de_reprise(step, state, _echec_du_fils(step, fin))
+                if echec is not None:
+                    return echec
         else:
             raise ValueError(f"Reprise non supportée pour type {step.type}")
         start_index = state.next_step_index
@@ -486,7 +572,7 @@ class DurableCompositionExecutor:
         steps = definition.steps
         for index in range(start_index, len(steps)):
             step = steps[index]
-            if state.step_status.get(step.step_id) == "succeeded" or step.step_id in state.skipped_steps:
+            if state.step_status.get(step.step_id) in ("succeeded", "skipped") or step.step_id in state.skipped_steps:
                 continue
             if self._arret_demande is not None and self._arret_demande():
                 # Annulé pendant l'étape précédente : on ne part pas sur la suivante.
@@ -494,10 +580,19 @@ class DurableCompositionExecutor:
                 return ExecutionOutcome("abandoned", state)
             state.current_step_id = step.step_id
             state.next_step_index = index
-            state.step_status[step.step_id] = "in_progress"
-            self._noter("step_started", step.step_id, _debut_d_etape(step))
             debut = time.monotonic()
             try:
+                if not self._condition_tient(step, state):
+                    # Une étape dont la condition est fausse n'a pas lieu : ni échec, ni pause, ni appel.
+                    state.step_status[step.step_id] = "skipped"
+                    self._noter("step_skipped", step.step_id, {"condition": condition_de(step)})
+                    if self._persister is not None:
+                        state.next_step_index = index + 1
+                        self._persister(state)
+                    continue
+                state.step_status[step.step_id] = "in_progress"
+                self._noter("step_started", step.step_id, _debut_d_etape(step))
+                debut = time.monotonic()
                 suspend = await self._execute_step(step, state)
                 duree = int((time.monotonic() - debut) * 1000)
                 if suspend:
@@ -512,6 +607,11 @@ class DurableCompositionExecutor:
                 state.step_status[step.step_id] = "succeeded"
                 self._noter("step_succeeded", step.step_id, _fin_d_etape(step, state), duree)
                 await self._rendre_apres(step)
+            except ArretDemande:
+                # Annulé au milieu de l'étape : ce qui est fait reste lisible, rien d'autre ne part.
+                state.step_status[step.step_id] = "abandoned"
+                state.current_step_id = None
+                return ExecutionOutcome("abandoned", state)
             except Exception as exc:
                 state.step_status[step.step_id] = "failed"
                 self._noter(
@@ -536,9 +636,44 @@ class DurableCompositionExecutor:
         status = "failed" if state.error else "completed"
         return ExecutionOutcome(status, state)
 
+    def _condition_tient(self, step: CompositionStep, state: RunState) -> bool:
+        """Vrai si l'étape doit avoir lieu : sans `when`, toujours.
+
+        La condition lit les entrées (`input.x`) et les résultats des étapes
+        déjà faites, avec ou sans le préfixe `step_`. Une étape ignorée n'a pas
+        de résultat : ce qu'on en lit est absent, donc faux.
+        """
+        quand = condition_de(step)
+        if quand is None:
+            return True
+        racine: dict[str, Any] = {}
+        for etape, resultat in state.step_results.items():
+            racine[etape] = resultat
+            racine[f"step_{etape}"] = resultat
+        racine["input"] = state.inputs
+        return evaluer(quand, racine)
+
+    def _echec_de_reprise(
+        self, step: CompositionStep, state: RunState, erreur: str
+    ) -> ExecutionOutcome | None:
+        """L'étape reprise a échoué : le run échoue, sauf si l'étape est facultative (rend alors None)."""
+        state.step_status[step.step_id] = "failed"
+        self._noter("step_failed", step.step_id, {"erreur": erreur, "facultative": step.optional})
+        state.suspension = None
+        state.current_step_id = None
+        if not step.optional:
+            state.error = erreur
+            return ExecutionOutcome("failed", state)
+        state.skipped_steps[step.step_id] = erreur
+        return None
+
     async def _execute_step(
         self, step: CompositionStep, state: RunState
     ) -> dict[str, Any] | None:
+        if step.type == "foreach":
+            return await self._executer_pour_chaque(step, state)
+        if step.type == "subcomposition":
+            return await self._lancer_la_sous_composition(step, state)
         if step.type == "tool":
             if mobilise(step._raw):
                 if self._mobiliser is None:
@@ -570,21 +705,145 @@ class DurableCompositionExecutor:
         if self._apres_etape is not None and step._raw.get("gpu"):
             await self._apres_etape(step)
 
-    async def _appeler_dans_le_delai(self, step: CompositionStep, params: dict[str, Any]) -> dict[str, Any]:
+    async def _appeler_dans_le_delai(
+        self, step: CompositionStep, params: dict[str, Any], outil: str | None = None
+    ) -> dict[str, Any]:
         """Appelle l'outil ; au-delà de `timeout_seconds`, l'appel est interrompu et l'étape échoue.
 
         Sans cela, un outil qui ne répond pas bloquait le run sans limite.
+        Dans une boucle, le délai vaut pour chaque appel, et `outil` est celui de la boucle.
         """
-        assert step.tool
+        outil = outil or step.tool
+        assert outil
         delai = step.timeout_seconds
         if not delai:
-            return await self._call_tool(step.tool, params)
+            return await self._call_tool(outil, params)
         try:
-            return await asyncio.wait_for(self._call_tool(step.tool, params), timeout=float(delai))
+            return await asyncio.wait_for(self._call_tool(outil, params), timeout=float(delai))
         except asyncio.TimeoutError:
             raise TimeoutError(
-                f"Étape « {step.step_id} » ({step.tool}) : délai de {float(delai):g} s dépassé"
+                f"Étape « {step.step_id} » ({outil}) : délai de {float(delai):g} s dépassé"
             ) from None
+
+    async def _executer_pour_chaque(self, step: CompositionStep, state: RunState) -> None:
+        """Appelle l'outil pour chaque élément de la liste, dans l'ordre, sans jamais en tronquer une.
+
+        Le résultat garde la place de chaque élément : un élément en échec
+        laisse `null` à son rang et paraît dans `errors`, de sorte que
+        `results[i]` correspond toujours à `items[i]`.
+        """
+        cfg = step._raw["foreach"]
+        items = resolve_value(cfg["items"], state.inputs, state.step_results)
+        if not isinstance(items, list):
+            raise ValueError(
+                f"Étape « {step.step_id} » : « items » doit être une liste, et la valeur est {decrire(items)}"
+            )
+        plafond = int(cfg.get("max_items") or FOREACH_MAX_ITEMS)
+        if len(items) > plafond:
+            conseil = (
+                "découpez la liste"
+                if plafond >= FOREACH_MAX_ITEMS
+                else f"découpez la liste, ou relevez max_items (jusqu'à {FOREACH_MAX_ITEMS})"
+            )
+            raise ValueError(
+                f"Étape « {step.step_id} » : {len(items)} éléments, et « pour chaque » en accepte au plus {plafond} : {conseil}"
+            )
+        faire = cfg["do"]
+        outil = str(faire["tool"])
+        a_resoudre = faire.get("parameters") or {}
+        si_erreur = cfg.get("on_error") or "stop"
+        resultats: list[Any] = [None] * len(items)
+        erreurs: list[dict[str, Any]] = []
+        reussis = 0
+        arret = asyncio.Event()
+        interrompu = False
+
+        async def un_element(rang: int, item: Any) -> None:
+            nonlocal reussis, interrompu
+            if arret.is_set():
+                return
+            if self._arret_demande is not None and self._arret_demande():
+                interrompu = True
+                arret.set()
+                return
+            debut = time.monotonic()
+            try:
+                scope = {"_item": item, "_index": rang, "_root": items}
+                params = resolve_value(a_resoudre, state.inputs, state.step_results, scope)
+                brut = await self._appeler_dans_le_delai(step, params if isinstance(params, dict) else {}, outil)
+                resultat = _normalize_tool_result(brut)
+                if resultat["isError"]:
+                    raise StepFailed(step.step_id, outil, resultat["text"])
+            except Exception as exc:  # noqa: BLE001 — l'échec d'un élément se range, il ne coupe pas la boucle d'office
+                erreurs.append({"index": rang, "erreur": str(exc)})
+                self._noter(
+                    "item_failed",
+                    step.step_id,
+                    {"index": rang, "tool": outil, "erreur": str(exc)},
+                    int((time.monotonic() - debut) * 1000),
+                )
+                if si_erreur == "stop":
+                    arret.set()
+                return
+            # Le contenu brut (`content`) double déjà `text` et `structured` : on ne le garde pas par élément.
+            resultats[rang] = {c: resultat[c] for c in ("text", "structured", "image", "image_type")}
+            reussis += 1
+            self._noter(
+                "item_succeeded", step.step_id, {"index": rang, "tool": outil}, int((time.monotonic() - debut) * 1000)
+            )
+
+        place = asyncio.Semaphore(int(cfg.get("concurrency") or 1))
+
+        async def borne(rang: int, item: Any) -> None:
+            async with place:
+                await un_element(rang, item)
+
+        await asyncio.gather(*(borne(rang, item) for rang, item in enumerate(items)))
+        erreurs.sort(key=lambda e: e["index"])
+        # Même en échec, ce qui a été fait reste lisible : c'est ce qui permet de comprendre.
+        state.step_results[step.step_id] = {
+            "results": resultats,
+            "errors": erreurs,
+            "count": reussis,
+            "total": len(items),
+        }
+        if interrompu:
+            raise ArretDemande()
+        if erreurs and si_erreur == "stop":
+            raise ValueError(
+                f"Étape « {step.step_id} » : l'élément {erreurs[0]['index']} a échoué : {erreurs[0]['erreur']}"
+            )
+        if items and reussis == 0:
+            raise ValueError(
+                f"Étape « {step.step_id} » : toutes les {len(items)} itérations ont échoué ; "
+                f"la première : {erreurs[0]['erreur']}"
+            )
+        return None
+
+    async def _lancer_la_sous_composition(self, step: CompositionStep, state: RunState) -> dict[str, Any] | None:
+        """Lance la composition fille. Terminée, son résultat devient celui de l'étape ; sinon le parent attend."""
+        if self._lancer_sous_composition is None:
+            raise ValueError(f"Étape « {step.step_id} » : aucune sous-composition ne peut être lancée ici")
+        cfg = step._raw["subcomposition"]
+        cible = str(cfg["composition"]).strip()
+        entrees = resolve_value(cfg.get("inputs") or {}, state.inputs, state.step_results)
+        fils = await self._lancer_sous_composition(cible, entrees if isinstance(entrees, dict) else {})
+        self._noter(
+            "sous_composition",
+            step.step_id,
+            {"run_id": fils.get("run_id"), "composition": fils.get("composition") or cible, "status": fils.get("status")},
+        )
+        if fils.get("status") == "completed":
+            state.step_results[step.step_id] = fils.get("resultat") or {}
+            return None
+        if fils.get("status") in ("failed", "abandoned"):
+            raise ValueError(_echec_du_fils(step, fils))
+        return {
+            "reason": "subcomposition",
+            "step_id": step.step_id,
+            "composition": fils.get("composition") or cible,
+            "run_id": fils.get("run_id"),
+        }
 
     async def _lancer_l_agent(self, step: CompositionStep, state: RunState) -> dict[str, Any]:
         if self._lancer_agent is None:
@@ -630,11 +889,30 @@ def _debut_d_etape(step: CompositionStep) -> dict[str, Any]:
     return detail
 
 
+def _echec_du_fils(step: CompositionStep, fils: dict[str, Any]) -> str:
+    """Pourquoi l'étape du parent échoue : la composition fille a échoué, ou a été annulée."""
+    nom = fils.get("composition") or str((step._raw.get("subcomposition") or {}).get("composition") or "")
+    etat = {"failed": "a échoué", "abandoned": "a été annulée"}.get(
+        str(fils.get("status")), f"a fini en {fils.get('status') or 'état inconnu'}"
+    )
+    texte = f"Étape « {step.step_id} » : la sous-composition « {nom} » (exécution {fils.get('run_id') or '?'}) {etat}"
+    cause = str(fils.get("erreur") or "").strip()
+    return texte + (f" : {cause[:1000]}" if cause else "")
+
+
 def _fin_d_etape(step: CompositionStep, state: RunState) -> dict[str, Any]:
     detail: dict[str, Any] = {"type": step.type}
     if step.tool:
         detail["tool"] = step.tool
     resultat = state.step_results.get(step.step_id)
+    if step.type == "foreach" and isinstance(resultat, dict):
+        # Les éléments sont dans la chronologie, un par un : l'étape n'en garde que le bilan.
+        detail["resultat"] = {
+            "count": resultat.get("count"),
+            "total": resultat.get("total"),
+            "erreurs": len(resultat.get("errors") or []),
+        }
+        return detail
     if isinstance(resultat, dict):
         # Le texte d'un résultat structuré en est la copie sérialisée : on ne garde
         # que la version dont les secrets sont masqués. Un texte libre reste tel quel.
