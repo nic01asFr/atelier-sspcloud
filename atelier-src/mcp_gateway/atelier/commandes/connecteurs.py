@@ -190,6 +190,63 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         except Exception as exc:  # noqa: BLE001 — une sonde en échec se dit, elle ne défait rien
             return {"sonde": "echec", "erreur": f"{type(exc).__name__}: {exc}"[:300]}
 
+    async def proposer_les_vues(ctx: Contexte, nom: str, cfg: dict[str, Any]) -> str | None:
+        """Dépose, dans « À valider », les vues que ce connecteur publie de lui-même ; l'id de la proposition, ou `None`.
+
+        Le service ne pose rien : sa déclaration devient une proposition, et c'est
+        l'acceptation par la personne qui pose la clé `atelier`. Un service qui ne se
+        décrit pas, ou mal, n'est pas une erreur : l'ajout n'en sait rien.
+        """
+        from mcp_gateway.atelier.apps.descripteur import (
+            DescripteurInvalide,
+            cle_atelier_du_descripteur,
+            lire_le_descripteur,
+            reference_du_secret,
+        )
+
+        url = cfg.get("url")
+        file = getattr(app.state, "a_valider", None)
+        if not url or file is None or CLE_ATELIER in cfg:
+            return None
+        lire = services_de(app).descripteur or lire_le_descripteur
+        try:
+            brut = await lire(str(url))
+            if brut is None:
+                return None
+            cle = cle_atelier_du_descripteur(nom, str(url), brut)
+        except DescripteurInvalide as exc:
+            log.info("Descripteur de %s écarté : %s", nom, exc)
+            return None
+        except Exception as exc:  # noqa: BLE001 — un service qui se décrit mal ne défait pas l'ajout
+            log.warning("Descripteur de %s non lu : %s", nom, exc)
+            return None
+        vues = cle["vues"]
+        titres = ", ".join(str(v.get("titre") or v["nom"]) for v in vues)
+        secrets_a_creer = [
+            reference_du_secret(nom, v["nom"]) + (" (utilisateur:motdepasse)" if v["jeton"].get("schema") == "basic" else "")
+            for v in vues
+            if "jeton" in v
+        ]
+        resume = f"{nom} propose d'ouvrir {titres} dans le panneau. Accepter pose la déclaration de ses vues."
+        if secrets_a_creer:
+            resume += (
+                " Avant d'ouvrir, créez dans ~/work/.secrets/apps/ le secret : " + " ; ".join(secrets_a_creer) + "."
+            )
+        proposition = file.deposer(
+            "creation",
+            f"{nom} : ouvrir {titres} dans le panneau",
+            resume,
+            acteur=ctx.acteur,
+            detail={
+                "connecteur": nom,
+                "vues": [{"nom": v["nom"], "genre": v["genre"], "amont": v["amont"]} for v in vues],
+                "secrets": secrets_a_creer,
+            },
+            action={"commande": MODIFIER, "arguments": {"nom": nom, CLE_ATELIER: cle}},
+            empreinte=f"descripteur|{nom}|{json.dumps(cle, sort_keys=True)}",
+        )
+        return proposition.id
+
     def nom_valide(args: dict[str, Any]) -> str:
         from mcp_gateway.atelier.mcp_registry import validate_server_name
 
@@ -339,11 +396,14 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
             choisis[slug] = choisir_pour(chemin, ajout=nom)
         synchro = synchroniser()
         sonde = await sonder(nom)
+        proposition = await proposer_les_vues(ctx, nom, cfg)
         return Effet(
-            charge={"connecteur": nom, "projets": projets, "sonde": sonde},
+            charge={"connecteur": nom, "projets": projets, "sonde": sonde, **({"proposition": proposition} if proposition else {})},
             objet_id=nom,
             titre="Connecteur ajouté",
-            resume=f"{nom} est dans le pool" + (f", choisi pour {', '.join(projets)}" if projets else ""),
+            resume=f"{nom} est dans le pool"
+            + (f", choisi pour {', '.join(projets)}" if projets else "")
+            + (" ; ses vues attendent la personne dans « À valider »" if proposition else ""),
             voir="/?vue=connecteurs",
             preuve={"pool": {"present": True, "actif": True}, "sonde": sonde, "synchro": synchro, "projets": choisis},
             avant=None,
@@ -391,6 +451,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                 "rend la sonde du connecteur",
                 "reprendre : seulement un connecteur retiré par l'Atelier (inverse de retirer)",
                 "la clé atelier (vues relayées) : la personne seule ; jamais rendue dans une réponse",
+                "un service qui publie son descripteur (/.well-known/atelier-service.json) laisse une proposition « À valider » : "
+                "l'acceptation par la personne pose la clé, le service ne nomme ni adresse ni secret",
             ],
             executer=ajouter,
             apercu=apercu_ajouter,

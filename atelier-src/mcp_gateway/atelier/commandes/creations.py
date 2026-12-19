@@ -37,6 +37,8 @@ OutilWikichat = Callable[[str, "dict[str, Any]"], Awaitable[Any]]
 LireCartographie = Callable[[], Awaitable[Any]]
 # nom du connecteur -> ce que la sonde a vu.
 Sonder = Callable[[str], Awaitable["dict[str, Any]"]]
+# adresse du connecteur -> son descripteur publié (`apps/descripteur`), ou None.
+LireDescripteur = Callable[[str], Awaitable[Any]]
 
 
 @dataclass
@@ -54,6 +56,7 @@ class ServicesCreations:
     outil_wikichat: OutilWikichat | None = None
     cartographie: LireCartographie | None = None
     sonder: Sonder | None = None
+    descripteur: LireDescripteur | None = None
 
 
 # ── Arguments ───────────────────────────────────────────────────────────
