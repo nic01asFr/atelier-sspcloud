@@ -691,3 +691,11 @@ if (isMain) {
   for (const p of r.pages) console.log(`[site] ${p.langue} : écrit ${p.out} (${p.bytes} octets)`);
   console.log(`[site] chart ${r.versions.chart}, ${r.vues.length} vues, ${r.controles} contrôles de gardiens`);
 }
+
+// Référencement commun aux vitrines (site/seo.mjs, site/seo.json) : description
+// courte, hreflang, Open Graph, données structurées, sitemap, llms.txt.
+if (isMain) {
+  const { completer } = await import("./seo.mjs");
+  completer(DIST, JSON.parse(fs.readFileSync(new URL("./seo.json", import.meta.url), "utf8")));
+  console.log("[site] référencement complété (seo.mjs)");
+}

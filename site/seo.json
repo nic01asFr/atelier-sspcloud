@@ -1,0 +1,20 @@
+{
+  "nom": "Atelier",
+  "depot": "https://github.com/nic01asFr/atelier-sspcloud",
+  "base": "/atelier-sspcloud/",
+  "licence": "Apache-2.0",
+  "pages": [
+    {
+      "lang": "fr",
+      "fichier": "index.html",
+      "chemin": "",
+      "description": "L’Atelier fait travailler Claude Code sur un pod SSPCloud, avec une interface pour le suivre."
+    },
+    {
+      "lang": "en",
+      "fichier": "en/index.html",
+      "chemin": "en/",
+      "description": "Atelier puts Claude Code to work on an SSPCloud pod, with an interface to follow it."
+    }
+  ]
+}
