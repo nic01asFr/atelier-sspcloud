@@ -326,14 +326,26 @@ function carteRessource(run, s, ctx) {
     if (s.externe) {
       corps.push(el("p", "agent-section-hint", `« ${s.detenteur} » est hors de l'Atelier : il ne se libère pas d'ici.`));
     }
+    if (s.service) {
+      corps.push(
+        el("p", "agent-section-hint", `« ${s.detenteur} » est un service interactif : le suspendre arrête sa session, son volume est conservé.`)
+      );
+    }
     if (acquittee) corps.push(el("p", "agent-section-hint", "Vous avez choisi d'attendre : l'exécution reprendra seule."));
     corps.push(panneauDuGpu(fileDuGpu || null, null, { maintenant: ctx.maintenant, surligner: run.id }));
     if (!acquittee) rangee.appendChild(bouton("Continuer d'attendre", "ghost btn-sm", attendre));
     if (s.detenteur && !s.externe) {
       rangee.appendChild(
-        bouton("Libérer le détenteur", "ghost btn-sm danger", () => actions.libererLeDetenteur?.(run, s.detenteur), {
-          titre: `« ${s.detenteur} » perd le GPU : c'est votre décision.`,
-        })
+        bouton(
+          s.service ? "Suspendre le service" : "Libérer le détenteur",
+          "ghost btn-sm danger",
+          () => actions.libererLeDetenteur?.(run, s.detenteur, s.service ? { service: true } : undefined),
+          {
+            titre: s.service
+              ? `« ${s.detenteur} » est suspendu, son volume reste : c'est votre décision.`
+              : `« ${s.detenteur} » perd le GPU : c'est votre décision.`,
+          }
+        )
       );
     }
     corps.push(erreurDe(ctx.erreur));

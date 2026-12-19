@@ -625,8 +625,9 @@ le chemin de son `<nom>.service.yml`) et `gpu` (le slot GPU unique, par projet).
 réveille le service, bascule le GPU **sans préempter personne** et, si un autre projet tient le
 slot, met le run **en file d'attente** : il attend, suspendu, et passe dans l'ordre d'arrivée.
 Après `alerte_apres_s` (10 min par défaut) la personne est prévenue, et peut continuer
-d'attendre, **libérer le détenteur** quand l'Atelier le gère (jamais un détenteur externe) ou
-annuler. Un service non déployé n'est jamais déployé seul : le run attend la décision de la
+d'attendre, **libérer le détenteur** quand l'Atelier le gère (jamais un détenteur externe), **suspendre le
+service** quand le détenteur est un service interactif déclaré au courtier (le bureau d'Unreal : sa session s'arrête, son volume
+reste, il se rallume sur demande) ou annuler. Un service non déployé n'est jamais déployé seul : le run attend la décision de la
 personne et reprend dès que le service répond. **Ce que le run a pris, il le rend** dans tous les
 cas de fin (réussite, échec, annulation) ; ce qu'il a trouvé déjà tenu, il n'y touche pas ; deux
 runs d'un même projet ne se coupent pas le slot. Un run mort ou interrompu rend son slot après
@@ -664,7 +665,7 @@ leurs blocs, vérifie la composition pendant qu'on l'écrit et permet d'essayer 
 et par composition. Un bandeau « À vous de répondre » rassemble ce qui attend une personne : une question (formulaire
 tiré du schéma), une approbation (réservée à une personne si la composition le demande), une attente de GPU, un
 service à réveiller, un agent, une sous-composition. La file du GPU montre le détenteur et l'ordre d'attente, et laisse
-libérer le détenteur sur décision de la personne. Lancer, activer ou relancer ce qui prend le GPU ouvre d'abord la
+libérer le détenteur sur décision de la personne (ou suspendre un service interactif, dit comme tel). Lancer, activer ou relancer ce qui prend le GPU ouvre d'abord la
 fenêtre des engagements. L'écran se relit seul (veille de 4 s ou 15 s) et dit quand il a lu pour la dernière fois.
 
 **Variantes d'outil.** Une variante est un outil existant dont on a réglé les paramètres ; elle reste une composition à une étape, appelable comme un outil. Chaque paramètre a un mode : **exposé** (l'appelant le renseigne ; il peut porter un autre nom, une autre description et une valeur par défaut, appliquée à l'exécution ; un exposé facultatif qu'on ne renseigne pas n'est pas envoyé), **fixé** (valeur imposée, visible sur la fiche) ou **caché** (valeur imposée, absente de ce que voit l'appelant et de la fiche). Passer un paramètre fixé ou caché est refusé en le disant, et un argument que la variante ne connaît pas n'est plus ignoré en silence. La variante retient la forme du schéma de son outil (noms, types, listes fermées, obligations ; pas les descriptions) : si l'outil disparaît ou change, elle est marquée **obsolète** dans la liste, sur la fiche et à l'appel (qui est refusé avec l'explication, 409 sur la route). « Reconfirmer » la remet à jour si elle s'accorde encore à l'outil, et refuse, sans rien écrire, si un paramètre qu'elle utilise a disparu ou si un nouveau paramètre obligatoire n'est couvert par rien. Une valeur fixée sous un nom qui évoque un secret (`key`, `token`, `secret`, `password`) est signalée à l'enregistrement et affichée masquée ; elle n'est pas refusée, le nom ne prouvant rien. Les variantes écrites avant ce réglage se lisent de la même façon (tout paramètre imposé y est « fixé ») ; faute de forme de référence, seule la disparition de leur outil est constatée.

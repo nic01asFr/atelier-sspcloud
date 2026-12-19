@@ -42,10 +42,17 @@ BAIL_S = 900
 
 @dataclass(frozen=True)
 class EtatDuGpu:
-    """Qui tient le slot GPU unique. `externe` : un pod que l'Atelier ne gère pas."""
+    """Qui tient le slot GPU unique.
+
+    `externe` : un pod que l'Atelier ne gère pas, qui ne se libère pas d'ici.
+    `service` : un service interactif déclaré au courtier (le bureau d'Unreal) ;
+    la personne peut le suspendre d'ici, jamais un modèle, et le courtier exige
+    alors une confirmation.
+    """
 
     detenteur: str | None = None
     externe: bool = False
+    service: bool = False
 
     @property
     def libre(self) -> bool:
@@ -65,7 +72,8 @@ class FournisseurDePods(Protocol):
     async def basculer_gpu(self, projet: str) -> None:
         """Fait passer le slot au pod du projet, sans préempter personne."""
 
-    async def rendre_gpu(self, projet: str) -> None: ...
+    async def rendre_gpu(self, projet: str, confirme: bool = False) -> None:
+        """Libère le slot. `confirme` : la personne a accepté de suspendre un service déclaré."""
 
 
 class MobilisationImpossible(Exception):
@@ -355,7 +363,8 @@ class Mobilisation:
                     run_id,
                     "ressource_en_file",
                     step_id,
-                    {"genre": "gpu", "reference": projet, "detenteur": etat.detenteur, "externe": etat.externe},
+                    {"genre": "gpu", "reference": projet, "detenteur": etat.detenteur, "externe": etat.externe,
+                     "service": etat.service},
                 )
             position = [f["id"] for f in self.registre.file_du_gpu()].index(inscrit["id"]) + 1
             return {
@@ -365,6 +374,7 @@ class Mobilisation:
                 "reference": projet,
                 "detenteur": etat.detenteur,
                 "externe": etat.externe,
+                "service": etat.service,
                 "position": position,
                 "en_file_depuis": inscrit["en_file_depuis"],
                 "attente_max_s": float(cfg.get("attente_max_s") or ATTENTE_GPU_MAX_S),

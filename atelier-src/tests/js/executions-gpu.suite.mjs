@@ -70,6 +70,21 @@ const file = [
 }
 
 {
+  // Un service interactif (le bureau d'Unreal) se suspend d'ici, sur décision : le geste porte son vrai nom.
+  const service = [{ ...file[0], detenteur: "unreal", service: true }];
+  const appels = [];
+  const noeud = panneauDuGpu({ file: service, ressources: [] }, { libererLeDetenteur: (run, qui, options) => appels.push([run.id, qui, options]) }, { maintenant: MAINTENANT });
+  const t = texte(noeud);
+  porte(t, "« unreal »", "le service qui tient le GPU est nommé");
+  porte(t, "service interactif", "et on dit ce qu'il est");
+  egal(boutons(noeud).filter((b) => b.textContent === "Libérer le détenteur").length, 0, "pas de « libérer » pour un service : on le suspend");
+  const suspendre = boutons(noeud).filter((b) => b.textContent === "Suspendre le service");
+  egal(suspendre.length, 1, "un bouton qui dit ce qu'il fait");
+  cliquer(suspendre[0]);
+  egal(appels, [["r1", "unreal", { service: true }]], "le contrôleur apprend que c'est un service");
+}
+
+{
   const noeud = panneauDuGpu({ file, ressources: [] }, { libererLeDetenteur() {} }, { maintenant: MAINTENANT, surligner: "r2" });
   const lignes = noeud.querySelectorAll("li");
   egal(lignes.filter((l) => l.classList.contains("gpu-file-courante")).length, 1, "l'exécution regardée est marquée dans la file");

@@ -266,6 +266,23 @@ for (const statut of [400, 409]) {
 }
 
 {
+  // Un service interactif : la fenêtre dit qu'on arrête sa session, que son volume reste, et à qui revient le choix.
+  const m = monde();
+  const actions = createExecutionsActions(m.ctx);
+  await actions.libererLeDetenteur({ id: "r1" }, "unreal", { service: true });
+  egal(m.appelsDe("libererLeDetenteur").length, 0, "rien ne part avant la confirmation");
+  const f = m.modales[0];
+  porte(f.title, "Suspendre le service", "elle dit le geste");
+  porte(f.lead, "« unreal »", "elle nomme le service");
+  porte(f.lead, "session", "elle dit que sa session s'arrête");
+  porte(f.lead, "volume", "et que son volume est conservé");
+  porte(f.lead, "votre décision", "et à qui revient le choix");
+  egal(f.submitLabel, "Suspendre le service", "le bouton nomme le geste");
+  await f.onSubmit({});
+  egal(m.appelsDe("libererLeDetenteur")[0].slice(1), ["r1"], "confirmé, le serveur est appelé");
+}
+
+{
   const m = monde({ scripts: { libererLeDetenteur: [erreur(400, "Le GPU est tenu par « x », hors de l'Atelier : il ne se libère pas d'ici.")] } });
   const actions = createExecutionsActions(m.ctx);
   await actions.libererLeDetenteur({ id: "r1" }, "x");

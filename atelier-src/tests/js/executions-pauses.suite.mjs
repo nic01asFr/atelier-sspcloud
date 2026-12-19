@@ -249,6 +249,20 @@ const FILE = { file: [{ run_id: "r0", step_id: "x", projet: "p", position: 1, de
 }
 
 {
+  // Un service interactif tient le GPU : on peut le suspendre, sur décision de la personne.
+  const a = espion();
+  const carte = carteDePause(suspendue(gpu({ detenteur: "unreal", service: true })), { actions: a, maintenant: MAINTENANT, fileDuGpu: FILE });
+  const t = texte(carte);
+  porte(t, "« unreal »", "le service est nommé");
+  porte(t, "service interactif", "et décrit comme tel");
+  egal(boutons(carte).filter((b) => b.textContent === "Libérer le détenteur").length, 0, "pas de « libérer » pour un service");
+  const suspendre = boutons(carte).filter((b) => b.textContent === "Suspendre le service");
+  verifier(suspendre.length >= 1, "suspendre le service est proposé");
+  cliquer(suspendre[suspendre.length - 1]);
+  verifier(a.appels.some((x) => x[0] === "liberer" && x[1] === "r1"), "suspendre le service de cette exécution");
+}
+
+{
   // Le détenteur est hors de l'Atelier : pas de bouton qui échouerait.
   const carte = carteDePause(suspendue(gpu({ externe: true })), { actions: espion(), maintenant: MAINTENANT });
   egal(boutons(carte).filter((b) => b.textContent === "Libérer le détenteur").length, 0, "un détenteur externe ne se libère pas d'ici");
