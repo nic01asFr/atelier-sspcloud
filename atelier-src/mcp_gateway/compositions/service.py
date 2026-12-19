@@ -1522,9 +1522,13 @@ class CompositionService:
         schema = schema_entrees or None
         if schema is None:
             entrees = _entrees_referencees(steps)
+            listes = _entrees_en_liste(steps)
             schema = {
                 "type": "object",
-                "properties": {k: {"type": "string", "title": k} for k in entrees},
+                "properties": {
+                    k: ({"type": "array", "title": k} if k in listes else {"type": "string", "title": k})
+                    for k in entrees
+                },
                 "required": sorted(entrees),
             }
         definition = {
@@ -2795,6 +2799,22 @@ def _chemins_de_condition(condition: Any) -> list[str]:
         return []
     chemins = [condition["path"]] if isinstance(condition.get("path"), str) else []
     return chemins + _chemins_de_condition(condition.get("not"))
+
+
+def _entrees_en_liste(steps: list[dict[str, Any]]) -> set[str]:
+    """Les entrées qu'une étape `foreach` parcourt : ce sont des listes, pas du texte."""
+    listes: set[str] = set()
+    for etape in steps:
+        items = (etape.get("foreach") or {}).get("items") if isinstance(etape.get("foreach"), dict) else None
+        if not isinstance(items, str):
+            continue
+        try:
+            ref = analyser(items.strip()[2:-1]) if items.strip().startswith("${") and items.strip().endswith("}") else None
+        except ReferenceInvalide:
+            ref = None
+        if ref is not None and ref.racine == "input" and ref.chemin and isinstance(ref.chemin[0], str) and len(ref.chemin) == 1:
+            listes.add(ref.chemin[0])
+    return listes
 
 
 def _entrees_referencees(steps: list[dict[str, Any]]) -> list[str]:

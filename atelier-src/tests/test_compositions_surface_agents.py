@@ -151,6 +151,29 @@ def test_une_entree_citee_seulement_par_un_when_est_deduite(banc) -> None:
     assert "avec_alertes" in schema["properties"]
 
 
+def test_une_entree_qui_sert_de_liste_a_un_foreach_est_deduite_comme_liste(banc) -> None:
+    """Sans cela, le moteur refuse la liste qu'on lui donne : « doit être de type string »."""
+    service, _, passerelle = banc
+    corps, erreur = appeler(
+        _gerer_save_composition,
+        passerelle,
+        "gateway_save_composition",
+        name="Boucle",
+        steps=[
+            {
+                "label": "Chacun",
+                "type": "foreach",
+                "foreach": {"items": "${input.classes}", "do": {"tool": "x__lire", "parameters": {"classe": "${_item}"}}},
+            },
+            {"label": "Fin", "tool": "x__lire", "parameters": {"titre": "${input.titre}"}},
+        ],
+    )
+    assert not erreur, corps
+    proprietes = service.get_composition(corps["id"])["definition"]["input_schema"]["properties"]
+    assert proprietes["classes"]["type"] == "array"
+    assert proprietes["titre"]["type"] == "string", "une entrée ordinaire reste du texte"
+
+
 def test_enregistrer_dit_en_clair_ce_qui_manque(banc) -> None:
     _, _, passerelle = banc
     corps, erreur = appeler(
