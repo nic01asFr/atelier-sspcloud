@@ -15,7 +15,7 @@ from fastapi import FastAPI
 
 from mcp_gateway.auth import migrate_auth_schema
 from mcp_gateway.bundles import BundleSession
-from mcp_gateway.catalog import load_catalog, validate_catalog
+from mcp_gateway.catalog import Catalog, completer_les_meta_outils, load_catalog, validate_catalog
 from mcp_gateway.catalog_sync import catalog_sync_status
 from mcp_gateway.compositions import CompositionService
 from mcp_gateway.config import Settings
@@ -32,6 +32,22 @@ from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.outils_conversation import OutilsAtelier
 
 log = logging.getLogger("atelier.gateway")
+
+
+def charger_le_catalogue(chemin: Path) -> Catalog:
+    """Le catalogue de l'instance, complété des méta-outils livrés depuis sa première copie.
+
+    La copie sur le volume date de la première installation : on y ajoute au
+    chargement les méta-outils que le catalogue livré annonce (sans réécrire le
+    fichier ni rien retirer).
+    """
+    catalogue = load_catalog(chemin)
+    livre = Path(__file__).resolve().parent.parent.parent / "mcp" / "catalog.yaml"
+    if livre.is_file() and livre.resolve() != chemin.resolve():
+        ajoutes = completer_les_meta_outils(catalogue, load_catalog(livre))
+        if ajoutes:
+            log.info("catalogue de l'instance complété : %s", ", ".join(ajoutes))
+    return catalogue
 
 
 def build_gateway_settings(settings: AtelierSettings) -> Settings:
@@ -90,7 +106,7 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
     # lisait cette copie, et un secret de moins au repos est un secret de moins.
     migrate_legacy_registry_json(app.state.db, atelier_settings.mcp_registry_path)
 
-    app.state.catalog = load_catalog(cfg.catalog_path)
+    app.state.catalog = charger_le_catalogue(cfg.catalog_path)
     app.state.catalog_errors = validate_catalog(app.state.catalog)
     app.state.catalog_sync = catalog_sync_status(app)
     app.state.bundles = BundleSession(app.state.catalog)
