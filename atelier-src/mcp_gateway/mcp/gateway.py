@@ -103,6 +103,10 @@ class _Appel:
 
 _OUTILS_DE_LA_PERSONNE = frozenset({"expose_public", "unexpose_public"})
 
+# Au-delà, une énumération par nature ou par service (sans requête) rend
+# l'inventaire sans schémas : leur poids annulerait l'intérêt de la découverte.
+PLAFOND_ENUMERATION_AVEC_SCHEMAS = 40
+
 
 def _refus_hors_profil(appel: _Appel) -> dict | None:
     if appel.internal or appel.autorises is None or appel.nom in appel.autorises:
@@ -375,26 +379,50 @@ class McpGateway:
         if isinstance(limit, int) and limit > 0:
             effective_limit = limit
         else:
-            effective_limit = DEFAULT_LIMIT if detailed else 0
+            # La limite par défaut borne une recherche (une requête classe les
+            # outils par pertinence). Une énumération par nature ou par service
+            # n'a rien à classer : la couper en silence, c'est la faire passer
+            # pour complète.
+            effective_limit = DEFAULT_LIMIT if query else 0
 
-        found = search_tools(
+        correspondants = search_tools(
             tools,
             query=query,
             kind=kind,
             server=server,
-            limit=effective_limit,
+            limit=0,
             usage=usage,
             pins=pins,
         )
+        found = correspondants[:effective_limit] if effective_limit > 0 else correspondants
+        # Une longue énumération sans requête ni limite explicite rend l'inventaire
+        # allégé : les schémas de plusieurs dizaines d'outils pèsent ce que le mode
+        # découverte cherche à éviter.
+        enumeration_longue = (
+            detailed and not query and effective_limit == 0 and len(found) > PLAFOND_ENUMERATION_AVEC_SCHEMAS
+        )
+        avec_schemas = detailed and not enumeration_longue
         result = {
             "matched": len(found),
             "scope_total": len(tools),
-            "tools": tools_to_mcp_format(found) if detailed else _tool_digest(found),
+            "tools": tools_to_mcp_format(found) if avec_schemas else _tool_digest(found),
         }
-        if not detailed:
+        if len(correspondants) > len(found):
+            result["restants"] = len(correspondants) - len(found)
+        if enumeration_longue:
+            result["hint"] = (
+                f"{len(found)} outils correspondent : inventaire sans schémas. Rappelez "
+                "gateway_find_tools avec query (ou limit) pour obtenir les schémas d'appel."
+            )
+        elif not detailed:
             result["hint"] = (
                 "Inventaire sans schémas. Rappelez gateway_find_tools avec "
                 "query (ou server/kind) pour obtenir les schémas d'appel."
+            )
+        elif "restants" in result:
+            result["hint"] = (
+                f"{result['restants']} autres outils correspondent : précisez la requête "
+                "ou augmentez limit."
             )
         # Les upstreams injoignables sont retirés du périmètre : sans cette
         # mention, « rien trouvé » se confond avec « n'existe pas ».
