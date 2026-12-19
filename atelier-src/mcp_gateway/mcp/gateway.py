@@ -13,6 +13,7 @@ from mcp_gateway.bundles import BundleSession, PlafondDepasse
 from mcp_gateway.catalog import Catalog
 from mcp_gateway.compositions import CompositionService
 from mcp_gateway.compositions.entrees import EntreesInvalides
+from mcp_gateway.compositions.service import EngagementsAConfirmer
 from mcp_gateway.jetons_agents import JETON_D_AGENT, PLAFOND_EN_COURS, JetonDAgent, a_lance, en_cours
 from mcp_gateway.meta_tools_defs import META_TOOLS
 from mcp_gateway.mcp.appel_tolerant import lire_appel, rappel
@@ -1061,9 +1062,15 @@ async def _gerer_run_composition(passerelle: McpGateway, appel: _Appel) -> dict:
         # La session voyage jusqu'aux étapes : une composition
         # s'exécute sous le profil de qui la lance, pas hors de tout.
         result = await passerelle.compositions.execute(
-            comp_id, appel.arguments.get("inputs") or {}, session_id=appel.session_id
+            comp_id,
+            appel.arguments.get("inputs") or {},
+            session_id=appel.session_id,
+            confirmation=appel.arguments.get("confirmation"),
         )
         return _json(result)
+    except EngagementsAConfirmer as exc:
+        # Un aperçu à montrer à la personne, pas une erreur.
+        return _json(exc.en_reponse())
     except Exception as exc:
         return _texte(f"Composition error: {exc}", erreur=True)
 
@@ -1107,6 +1114,8 @@ async def _gerer_composition_publiee(passerelle: McpGateway, appel: _Appel) -> d
             comp_id, appel.arguments, session_id=appel.session_id
         )
         return _json(result, erreur=result.get("status") == "failed")
+    except EngagementsAConfirmer as exc:
+        return _json(exc.en_reponse())
     except Exception as exc:
         return _texte(f"Composition error: {exc}", erreur=True)
 

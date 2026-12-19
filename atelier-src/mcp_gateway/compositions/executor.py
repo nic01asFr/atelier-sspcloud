@@ -11,6 +11,7 @@ from typing import Any, Callable, Awaitable
 
 from mcp_gateway.compositions.conditions import problemes_de
 from mcp_gateway.compositions.refs import resolve_value
+from mcp_gateway.compositions.ressources import mobilise
 
 SYNC_STEP_TYPES = {"tool"}
 DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval", "agent"}
@@ -124,7 +125,8 @@ class CompositionDefinition:
         }
 
     def has_suspending_steps(self) -> bool:
-        return any(s.type in SUSPENDING_STEP_TYPES for s in self.steps)
+        # Une étape qui mobilise un pod peut attendre (service qui dort, slot GPU pris).
+        return any(s.type in SUSPENDING_STEP_TYPES or mobilise(s._raw) for s in self.steps)
 
     def is_tool_variant(self) -> bool:
         """Composition 1 étape tool sans suspension → variante personnalisée d'un outil."""
@@ -259,6 +261,10 @@ ToolCaller = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 Observateur = Callable[[str, str | None, dict[str, Any], int | None], None]
 # Lance un agent du Pilote avec ses valeurs : rend {"lancement", "conversation"}.
 LanceurDAgent = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+# Prépare les pods d'une étape : rend None si l'outil peut être appelé, sinon la suspension d'attente.
+Mobilisateur = Callable[["CompositionStep", "RunState"], Awaitable["dict[str, Any] | None"]]
+# Appelé après chaque étape réussie : rend ce que l'étape avait déclaré à libérer.
+ApresEtape = Callable[["CompositionStep"], Awaitable[None]]
 
 
 @dataclass
@@ -346,9 +352,13 @@ class DurableCompositionExecutor:
         arret_demande: Callable[[], bool] | None = None,
         persister: Callable[[RunState], None] | None = None,
         horloge: Callable[[], datetime] | None = None,
+        mobiliser: Mobilisateur | None = None,
+        apres_etape: ApresEtape | None = None,
     ):
         self._call_tool = call_tool
         self._horloge = horloge or (lambda: datetime.now(timezone.utc))
+        self._mobiliser = mobiliser
+        self._apres_etape = apres_etape
         self._lancer_agent = lancer_agent
         self._observateur = observateur
         self._arret_demande = arret_demande
@@ -418,6 +428,20 @@ class DurableCompositionExecutor:
                 return ExecutionOutcome("failed", state)
             state.step_results[step_id] = _wrap_structured(response)
             state.step_status[step_id] = "succeeded"
+        elif step.type == "tool" and (state.suspension or {}).get("reason") == "ressource":
+            # Le pod est prêt (ou ne le sera jamais) : on rejoue la même étape, qui appelle son outil.
+            if isinstance(response, dict) and response.get("ressource") == "echec":
+                erreur = str(response.get("erreur") or f"Étape « {step_id} » : le pod n'a pas pu être mobilisé")
+                state.step_status[step_id] = "failed"
+                self._noter("step_failed", step_id, {"erreur": erreur, "facultative": step.optional})
+                state.suspension = None
+                state.current_step_id = None
+                if not step.optional:
+                    state.error = erreur
+                    return ExecutionOutcome("failed", state)
+                state.skipped_steps[step_id] = erreur
+            else:
+                state.step_status.pop(step_id, None)
         elif step.type == "agent":
             resultat = response if isinstance(response, dict) else {}
             # Ses champs aussi au premier niveau : `${construire.texte}` se lit
@@ -471,13 +495,15 @@ class DurableCompositionExecutor:
                 if suspend:
                     state.step_status[step.step_id] = "suspended"
                     state.suspension = suspend
-                    state.next_step_index = index + 1
+                    # L'attente d'un pod rejoue la même étape ; les autres attentes passent à la suivante.
+                    state.next_step_index = index if suspend.get("reason") == "ressource" else index + 1
                     self._noter(
                         "step_suspended", step.step_id, {"raison": suspend.get("reason")}, duree
                     )
                     return ExecutionOutcome("suspended", state)
                 state.step_status[step.step_id] = "succeeded"
                 self._noter("step_succeeded", step.step_id, _fin_d_etape(step, state), duree)
+                await self._rendre_apres(step)
             except Exception as exc:
                 state.step_status[step.step_id] = "failed"
                 self._noter(
@@ -506,6 +532,12 @@ class DurableCompositionExecutor:
         self, step: CompositionStep, state: RunState
     ) -> dict[str, Any] | None:
         if step.type == "tool":
+            if mobilise(step._raw):
+                if self._mobiliser is None:
+                    raise ValueError(f"Étape « {step.step_id} » : aucun pod ne peut être mobilisé ici")
+                attente = await self._mobiliser(step, state)
+                if attente:
+                    return attente
             params = resolve_value(step.parameters, state.inputs, state.step_results)
             assert step.tool
             raw = await self._appeler_dans_le_delai(step, params if isinstance(params, dict) else {})
@@ -525,6 +557,10 @@ class DurableCompositionExecutor:
         if step.type == "agent":
             return await self._lancer_l_agent(step, state)
         raise ValueError(f"Type step inconnu: {step.type}")
+
+    async def _rendre_apres(self, step: CompositionStep) -> None:
+        if self._apres_etape is not None and step._raw.get("gpu"):
+            await self._apres_etape(step)
 
     async def _appeler_dans_le_delai(self, step: CompositionStep, params: dict[str, Any]) -> dict[str, Any]:
         """Appelle l'outil ; au-delà de `timeout_seconds`, l'appel est interrompu et l'étape échoue.

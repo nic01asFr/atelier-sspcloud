@@ -36,8 +36,11 @@ class Planificateur:
         maintenant = maintenant or self._service._horloge()
         bilan: dict[str, Any] = {}
         for nom, etape in (
+            # Rendre d'abord : ce qui se libère profite à la file dans le même passage.
+            ("balayage", self._service.balayer_les_ressources),
             ("echeances", self._service.reprendre_les_echeances),
             ("sondages", self._service.sonder_les_jobs_dus),
+            ("pods", self._service.avancer_les_ressources),
         ):
             try:
                 bilan[nom] = await etape(maintenant)

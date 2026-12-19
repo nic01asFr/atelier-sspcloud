@@ -19,6 +19,7 @@ from typing import Any
 
 from mcp_gateway.compositions.executor import CompositionDefinition, CompositionStep, agent_de
 from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, etape_visee, expressions_de
+from mcp_gateway.compositions.ressources import problemes_de_mobilisation
 
 
 class DefinitionRefusee(ValueError):
@@ -53,6 +54,7 @@ def problemes_d_ecriture(definition: CompositionDefinition) -> list[str]:
     proprietes = (definition.input_schema or {}).get("properties") or {}
     for i, step in enumerate(definition.steps):
         problemes.extend(_delai(step))
+        problemes.extend(f"Étape « {step.step_id} » : {p}" for p in problemes_de_mobilisation(step._raw))
         anterieures = {s.step_id for s in definition.steps[:i]}
         problemes.extend(_references(step, proprietes, anterieures))
     return problemes

@@ -83,6 +83,34 @@ export function libelleEvenement(e) {
       if (detail.issue === "erreur") return `${rang} en erreur${detail.erreur ? " — " + detail.erreur : ""}`;
       return `${rang}, le job tourne encore${detail.statut ? " (" + detail.statut + ")" : ""}`;
     }
+    case "ressource_en_file": {
+      if (detail.genre === "gpu") {
+        return `${etape} : attend le GPU${detail.detenteur ? ", tenu par « " + detail.detenteur + " »" : ""}`;
+      }
+      if (detail.etat === "non_deploye") {
+        return `${etape} : le service « ${detail.reference} » n'est pas déployé, en attente de votre décision`;
+      }
+      return `${etape} : attend le service « ${detail.reference} »`;
+    }
+    case "ressource_reveil":
+      return `${etape} : service « ${detail.reference} » réveillé`;
+    case "ressource_prise": {
+      const nom = detail.genre === "gpu" ? "GPU" : "service";
+      return detail.par_le_run
+        ? `${etape} : ${nom} « ${detail.reference} » pris`
+        : `${etape} : ${nom} « ${detail.reference} » déjà tenu, non rendu à la fin`;
+    }
+    case "ressource_rendue":
+      return `${etape} : ${detail.genre === "gpu" ? "GPU" : "service"} « ${detail.reference} » ${detail.prise_par_le_run ? "rendu" : "laissé tel quel"}`;
+    case "ressource_transmise":
+      return `${etape} : ${detail.genre === "gpu" ? "GPU" : "service"} « ${detail.reference} » confié à une autre exécution du même projet`;
+    case "ressource_alerte": {
+      const quoi = detail.genre === "gpu" ? "le GPU" : `le service « ${detail.reference} »`;
+      const minutes = Math.max(1, Math.floor((detail.attendu_s || 0) / 60));
+      return `${etape} : attend ${quoi} depuis ${minutes} min${detail.detenteur ? " (tenu par « " + detail.detenteur + " »)" : ""}`;
+    }
+    case "ressource_detenteur_libere":
+      return `${etape} : détenteur « ${detail.detenteur} » libéré par vos soins`;
     case "run_suspended":
       return "En attente d'une réponse";
     case "run_completed":

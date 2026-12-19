@@ -133,6 +133,7 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
     app.state.tools_change_tracker = ToolsChangeTracker()
     app.state.compositions = CompositionService(app.state.db, composition_tool_call)
     brancher_le_planificateur(app)
+    brancher_les_pods(app)
     app.state.upstream_status: dict[str, str] = {"status": "probing"}
     # Les verbes de l'Atelier — conduire une conversation — servis par la même
     # porte que le pool. Ils tiennent aux magasins du service, que seul ce
@@ -203,6 +204,18 @@ def brancher_le_planificateur(app: Any) -> None:
     from mcp_gateway.compositions.planificateur import Planificateur
 
     app.state.planificateur = Planificateur(app.state.compositions)
+
+
+def brancher_les_pods(app: Any) -> None:
+    """Les pods de l'Onyxia au service des compositions : réveil d'un service, slot GPU.
+
+    Les appels passent par le pool amont, non par le routeur MCP : c'est le
+    moteur qui agit, pour une étape que la personne a déclarée et, quand elle
+    engage, confirmée (aperçu des engagements).
+    """
+    from mcp_gateway.atelier.pods_onyxia import PodsOnyxia
+
+    app.state.compositions.brancher_les_pods(PodsOnyxia(app.state.pool.call))
 
 
 async def gateway_shutdown(app: FastAPI) -> None:

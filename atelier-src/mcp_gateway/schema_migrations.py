@@ -51,9 +51,47 @@ def _m2_chronologie_des_runs(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m3_ressources_des_runs(conn: sqlite3.Connection) -> None:
+    """Ce qu'un run a pris, ou attend, d'un pod : le slot GPU et les services réveillés.
+
+    Cette table est à la fois la file d'attente du GPU et le registre de ce qu'il
+    faut rendre : sa lecture dit qui attend, qui tient, et depuis quand.
+    """
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS composition_run_resources (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               run_id TEXT NOT NULL,
+               step_id TEXT NOT NULL,
+               genre TEXT NOT NULL,
+               reference TEXT NOT NULL,
+               etat TEXT NOT NULL,
+               prise_par_le_run INTEGER NOT NULL DEFAULT 0,
+               liberer TEXT NOT NULL DEFAULT 'fin_du_run',
+               apres TEXT,
+               en_file_depuis TEXT,
+               prise_le TEXT,
+               rendue_le TEXT,
+               vue_vivante_le TEXT,
+               essais_de_rendu INTEGER NOT NULL DEFAULT 0,
+               UNIQUE (run_id, genre, reference)
+           )"""
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_run_resources_etat ON composition_run_resources (genre, etat)"
+    )
+
+
+def _m4_engagements_approuves(conn: sqlite3.Connection) -> None:
+    """Ce qu'une composition promue engage, approuvé une fois à la promotion."""
+    if "engagements_approuves" not in _colonnes(conn, "compositions"):
+        conn.execute("ALTER TABLE compositions ADD COLUMN engagements_approuves TEXT")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _m1_instantane_de_la_definition),
     (2, _m2_chronologie_des_runs),
+    (3, _m3_ressources_des_runs),
+    (4, _m4_engagements_approuves),
 ]
 
 

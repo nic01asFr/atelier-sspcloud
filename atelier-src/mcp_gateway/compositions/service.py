@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,6 +27,14 @@ from mcp_gateway.compositions.executor import (
 )
 from mcp_gateway.compositions.conditions import evaluer
 from mcp_gateway.compositions.entrees import valider_les_entrees
+from mcp_gateway.compositions.ressources import (
+    ALERTE_APRES_S,
+    BAIL_S,
+    FournisseurDePods,
+    Mobilisation,
+    MobilisationImpossible,
+    Registre,
+)
 from mcp_gateway.compositions.stockage import StockageDesResultats
 from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de, resolve_value
 from mcp_gateway.compositions.validate import (
@@ -41,7 +51,7 @@ log = logging.getLogger(__name__)
 _SESSION = "_session"
 # Les attentes que le moteur conduit seul : elles ne demandent rien à la personne,
 # donc ni bannière à l'attente ni bannière de clôture.
-_ATTENTES_SANS_PERSONNE = ("agent", "poll")
+_ATTENTES_SANS_PERSONNE = ("agent", "poll", "ressource")
 
 # Une exécution lancée par l'outil `agent_<id>` (docs/vision/agents-parametres.md,
 # §4.4) : sa composition n'est pas enregistrée, elle se reconstruit à la demande.
@@ -184,6 +194,68 @@ def _single_view(step_result: object) -> object:
     return step_result.get("content") or step_result
 
 
+JETON_ENGAGEMENT_S = 600
+
+
+class EngagementsAConfirmer(Exception):
+    """La composition engage le quota : rien n'est lancé tant que la personne n'a pas confirmé.
+
+    Ce n'est pas une erreur de l'appelant : c'est la règle des commandes
+    engageantes de l'Atelier. `apercu` énumère les engagements et porte le
+    jeton à rappeler (`confirmation`) une fois la personne d'accord.
+    """
+
+    def __init__(self, apercu: dict[str, Any]) -> None:
+        self.apercu = apercu
+        super().__init__("Cette composition engage le quota : elle attend la confirmation de la personne.")
+
+    def en_reponse(self) -> dict[str, Any]:
+        return {
+            "status": "confirmation_requise",
+            "engagements": self.apercu["engagements"],
+            "jeton": self.apercu["jeton"],
+            "raison": self.apercu.get("raison"),
+            "comment": (
+                "Rien n'a été lancé. Montrez ces engagements à la personne ; une fois qu'elle a accepté, "
+                "rappelez la même commande avec `confirmation` = ce jeton (il vaut dix minutes, une fois, "
+                "pour ces entrées et cette composition)."
+            ),
+        }
+
+
+def engagements_de(definition: CompositionDefinition) -> list[dict[str, Any]]:
+    """Ce que la composition engage : chaque étape qui prend le slot GPU.
+
+    Réveiller un service ne figure pas ici : cela se défait, et le moteur ne
+    déploie jamais rien seul.
+    """
+    sortie: list[dict[str, Any]] = []
+    for etape in definition.steps:
+        gpu = etape._raw.get("gpu")
+        if isinstance(gpu, dict) and gpu.get("projet"):
+            sortie.append(
+                {
+                    "etape": etape.step_id,
+                    "genre": "gpu",
+                    "reference": str(gpu["projet"]),
+                    "effet": f"Fait passer le GPU au projet « {gpu['projet']} », ou attend son tour.",
+                }
+            )
+    return sortie
+
+
+def _empreinte(valeur: Any) -> str:
+    brut = json.dumps(valeur, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(brut.encode("utf-8")).hexdigest()[:16]
+
+
+class LimiteDeRuns(Exception):
+    """Trop de runs occupent déjà le moteur : le lancement est refusé, rien n'est écrit."""
+
+
+LIMITE_DE_RUNS = 20
+
+
 class ConfirmationRequise(ValueError):
     """La relance rejouerait une étape qui a peut-être déjà eu lieu : la personne doit le confirmer."""
 
@@ -199,6 +271,14 @@ class CompositionService:
         # L'étape `agent` : branchée par l'Atelier (`etape_agent.py`), absente sinon.
         # L'heure : injectable, pour que les épreuves règlent l'attente sans dormir.
         self._horloge: Callable[[], datetime] = _maintenant
+        # Les pods (service qui dort, slot GPU) : branchés par l'Atelier, absents sinon.
+        self._mobilisation: Mobilisation | None = None
+        self._alerte_apres_s = ALERTE_APRES_S
+        self._bail_s = BAIL_S
+        # Au plus N runs qui occupent le moteur en même temps (réglable).
+        self.limite_de_runs = LIMITE_DE_RUNS
+        # Les jetons d'engagement : en mémoire, comme ceux des commandes de l'Atelier.
+        self._jetons_d_engagement: dict[str, dict[str, Any]] = {}
         self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
         self._lire_un_lancement: Callable[[str], dict[str, Any] | None] | None = None
         self._agents_exposes: Callable[[], list[dict[str, Any]]] | None = None
@@ -292,6 +372,8 @@ class CompositionService:
             arret_demande=self._arret_demande(run_id),
             persister=self._persister(run_id),
             horloge=self._horloge,
+            mobiliser=self._mobiliser_pour(run_id),
+            apres_etape=self._apres_etape_pour(run_id),
         ).run(definition, entrees)
         log_audit(
             self.db,
@@ -416,7 +498,9 @@ class CompositionService:
                 observateur=self._enregistreur(run_id),
                 arret_demande=self._arret_demande(run_id),
                 persister=self._persister(run_id),
-            horloge=self._horloge,
+                horloge=self._horloge,
+                mobiliser=self._mobiliser_pour(run_id),
+                apres_etape=self._apres_etape_pour(run_id),
             ).resume(definition, state, reponse)
             log_audit(
                 self.db,
@@ -431,6 +515,220 @@ class CompositionService:
             state.current_step_id = None
             self._update_run(run_id, "failed", state)
             return self._run_result(run_id, comp_id, "failed", state)
+
+    # ── les pods : prendre, attendre, rendre ────────────────────────────
+
+    def brancher_les_pods(
+        self,
+        fournisseur: FournisseurDePods,
+        *,
+        alerte_apres_s: float = ALERTE_APRES_S,
+        bail_s: float = BAIL_S,
+    ) -> None:
+        """Branche ce qui sait réveiller un service et basculer le GPU (l'Onyxia, dans l'Atelier)."""
+        self._mobilisation = Mobilisation(self.db, fournisseur, noter=self._noter)
+        self._alerte_apres_s = float(alerte_apres_s)
+        self._bail_s = float(bail_s)
+
+    def _mobiliser_pour(self, run_id: str) -> Any:
+        if self._mobilisation is None:
+            return None
+        mobilisation = self._mobilisation
+
+        async def mobiliser(step: Any, state: RunState) -> dict[str, Any] | None:
+            try:
+                attente = await mobilisation.preparer(run_id, step.step_id, step._raw, self._horloge())
+            except MobilisationImpossible as exc:
+                raise ValueError(str(exc)) from exc
+            return attente
+
+        return mobiliser
+
+    def _apres_etape_pour(self, run_id: str) -> Any:
+        if self._mobilisation is None:
+            return None
+        mobilisation = self._mobilisation
+
+        async def apres(step: Any) -> None:
+            try:
+                await mobilisation.rendre(run_id, self._horloge(), etape=step.step_id)
+            except Exception:  # noqa: BLE001 — un rendu qui échoue sera repris par le balayage
+                log.exception("rendu après l'étape %s du run %s", step.step_id, run_id)
+
+        return apres
+
+    def ressources(self, run_id: str | None = None) -> list[dict[str, Any]]:
+        """Ce que les runs ont pris ou attendent d'un pod."""
+        return Registre(self.db).lignes(run_id)
+
+    def file_du_gpu(self) -> list[dict[str, Any]]:
+        """La file d'attente du slot GPU, par ordre d'arrivée, avec qui le tient."""
+        sortie: list[dict[str, Any]] = []
+        for rang, ligne in enumerate(Registre(self.db).file_du_gpu(), start=1):
+            brut = self.db.execute(
+                "SELECT json_extract(state_json, '$.suspension') AS s FROM composition_runs WHERE id = ?",
+                (ligne["run_id"],),
+            ).fetchone()
+            try:
+                suspension = json.loads(brut["s"]) if brut and brut["s"] else {}
+            except (json.JSONDecodeError, TypeError):
+                suspension = {}
+            sortie.append(
+                {
+                    "run_id": ligne["run_id"],
+                    "step_id": ligne["step_id"],
+                    "projet": ligne["reference"],
+                    "position": rang,
+                    "depuis": ligne["en_file_depuis"],
+                    "detenteur": suspension.get("detenteur"),
+                    "externe": bool(suspension.get("externe")),
+                }
+            )
+        return sortie
+
+    async def avancer_les_ressources(self, maintenant: datetime | None = None) -> list[str]:
+        """Reprend les runs dont le pod est devenu disponible, par ordre d'arrivée dans la file."""
+        if self._mobilisation is None:
+            return []
+        maintenant = maintenant or self._horloge()
+        attentes = [(r, s) for r, s in self._attentes_en_cours() if s.get("reason") == "ressource"]
+        attentes.sort(key=lambda a: str(a[1].get("en_file_depuis") or ""))
+        reprises: list[str] = []
+        for run_id, _ in attentes:
+            try:
+                if await self._avancer_une_ressource(run_id, maintenant):
+                    reprises.append(run_id)
+            except Exception:  # noqa: BLE001 — un run en panne ne prive pas les autres
+                log.exception("attente d'un pod du run %s", run_id)
+        return reprises
+
+    async def _avancer_une_ressource(self, run_id: str, maintenant: datetime) -> bool:
+        assert self._mobilisation is not None
+        ligne = self.db.execute(
+            "SELECT composition_id, status, state_json FROM composition_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if not ligne or ligne["status"] != "suspended":
+            return False
+        state = self._etat_complet(json.loads(ligne["state_json"]))
+        susp = dict(state.suspension or {})
+        if susp.get("reason") != "ressource":
+            return False
+        comp_id = ligne["composition_id"]
+        session_id = susp.get(_SESSION)
+        definition = self._definition_du_run(run_id, comp_id, state)
+        etape = _etape(definition, str(susp.get("step_id")))
+        if etape is None:
+            return False
+        depuis = _date(susp.get("en_file_depuis")) or maintenant
+        attendu_s = max(0.0, (maintenant - depuis).total_seconds())
+        nom = "le GPU" if susp.get("genre") == "gpu" else f"le service « {susp.get('reference')} »"
+
+        if attendu_s >= float(susp.get("attente_max_s") or 0):
+            erreur = (
+                f"Étape « {susp.get('step_id')} » : {nom} (projet « {susp.get('reference')} ») "
+                f"est resté indisponible pendant {float(susp['attente_max_s']):g} s."
+                if susp.get("genre") == "gpu"
+                else f"Étape « {susp.get('step_id')} » : {nom} n'a pas répondu en {float(susp['attente_max_s']):g} s."
+            )
+            return await self._reprendre_seul(
+                run_id, comp_id, state, {"ressource": "echec", "erreur": erreur}, session_id, {"pod": "delai"}
+            ) is not None
+        try:
+            nouvelle = await self._mobilisation.preparer(run_id, str(susp["step_id"]), etape._raw, maintenant)
+        except MobilisationImpossible as exc:
+            return await self._reprendre_seul(
+                run_id, comp_id, state, {"ressource": "echec", "erreur": str(exc)}, session_id, {"pod": "impossible"}
+            ) is not None
+        if nouvelle is None:
+            return await self._reprendre_seul(
+                run_id, comp_id, state, {"ressource": "prete"}, session_id, {"pod": "pret"}
+            ) is not None
+
+        change = False
+        for cle in ("detenteur", "externe", "position", "etat"):
+            if nouvelle.get(cle) != susp.get(cle):
+                susp[cle] = nouvelle.get(cle)
+                change = True
+        seuil = float(nouvelle.get("alerte_apres_s") or self._alerte_apres_s)
+        if attendu_s >= seuil and not susp.get("alerte_envoyee"):
+            susp["alerte_envoyee"] = True
+            change = True
+            self._noter(
+                run_id,
+                "ressource_alerte",
+                str(susp.get("step_id")),
+                {
+                    "genre": susp.get("genre"),
+                    "reference": susp.get("reference"),
+                    "detenteur": susp.get("detenteur"),
+                    "externe": bool(susp.get("externe")),
+                    "attendu_s": int(attendu_s),
+                },
+            )
+            self._prevenir_ressource(run_id, susp, attendu_s)
+        if change:
+            state.suspension = susp
+            self._update_run(run_id, "suspended", state, attendu="suspended")
+        return False
+
+    def _prevenir_ressource(self, run_id: str, susp: dict[str, Any], attendu_s: float) -> None:
+        """Dit à la personne qu'un run attend un pod depuis longtemps ; l'attente ne cesse pas pour autant."""
+        try:
+            from mcp_gateway.notifications import prevenir
+
+            ligne = self.db.execute(
+                """SELECT c.name FROM composition_runs r
+                   JOIN compositions c ON c.id = r.composition_id WHERE r.id = ?""",
+                (run_id,),
+            ).fetchone()
+            nom = _lisible(ligne["name"] if ligne else "") or "Une composition"
+            minutes = max(1, int(attendu_s // 60))
+            if susp.get("genre") == "gpu":
+                qui = susp.get("detenteur") or "un autre projet"
+                corps = (
+                    f"Elle attend le GPU depuis {minutes} min : il est tenu par « {qui} ». "
+                    "Vous pouvez continuer d'attendre, libérer le détenteur ou annuler l'exécution."
+                )
+            elif susp.get("etat") == "non_deploye":
+                corps = (
+                    f"Le service « {susp.get('reference')} » n'est pas déployé. Le déployer engage le quota : "
+                    "c'est votre décision. L'exécution reprendra seule dès qu'il répondra."
+                )
+            else:
+                corps = f"Le service « {susp.get('reference')} » ne répond pas depuis {minutes} min."
+            prevenir(self.db, f"{nom} — attend un pod", corps, url="/#gateway", tag=f"run-{run_id}", run_id="")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Notification d'attente de pod non envoyée : %s", exc)
+
+    async def liberer_le_detenteur(self, run_id: str) -> None:
+        """Libère le slot GPU pour le run en file : décision de la personne, jamais d'un modèle.
+
+        Seul un pod que l'Atelier gère se libère d'ici ; un détenteur externe
+        se libère là où il tourne.
+        """
+        if self._mobilisation is None:
+            raise ValueError("Aucun pod n'est branché ici.")
+        ligne = self.get_run(run_id)
+        if not ligne:
+            raise KeyError(run_id)
+        susp = (ligne.get("state") or {}).get("suspension") or {}
+        if ligne["status"] != "suspended" or susp.get("reason") != "ressource" or susp.get("genre") != "gpu":
+            raise ValueError("Cette exécution n'attend pas le GPU.")
+        detenteur = susp.get("detenteur")
+        if not detenteur:
+            raise ValueError("Le GPU n'est tenu par personne.")
+        if susp.get("externe"):
+            raise ValueError(
+                f"Le GPU est tenu par « {detenteur} », hors de l'Atelier : il ne se libère pas d'ici."
+            )
+        await self._mobilisation.fournisseur.rendre_gpu(str(detenteur))
+        self._noter(run_id, "ressource_detenteur_libere", str(susp.get("step_id")), {"detenteur": detenteur})
+
+    async def balayer_les_ressources(self, maintenant: datetime | None = None) -> list[str]:
+        """Rend ce que des runs finis ou morts retiennent encore."""
+        if self._mobilisation is None:
+            return []
+        return await self._mobilisation.balayer(maintenant or self._horloge(), bail_s=self._bail_s)
 
     # ── ce que le planificateur relit ───────────────────────────────────
 
@@ -651,6 +949,11 @@ class CompositionService:
             self._noter(
                 run_id, f"run_{status}", None, {"erreur": state.error} if state.error else {}
             )
+        if status in ("completed", "failed", "abandoned") and self._mobilisation is not None:
+            # Dans tous les cas de fin : un run qui plante ne garde jamais le GPU.
+            await self._mobilisation.rendre(run_id, self._horloge())
+        if status == "suspended" and suspension.get("reason") == "ressource" and suspension.get("demande_personne"):
+            self._prevenir_ressource(run_id, suspension, 0)
         if en_attente_d_agent:
             lancement = str(suspension.get("lancement") or "")
             deja = self._fin_connue(lancement)
@@ -840,16 +1143,24 @@ class CompositionService:
             log_audit(self.db, "composition.validate", {"id": comp_id})
         return {"ok": ok, "errors": errors, "status": "validated" if ok and mark else None}
 
-    def promote(self, comp_id: str, status: str = "production") -> dict[str, Any]:
+    def promote(self, comp_id: str, status: str = "production", confirmation: str | None = None) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
         errors = problemes_de_promotion(definition)
         if errors:
             raise DefinitionRefusee(errors, prefixe="Promotion refusée : ")
+        # Les engagements sont approuvés ici, une fois : la composition promue ne les redemande plus.
+        self._exiger_l_accord(comp_id, definition, {}, confirmation, genre="promotion")
         definition.status = status
         self.db.execute(
-            """UPDATE compositions SET status = ?, definition_json = ?, promoted_at = datetime('now')
+            """UPDATE compositions SET status = ?, definition_json = ?, promoted_at = datetime('now'),
+                                       engagements_approuves = ?
                WHERE id = ?""",
-            (status, json.dumps(definition.to_dict(), ensure_ascii=False), comp_id),
+            (
+                status,
+                json.dumps(definition.to_dict(), ensure_ascii=False),
+                json.dumps(engagements_de(definition), sort_keys=True, ensure_ascii=False),
+                comp_id,
+            ),
         )
         self.db.commit()
         log_audit(self.db, "composition.promote", {"id": comp_id, "status": status})
@@ -941,6 +1252,7 @@ class CompositionService:
         persist: bool = True,
         session_id: str | None = None,
         acteur: str | None = None,
+        confirmation: str | None = None,
     ) -> dict[str, Any]:
         """Lance une composition.
 
@@ -951,6 +1263,9 @@ class CompositionService:
         definition = self._load_definition(comp_id)
         # Avant toute exécution : des entrées fausses ne jouent aucune étape.
         inputs = valider_les_entrees(definition.input_schema, inputs or {})
+        if persist:
+            self._exiger_l_accord(comp_id, definition, inputs, confirmation)
+            self._verifier_la_limite()
         run_id = new_run_id()
         if persist:
             self._insert_run(
@@ -968,6 +1283,8 @@ class CompositionService:
                 arret_demande=self._arret_demande(run_id) if persist else None,
                 persister=self._persister(run_id) if persist else None,
                 horloge=self._horloge,
+                mobiliser=self._mobiliser_pour(run_id) if persist else None,
+                apres_etape=self._apres_etape_pour(run_id) if persist else None,
             ).run(definition, inputs)
             state = outcome.state
             status = outcome.status
@@ -990,6 +1307,98 @@ class CompositionService:
             return await self._apres_le_pas(run_id, comp_id, status, state, session_id)
 
         return self._run_result(run_id, comp_id, status, state)
+
+    def _verifier_la_limite(self) -> None:
+        """Compte les runs qui occupent le moteur : en cours, ou en attente d'une machine.
+
+        Un run qui attend la personne n'en fait pas partie : des questions
+        sans réponse n'empêchent pas d'en lancer d'autres.
+        """
+        occupes = self.db.execute(
+            """SELECT COUNT(*) FROM composition_runs
+               WHERE status = 'running'
+                  OR (status = 'suspended'
+                      AND json_extract(state_json, '$.suspension.reason') IN ('poll', 'ressource', 'agent'))"""
+        ).fetchone()[0]
+        if occupes >= self.limite_de_runs:
+            raise LimiteDeRuns(
+                f"Déjà {occupes} exécutions en cours (au plus {self.limite_de_runs} en même temps) : "
+                "attendez qu'une finisse, ou annulez-en une."
+            )
+
+    # ── les engagements ─────────────────────────────────────────────────
+
+    def _accord_deja_donne(self, comp_id: str, engagements: list[dict[str, Any]]) -> bool:
+        """Une composition en production a fait approuver ses engagements, une fois, à la promotion."""
+        ligne = self.db.execute(
+            "SELECT status, engagements_approuves FROM compositions WHERE id = ?", (comp_id,)
+        ).fetchone()
+        return bool(
+            ligne
+            and ligne["status"] == "production"
+            and ligne["engagements_approuves"] == json.dumps(engagements, sort_keys=True, ensure_ascii=False)
+        )
+
+    def _exiger_l_accord(
+        self,
+        comp_id: str,
+        definition: CompositionDefinition,
+        inputs: dict[str, Any],
+        confirmation: str | None,
+        *,
+        genre: str = "execution",
+    ) -> None:
+        engagements = engagements_de(definition)
+        if not engagements:
+            return
+        if genre == "execution" and (self._mobilisation is None or self._accord_deja_donne(comp_id, engagements)):
+            # Sans pod branché, rien ne peut être engagé : l'étape échouera en le disant.
+            return
+        raison = None
+        if confirmation:
+            raison = self._consommer_le_jeton(str(confirmation), genre, comp_id, definition, inputs)
+            if raison is None:
+                return
+        raise EngagementsAConfirmer(
+            {
+                "engagements": engagements,
+                "jeton": self._emettre_le_jeton(genre, comp_id, definition, inputs),
+                "raison": raison,
+            }
+        )
+
+    def _emettre_le_jeton(self, genre: str, comp_id: str, definition: CompositionDefinition, inputs: dict[str, Any]) -> str:
+        maintenant = self._horloge()
+        for cle in [k for k, v in self._jetons_d_engagement.items() if v["expire"] < maintenant]:
+            self._jetons_d_engagement.pop(cle, None)
+        jeton = secrets.token_urlsafe(18)
+        self._jetons_d_engagement[jeton] = {
+            "genre": genre,
+            "composition": comp_id,
+            "definition": _empreinte(definition.to_dict()),
+            "entrees": _empreinte(inputs),
+            "expire": maintenant + timedelta(seconds=JETON_ENGAGEMENT_S),
+        }
+        return jeton
+
+    def _consommer_le_jeton(
+        self, jeton: str, genre: str, comp_id: str, definition: CompositionDefinition, inputs: dict[str, Any]
+    ) -> str | None:
+        """None si le jeton vaut pour cet appel (il est alors détruit), sinon la raison du refus."""
+        trouve = self._jetons_d_engagement.get(jeton)
+        if trouve is None:
+            return "jeton inconnu ou déjà servi"
+        if trouve["expire"] < self._horloge():
+            self._jetons_d_engagement.pop(jeton, None)
+            return f"jeton expiré (il vaut {JETON_ENGAGEMENT_S // 60} minutes)"
+        if trouve["genre"] != genre or trouve["composition"] != comp_id:
+            return "ce jeton a été donné pour une autre composition ou un autre geste"
+        if trouve["definition"] != _empreinte(definition.to_dict()):
+            return "la composition a été modifiée depuis l'aperçu"
+        if trouve["entrees"] != _empreinte(inputs):
+            return "ces entrées ne sont pas celles de l'aperçu"
+        self._jetons_d_engagement.pop(jeton, None)
+        return None
 
     async def resume(
         self, run_id: str, response: Any, session_id: str | None = None
@@ -1021,6 +1430,8 @@ class CompositionService:
             arret_demande=self._arret_demande(run_id),
             persister=self._persister(run_id),
             horloge=self._horloge,
+            mobiliser=self._mobiliser_pour(run_id),
+            apres_etape=self._apres_etape_pour(run_id),
         ).resume(definition, state, response)
         log_audit(
             self.db,
@@ -1358,6 +1769,7 @@ class CompositionService:
         depuis: str = "etape",
         confirmer: bool = False,
         session_id: str | None = None,
+        confirmation: str | None = None,
     ) -> dict[str, Any]:
         """Relance un run interrompu ou en échec.
 
@@ -1373,7 +1785,10 @@ class CompositionService:
             raise ValueError("Seule une exécution interrompue ou en échec peut être relancée.")
         if depuis == "debut":
             resultat = await self.execute(
-                row["composition_id"], dict((row.get("state") or {}).get("inputs") or {}), session_id=session_id
+                row["composition_id"],
+                dict((row.get("state") or {}).get("inputs") or {}),
+                session_id=session_id,
+                confirmation=confirmation,
             )
             self.db.execute(
                 "UPDATE composition_runs SET parent_run_id = ? WHERE id = ?", (run_id, resultat["run_id"])
@@ -1418,7 +1833,9 @@ class CompositionService:
                 observateur=self._enregistreur(run_id),
                 arret_demande=self._arret_demande(run_id),
                 persister=self._persister(run_id),
-            horloge=self._horloge,
+                horloge=self._horloge,
+                mobiliser=self._mobiliser_pour(run_id),
+                apres_etape=self._apres_etape_pour(run_id),
             ).relancer(definition, state)
         except Exception as exc:  # noqa: BLE001 — un run « en cours » que rien ne finit resterait bloqué
             log.exception("relance du run %s", run_id)

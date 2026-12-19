@@ -65,6 +65,46 @@ egal(
   "une interrogation en erreur dit pourquoi"
 );
 egal(
+  libelleEvenement({ kind: "ressource_en_file", step_id: "v", detail: { genre: "gpu", reference: "h3video", detenteur: "autre", externe: false } }),
+  "Étape « v » : attend le GPU, tenu par « autre »",
+  "la file d'attente du GPU nomme le détenteur"
+);
+egal(
+  libelleEvenement({ kind: "ressource_en_file", step_id: "v", detail: { genre: "service", reference: "h3video.service.yml", etat: "non_deploye" } }),
+  "Étape « v » : le service « h3video.service.yml » n'est pas déployé, en attente de votre décision",
+  "un service non déployé demande la personne"
+);
+egal(
+  libelleEvenement({ kind: "ressource_en_file", step_id: "v", detail: { genre: "service", reference: "s", etat: "demarrage" } }),
+  "Étape « v » : attend le service « s »",
+  "un service qui démarre"
+);
+egal(
+  libelleEvenement({ kind: "ressource_reveil", step_id: "v", detail: { genre: "service", reference: "s" } }),
+  "Étape « v » : service « s » réveillé",
+  "le réveil est dit"
+);
+egal(
+  libelleEvenement({ kind: "ressource_prise", step_id: "v", detail: { genre: "gpu", reference: "h3video", par_le_run: true } }),
+  "Étape « v » : GPU « h3video » pris",
+  "ce que le run prend"
+);
+egal(
+  libelleEvenement({ kind: "ressource_prise", step_id: "v", detail: { genre: "gpu", reference: "h3video", par_le_run: false } }),
+  "Étape « v » : GPU « h3video » déjà tenu, non rendu à la fin",
+  "ce que le run trouve"
+);
+egal(
+  libelleEvenement({ kind: "ressource_rendue", step_id: "v", detail: { genre: "gpu", reference: "h3video", prise_par_le_run: true } }),
+  "Étape « v » : GPU « h3video » rendu",
+  "ce que le run rend"
+);
+egal(
+  libelleEvenement({ kind: "ressource_alerte", step_id: "v", detail: { genre: "gpu", reference: "h3video", detenteur: "autre", attendu_s: 700 } }),
+  "Étape « v » : attend le GPU depuis 11 min (tenu par « autre »)",
+  "l'alerte dit depuis combien de temps"
+);
+egal(
   libelleEvenement({ kind: "run_interrupted", detail: { etape_incertaine: "lent" } }),
   "Interrompue pendant l'étape « lent » : elle a peut-être eu lieu",
   "l'étape incertaine est nommée"

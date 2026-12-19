@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from mcp_gateway import __version__
 from mcp_gateway.compositions import CompositionService
 from mcp_gateway.compositions.entrees import EntreesInvalides
+from mcp_gateway.compositions.service import EngagementsAConfirmer, LimiteDeRuns
 from mcp_gateway.credentials import (
     credential_meta,
     delete_server_credentials,
@@ -83,6 +84,11 @@ class CompositionCreate(BaseModel):
 
 class CompositionExecute(BaseModel):
     inputs: dict[str, Any] = {}
+    confirmation: str | None = None
+
+
+class CompositionPromotion(BaseModel):
+    confirmation: str | None = None
 
 
 class CompositionResume(BaseModel):
@@ -922,10 +928,12 @@ def preview_validate_composition(comp_id: str, request: Request) -> dict:
 
 
 @router.post("/compositions/{comp_id}/promote")
-def promote_composition(comp_id: str, request: Request) -> dict:
+def promote_composition(comp_id: str, request: Request, body: CompositionPromotion | None = None) -> dict:
     svc: CompositionService = request.app.state.compositions
     try:
-        result = svc.promote(comp_id)
+        result = svc.promote(comp_id, confirmation=body.confirmation if body else None)
+    except EngagementsAConfirmer as exc:
+        return exc.en_reponse()
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -965,7 +973,11 @@ async def execute_composition(
 ) -> dict:
     svc: CompositionService = request.app.state.compositions
     try:
-        return await svc.execute(comp_id, body.inputs)
+        return await svc.execute(comp_id, body.inputs, confirmation=body.confirmation)
+    except EngagementsAConfirmer as exc:
+        return exc.en_reponse()
+    except LimiteDeRuns as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except EntreesInvalides as exc:
         raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
     except KeyError as exc:

@@ -2440,10 +2440,15 @@ def build_app(
     def composition_promote(
         request: Request,
         comp_id: str,
+        body: dict[str, Any] | None = None,
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
+        from mcp_gateway.compositions.service import EngagementsAConfirmer
+
         try:
-            return _compositions(request).promote(comp_id)
+            return _compositions(request).promote(comp_id, confirmation=(body or {}).get("confirmation"))
+        except EngagementsAConfirmer as exc:
+            return exc.en_reponse()
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
@@ -2494,10 +2499,20 @@ def build_app(
         Contrairement aux méta-outils, cela ne dépend pas d'une exposition
         MCP : le service est branché sur l'appelant d'outils de la passerelle.
         """
+        from mcp_gateway.compositions.service import EngagementsAConfirmer, LimiteDeRuns
+
         try:
             return await _compositions(request).execute(
-                comp_id, (body or {}).get("inputs") or {}, acteur="écran"
+                comp_id,
+                (body or {}).get("inputs") or {},
+                acteur="écran",
+                confirmation=(body or {}).get("confirmation"),
             )
+        except EngagementsAConfirmer as exc:
+            # Un aperçu à montrer, pas une erreur : la composition engage le quota.
+            return exc.en_reponse()
+        except LimiteDeRuns as exc:
+            raise HTTPException(429, str(exc)) from exc
         except EntreesInvalides as exc:
             raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except KeyError as exc:
@@ -2556,13 +2571,18 @@ def build_app(
         """Relance une exécution interrompue ou en échec, à l'étape qui a manqué ou depuis le début."""
         from mcp_gateway.compositions.service import ConfirmationRequise
 
+        from mcp_gateway.compositions.service import EngagementsAConfirmer
+
         corps = body or {}
         try:
             return await _compositions(request).retry_run(
                 run_id,
                 depuis=str(corps.get("depuis") or "etape"),
                 confirmer=bool(corps.get("confirmer")),
+                confirmation=corps.get("confirmation"),
             )
+        except EngagementsAConfirmer as exc:
+            return exc.en_reponse()
         except KeyError:
             raise HTTPException(404, "exécution introuvable") from None
         except ConfirmationRequise as exc:
@@ -2571,6 +2591,30 @@ def build_app(
             raise HTTPException(400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @router.get("/composition-gpu")
+    def composition_gpu(
+        request: Request,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """La file d'attente du GPU : qui attend le slot, dans quel ordre, et qui le tient."""
+        svc = _compositions(request)
+        return {"file": svc.file_du_gpu(), "ressources": svc.ressources()}
+
+    @router.post("/composition-runs/{run_id}/liberer-le-detenteur")
+    async def composition_run_liberer_le_detenteur(
+        request: Request,
+        run_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Libère le slot GPU pour une exécution en file. Décision de la personne seule."""
+        try:
+            await _compositions(request).liberer_le_detenteur(run_id)
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
 
     @router.get("/mcp/servers/a-decrire")
     def mcp_a_decrire(

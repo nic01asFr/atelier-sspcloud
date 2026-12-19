@@ -212,6 +212,13 @@ META_TOOLS = [
             "properties": {
                 "composition_id": {"type": "string"},
                 "inputs": {"type": "object"},
+                "confirmation": {
+                    "type": "string",
+                    "description": (
+                        "Jeton rendu par un premier appel quand la composition engage le quota (GPU) : "
+                        "montrez l'aperçu à la personne, puis rappelez avec ce jeton une fois qu'elle a accepté."
+                    ),
+                },
             },
             "required": ["composition_id"],
         },

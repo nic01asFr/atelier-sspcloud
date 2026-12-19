@@ -29,6 +29,12 @@ class ServiceBidon:
     def faire_expirer(self, maintenant):
         return []
 
+    async def balayer_les_ressources(self, maintenant):
+        return []
+
+    async def avancer_les_ressources(self, maintenant):
+        return []
+
 
 def test_le_planificateur_est_branche_sur_le_service_des_compositions() -> None:
     app = SimpleNamespace(state=SimpleNamespace(compositions=ServiceBidon()))
@@ -48,3 +54,27 @@ def test_l_extinction_arrete_la_tache() -> None:
         assert tache.done()
 
     asyncio.run(scenario())
+
+
+def test_les_pods_sont_branches_sur_les_outils_onyxia_de_la_passerelle() -> None:
+    from mcp_gateway.atelier.gateway_runtime import brancher_les_pods
+    from mcp_gateway.atelier.pods_onyxia import PodsOnyxia
+
+    appels: list[str] = []
+
+    class Pool:
+        async def call(self, nom, arguments):
+            appels.append(nom)
+            return {"content": [{"type": "text", "text": '{"managed_holder": null, "external_holder": null}'}]}
+
+    branche: dict = {}
+
+    class Service:
+        def brancher_les_pods(self, fournisseur, **reglages):
+            branche["fournisseur"] = fournisseur
+
+    app = SimpleNamespace(state=SimpleNamespace(compositions=Service(), pool=Pool()))
+    brancher_les_pods(app)
+    assert isinstance(branche["fournisseur"], PodsOnyxia)
+    etat = asyncio.run(branche["fournisseur"].etat_gpu())
+    assert etat.libre and appels == ["onyxia__gpu_status"]

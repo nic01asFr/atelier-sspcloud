@@ -613,6 +613,32 @@ demande d'abord confirmation). Un run arrêté entre deux étapes par un redéma
 les runs terminés depuis plus de 90 jours sont purgés ; les images d'un résultat vivent dans
 `runs/<run>/` à côté de la base, pas dans l'état du run.
 
+**Attendre sans rester planté là.** Un planificateur (une tâche de l'Atelier, toutes les 5 s)
+reprend seul les attentes de durée échues, interroge les jobs qu'une étape `wait_until.poll`
+attend (outil de statut, `done_when`, `failed_when`, `every_seconds`, `max_seconds`,
+`max_errors`) et fait échouer les demandes dont l'étape a déclaré `ttl_seconds` : sans ce délai
+déclaré, une question reste posée aussi longtemps qu'il le faut. Une attente conduite par le
+moteur (job, pod, agent) ne fait pas sonner le téléphone : elle ne demande rien à la personne.
+
+**Mobiliser un pod.** Une étape d'outil peut déclarer `reveil` (un service qui dort, désigné par
+le chemin de son `<nom>.service.yml`) et `gpu` (le slot GPU unique, par projet). Le moteur
+réveille le service, bascule le GPU **sans préempter personne** et, si un autre projet tient le
+slot, met le run **en file d'attente** : il attend, suspendu, et passe dans l'ordre d'arrivée.
+Après `alerte_apres_s` (10 min par défaut) la personne est prévenue, et peut continuer
+d'attendre, **libérer le détenteur** quand l'Atelier le gère (jamais un détenteur externe) ou
+annuler. Un service non déployé n'est jamais déployé seul : le run attend la décision de la
+personne et reprend dès que le service répond. **Ce que le run a pris, il le rend** dans tous les
+cas de fin (réussite, échec, annulation) ; ce qu'il a trouvé déjà tenu, il n'y touche pas ; deux
+runs d'un même projet ne se coupent pas le slot. Un run mort ou interrompu rend son slot après
+`bail_s` (15 min). Les routes `/v1/composition-gpu` (la file) et
+`/v1/composition-runs/<id>/liberer-le-detenteur` servent l'écran.
+
+**Engagements.** Prendre le GPU engage le quota : une composition qui le fait rend d'abord un
+**aperçu** (ce qu'elle engage) et un jeton (dix minutes, une fois, pour ces entrées) ; elle ne part
+qu'avec `confirmation`. Promue en production, elle fait approuver ses engagements une fois, à la
+promotion. Au plus 20 runs occupent le moteur en même temps (réponse 429 au-delà) ; les runs qui
+attendent la personne ne comptent pas.
+
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
 
