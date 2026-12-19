@@ -114,6 +114,8 @@ async def lifespan(app: FastAPI):
 
     app.state.tools_change_tracker = ToolsChangeTracker()
     app.state.compositions = CompositionService(app.state.db, composition_tool_call)
+    # Activer ou retirer une composition change la liste des outils : les clients le savent par listChanged.
+    app.state.compositions.a_la_liste_des_outils_changee = app.state.tools_change_tracker.bump
     app.state.upstream_status = {"status": "probing"}
     app.state.mcp = McpGateway(
         app.state.catalog,
@@ -129,7 +131,12 @@ async def lifespan(app: FastAPI):
         app.state.upstream_status = await app.state.pool.startup()
 
     asyncio.create_task(_probe_upstreams())
+    from mcp_gateway.compositions.planificateur import Planificateur
+
+    app.state.planificateur = Planificateur(app.state.compositions)
+    app.state.planificateur.demarrer()
     yield
+    await app.state.planificateur.arreter()
     await app.state.pool.shutdown()
     app.state.db.close()
 

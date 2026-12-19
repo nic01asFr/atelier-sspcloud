@@ -46,8 +46,10 @@ def build_mcp_instructions(
 
     parts.append("")
     parts.append(
-        "Pilotage : gateway_status, gateway_list_compositions, gateway_run_composition, "
-        "gateway_resume_composition (workflows elicit). "
+        "Pilotage : gateway_status, gateway_list_compositions, gateway_save_composition, "
+        "gateway_validate_composition, gateway_run_composition, gateway_composition_run_status, "
+        "gateway_composition_runs, gateway_resume_composition (questions et approbations), "
+        "gateway_cancel_composition, gateway_retry_composition_run. "
         "Profils (si exposés) : gateway_list_profiles, gateway_get_profile, gateway_use_profile, "
         "gateway_create_profile, gateway_update_profile. "
         "Consigne aussi via prompt MCP active_profile et ressource profile://active."

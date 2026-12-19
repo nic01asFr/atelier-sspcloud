@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import queue
@@ -409,9 +410,19 @@ class CompositionStepBody(BaseModel):
 
 
 class CompositionBody(BaseModel):
+    """Ce que l'écran envoie pour écrire une composition.
+
+    Deux formes. `steps` : la forme plate des quatre types d'étape, gardée pour
+    les clients qui la connaissent. `definition` : la définition complète
+    (`steps` tels que le moteur les lit, `input_schema` déclaré), que le
+    compositeur de l'écran envoie pour ne rien perdre des blocs qu'il ne
+    sait pas dessiner. Quand `definition` est présente, elle seule compte.
+    """
+
     name: str = Field(min_length=1)
     description: str = ""
     steps: list[CompositionStepBody] = Field(default_factory=list)
+    definition: dict[str, Any] | None = None
 
 
 class ToolVariantBody(BaseModel):
@@ -420,7 +431,10 @@ class ToolVariantBody(BaseModel):
     tool: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
+    # L'ancienne forme : des valeurs figées. Ce qui n'est pas figé et reste obligatoire est exposé.
     parameters: dict[str, Any] = Field(default_factory=dict)
+    # La forme complète : un mode par paramètre (`expose`, `fixe`, `cache`) ; ce qu'elle ne cite pas reste exposé.
+    modes: dict[str, Any] | None = None
 
 
 class AgentCreateBody(BaseModel):
@@ -508,6 +522,59 @@ def _slug_composition(nom: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", sans_accent.lower()).strip("_")
 
 
+def _definition_complete(slug: str, body: Any) -> dict[str, Any]:
+    """Une définition venue de l'écran, gardée telle quelle : seuls manquants et doublons sont comblés.
+
+    Un identifiant d'étape ne se refait jamais à partir du libellé : les
+    étapes suivantes le citent, et renommer une étape ne doit pas casser leurs
+    références. Les entrées déclarées (type, description, obligatoire) sont
+    conservées ; une entrée que les étapes citent sans l'avoir déclarée est
+    ajoutée en texte, comme le faisait la forme plate.
+    """
+    import copy
+
+    from mcp_gateway.compositions.service import _entrees_referencees, _slug
+
+    brut = copy.deepcopy(body.definition or {})
+    etapes = brut.get("steps")
+    if not isinstance(etapes, list) or not etapes:
+        raise ValueError("Au moins une étape est nécessaire.")
+    vus: set[str] = set()
+    for i, etape in enumerate(etapes, start=1):
+        if not isinstance(etape, dict):
+            raise ValueError(f"Étape {i} : une étape est un objet.")
+        identifiant = str(etape.get("step_id") or "").strip()
+        if not identifiant:
+            outil = str(etape.get("tool") or "").split("__")[-1]
+            base = _slug(str(etape.get("label") or "") or outil or str(etape.get("type") or "")) or f"etape{i}"
+            identifiant, n = base, 2
+            while identifiant in vus:
+                identifiant = f"{base}{n}"
+                n += 1
+        elif identifiant in vus:
+            raise ValueError(f"Deux étapes portent l'identifiant « {identifiant} ».")
+        vus.add(identifiant)
+        etape["step_id"] = identifiant
+
+    declare = brut.get("input_schema") if isinstance(brut.get("input_schema"), dict) else {}
+    schema = {"type": "object", **declare}
+    proprietes = dict(schema.get("properties") or {})
+    requis = [r for r in (schema.get("required") or []) if r in proprietes]
+    for nom in _entrees_referencees(etapes):
+        if nom not in proprietes:
+            proprietes[nom] = {"type": "string", "title": nom}
+            requis.append(nom)
+    schema["properties"] = proprietes
+    schema["required"] = sorted(set(requis))
+    return {
+        "name": slug,
+        "description": (body.description or body.name).strip(),
+        "status": "temporary",
+        "input_schema": schema,
+        "steps": etapes,
+    }
+
+
 def _definition_composition(slug: str, body: Any) -> dict[str, Any]:
     """Traduit ce que l'écran a saisi en définition pour le moteur.
 
@@ -516,6 +583,9 @@ def _definition_composition(slug: str, body: Any) -> dict[str, Any]:
     diverger de ce que ces étapes réclament réellement.
     """
     from mcp_gateway.compositions.service import _entrees_referencees, _slug
+
+    if getattr(body, "definition", None) is not None:
+        return _definition_complete(slug, body)
 
     steps: list[dict[str, Any]] = []
     vus: set[str] = set()
@@ -2440,10 +2510,15 @@ def build_app(
     def composition_promote(
         request: Request,
         comp_id: str,
+        body: dict[str, Any] | None = None,
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
+        from mcp_gateway.compositions.service import EngagementsAConfirmer
+
         try:
-            return _compositions(request).promote(comp_id)
+            return _compositions(request).promote(comp_id, confirmation=(body or {}).get("confirmation"))
+        except EngagementsAConfirmer as exc:
+            return exc.en_reponse()
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
@@ -2460,6 +2535,31 @@ def build_app(
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @router.post("/compositions/{comp_id}/reconfirmer-la-source")
+    def composition_reconfirmer_la_source(
+        request: Request,
+        comp_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Remet une variante à jour de son outil source, si elle s'y accorde encore (sinon 409 et rien n'est écrit)."""
+        from mcp_gateway.compositions.variantes import VarianteInvalide
+
+        try:
+            return _compositions(request).reconfirmer_la_source(comp_id)
+        except KeyError:
+            raise HTTPException(404, "composition inconnue") from None
+        except VarianteInvalide as exc:
+            # Le message dit le refus ; chaque problème est listé à part, jamais répété dans le message.
+            raise HTTPException(
+                409,
+                {
+                    "message": "Cette variante ne peut pas être reconfirmée : elle ne s'accorde plus à l'outil source.",
+                    "problemes": exc.problemes,
+                },
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     @router.post("/compositions/{comp_id}/validate")
     def composition_validate(
         request: Request,
@@ -2470,6 +2570,53 @@ def build_app(
             return _compositions(request).validate(comp_id)
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @router.post("/compositions/verifier")
+    def composition_verifier(
+        request: Request,
+        body: CompositionBody,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Vérifie un brouillon sans rien écrire : les messages sont ceux que l'enregistrement donnerait.
+
+        Le compositeur l'appelle pendant la saisie. Le résultat est toujours
+        200 : un brouillon faux est une réponse, pas une panne.
+        """
+        from mcp_gateway.compositions.executor import CompositionDefinition
+        from mcp_gateway.compositions.validate import problemes_d_ecriture
+
+        svc = _compositions(request)
+        try:
+            definition = _definition_composition(_slug_composition(body.name) or "brouillon", body)
+        except ValueError as exc:
+            return {"ok": False, "errors": [str(exc)]}
+        verdict = svc.verifier(definition=definition)
+        erreurs = list(verdict["errors"])
+        try:
+            erreurs = list(dict.fromkeys(problemes_d_ecriture(CompositionDefinition.from_dict(definition)) + erreurs))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass  # `verifier` a déjà dit que la définition est illisible
+        return {"ok": not erreurs, "errors": erreurs}
+
+    @router.post("/compositions/essayer-etape")
+    async def composition_essayer_une_etape(
+        request: Request,
+        body: dict[str, Any],
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Appelle l'outil d'une étape seule, pour voir ce qu'il rend et écrire la suite."""
+        etape = body.get("etape")
+        if not isinstance(etape, dict):
+            raise HTTPException(400, "« etape » est nécessaire : l'étape à essayer.")
+        try:
+            return await _compositions(request).essayer_une_etape(
+                etape,
+                entrees=body.get("entrees") if isinstance(body.get("entrees"), dict) else {},
+                etapes_connues=body.get("etapes") if isinstance(body.get("etapes"), dict) else {},
+                confirmer=bool(body.get("confirmer")),
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.delete("/compositions/{comp_id}")
     def composition_delete(
@@ -2494,14 +2641,164 @@ def build_app(
         Contrairement aux méta-outils, cela ne dépend pas d'une exposition
         MCP : le service est branché sur l'appelant d'outils de la passerelle.
         """
+        from mcp_gateway.compositions.service import EngagementsAConfirmer, LimiteDeRuns
+        from mcp_gateway.compositions.variantes import VarianteObsolete
+
         try:
-            return await _compositions(request).execute(comp_id, (body or {}).get("inputs") or {})
+            return await _compositions(request).execute(
+                comp_id,
+                (body or {}).get("inputs") or {},
+                acteur="écran",
+                confirmation=(body or {}).get("confirmation"),
+            )
+        except EngagementsAConfirmer as exc:
+            # Un aperçu à montrer, pas une erreur : la composition engage le quota.
+            return exc.en_reponse()
+        except LimiteDeRuns as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except VarianteObsolete as exc:
+            raise HTTPException(409, {"message": str(exc), "obsolete": exc.obsolete}) from exc
         except EntreesInvalides as exc:
             raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(501, str(exc)) from exc
+
+    @router.get("/composition-runs")
+    def composition_runs_list(
+        request: Request,
+        status: str | None = None,
+        composition_id: str | None = None,
+        limit: int = 30,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Les exécutions de compositions, les plus récentes d'abord."""
+        runs = _compositions(request).list_runs(status=status, composition_id=composition_id, limit=limit)
+        return {"runs": runs}
+
+    @router.get("/composition-runs/{run_id}")
+    def composition_run_get(
+        request: Request,
+        run_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Une exécution : son état, et sa chronologie étape par étape."""
+        svc = _compositions(request)
+        run = svc.get_run(run_id)
+        if not run:
+            raise HTTPException(404, "exécution introuvable")
+        # Les résultats d'étape peuvent porter un jeton que l'outil a rendu : la
+        # chronologie les masque déjà, le détail ne les montre pas davantage.
+        from mcp_gateway.compositions.executor import sans_secrets
+
+        masque = sans_secrets(run)
+        resultats = ((masque.get("state") or {}).get("step_results")) or {}
+        for resultat in resultats.values():
+            # `text` et `content` répètent le JSON tel que l'outil l'a écrit : le
+            # masque par nom de champ ne les voit pas. On les refait du structuré masqué.
+            if isinstance(resultat, dict) and isinstance(resultat.get("structured"), (dict, list)):
+                resultat["text"] = json.dumps(resultat["structured"], ensure_ascii=False)
+                resultat.pop("content", None)
+        return {
+            **masque,
+            "events": svc.evenements(run_id),
+            "progression": svc.progression(run),
+        }
+
+    @router.post("/composition-runs/{run_id}/resume")
+    async def composition_run_resume(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Répond à une pause : l'accord d'une approbation, la valeur d'une question.
+
+        L'écran répond « en personne » : c'est ce qui l'autorise à répondre à
+        une approbation que le moteur réserve à la personne.
+        """
+        try:
+            return await _compositions(request).resume(
+                run_id, (body or {}).get("response"), par="personne"
+            )
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @router.post("/composition-runs/{run_id}/cancel")
+    def composition_run_cancel(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Annule une exécution en attente ou en cours (l'appel d'outil en cours va à son terme)."""
+        try:
+            run = _compositions(request).cancel_run(run_id, str((body or {}).get("raison") or ""))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if run is None:
+            raise HTTPException(404, "exécution introuvable")
+        return run
+
+    @router.post("/composition-runs/{run_id}/retry")
+    async def composition_run_retry(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Relance une exécution interrompue ou en échec, à l'étape qui a manqué ou depuis le début."""
+        from mcp_gateway.compositions.service import ConfirmationRequise
+
+        from mcp_gateway.compositions.service import EngagementsAConfirmer
+
+        corps = body or {}
+        try:
+            return await _compositions(request).retry_run(
+                run_id,
+                depuis=str(corps.get("depuis") or "etape"),
+                confirmer=bool(corps.get("confirmer")),
+                confirmation=corps.get("confirmation"),
+            )
+        except EngagementsAConfirmer as exc:
+            return exc.en_reponse()
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except ConfirmationRequise as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except EntreesInvalides as exc:
+            raise HTTPException(400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @router.get("/composition-gpu")
+    def composition_gpu(
+        request: Request,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """La file d'attente du GPU : qui attend le slot, dans quel ordre, et qui le tient."""
+        svc = _compositions(request)
+        return {"file": svc.file_du_gpu(), "ressources": svc.ressources()}
+
+    @router.post("/composition-runs/{run_id}/liberer-le-detenteur")
+    async def composition_run_liberer_le_detenteur(
+        request: Request,
+        run_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Libère le slot GPU pour une exécution en file. Décision de la personne seule."""
+        try:
+            await _compositions(request).liberer_le_detenteur(run_id)
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
 
     @router.get("/mcp/servers/a-decrire")
     def mcp_a_decrire(
@@ -2575,11 +2872,16 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         """
-        Enregistre une variante d'outil aux paramètres figés.
+        Enregistre une variante d'outil : le même outil, réglé paramètre par paramètre.
 
-        La passerelle représente déjà cela comme une composition à une seule
-        étape : on réutilise ce mécanisme plutôt que d'en créer un second.
+        Trois modes par paramètre : exposé (renommable, redécrit, avec une valeur par
+        défaut), fixé (valeur imposée, visible) et caché (valeur imposée, absente de ce
+        que voit l'appelant). La passerelle représente déjà une variante comme une
+        composition à une seule étape : on réutilise ce mécanisme plutôt que d'en
+        créer un second.
         """
+        from mcp_gateway.compositions.variantes import VarianteInvalide
+
         svc = getattr(request.app.state, "compositions", None)
         if svc is None:
             raise HTTPException(503, "compositions indisponibles")
@@ -2589,36 +2891,14 @@ def build_app(
                       .encode("ascii", "ignore").decode("ascii").lower()).strip("_")
         if not slug:
             slug = re.sub(r"[^a-z0-9]+", "_", body.tool.split("__")[-1].lower()).strip("_")
-        # Ce qu'on ne fige pas doit rester demandable. Sans cela, une variante
-        # qui ne fixe qu'une partie des paramètres requis part en production
-        # et échoue à chaque appel : l'outil réclame un argument que rien ne
-        # fournit. Le schéma d'entrée de la composition se déduit des
-        # ${input.x}, donc c'est ici qu'on les écrit.
-        from mcp_gateway.atelier.gateway_tools import tool_schema
-
-        parametres = dict(body.parameters or {})
         try:
-            infos = tool_schema(request, body.tool)
-            requis = [
-                str(c)
-                for c in (infos.get("schema") or {}).get("required") or []
-                if str(c) not in parametres
-            ]
-        except Exception:  # noqa: BLE001 — sans schéma, on fige ce qui est donné
-            requis = []
-        for cle in requis:
-            parametres[cle] = "${input." + cle + "}"
-        try:
-            cree = svc.create_from_steps(
-                nom=slug,
-                description=body.description or body.name,
-                etapes=[
-                    {
-                        "tool": body.tool,
-                        "label": body.name,
-                        "parameters": parametres,
-                    }
-                ],
+            cree, avertissements = svc.creer_variante(
+                outil=body.tool,
+                slug=slug,
+                nom=body.name,
+                description=body.description,
+                modes=body.modes,
+                parametres=body.parameters,
             )
             # Créer ne suffit pas : une variante reste inerte tant qu'elle
             # n'est pas validée puis promue, comme le fait la passerelle.
@@ -2639,9 +2919,14 @@ def build_app(
                 "tool": tool_name_for_composition(slug),
                 "composition": promu,
                 "validation": verdict,
+                # Ce que l'enregistrement a accepté mais qui mérite un regard
+                # (une valeur fixée sous un nom qui évoque un secret).
+                "avertissements": avertissements,
             }
         except HTTPException:
             raise
+        except VarianteInvalide as exc:
+            raise HTTPException(400, str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:

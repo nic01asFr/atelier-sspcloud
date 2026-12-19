@@ -1,476 +1,229 @@
 /**
- * Fabrique d'une composition.
+ * Le compositeur : l'écran où l'on fabrique une composition.
  *
  * Une variante fige les paramètres d'un seul outil ; une composition en
  * enchaîne plusieurs, et c'est là que la valeur apparaît — le résultat d'un
  * appel devient l'argument du suivant. Cela demande de désigner ces valeurs,
- * donc de les nommer.
+ * donc de les nommer : un sélecteur propose les entrées, les étapes
+ * antérieures (par leur identifiant) et leurs champs, au lieu de les faire
+ * taper.
  *
- * Deux notations, et une seule chose à retenir : `${input.x}` pour ce qu'on
- * demandera au moment de l'appel, `${etape.champ}` pour ce qu'une étape
- * précédente a produit. On ne les fait pas taper : les références connues
- * s'insèrent d'un clic, parce qu'une faute de frappe dans un nom d'étape ne
- * se voit qu'à l'exécution.
- *
- * Le schéma d'entrée n'est pas déclaré à part : il se déduit des `${input.x}`
- * écrits, pour qu'il ne puisse pas diverger de ce que les étapes réclament.
+ * Deux principes tiennent tout l'écran :
+ *   - AUCUNE PERTE : chaque étape est l'objet que le moteur lit ; le formulaire
+ *     n'écrit que les clés qu'il édite (voir `ui/compositeur/definition.js`) ;
+ *   - une saisie ne redessine jamais le formulaire (le curseur se perdrait) :
+ *     seuls les changements de structure (type, ajout, déplacement, choix
+ *     d'outil) le font. Les verdicts du serveur, le résumé d'une étape et le
+ *     panneau d'essai se mettent à jour en place.
  */
 
 import { $ } from "../core/dom.js";
-import { icone } from "../ui/icones.js";
+import { bouton, champTexte, champZone } from "../ui/compositeur/champs.js";
+import { GENRES, genreDEtape } from "../ui/compositeur/definition.js";
+import { FORMULAIRES, referencesDeLEtape, reglagesCommuns } from "../ui/compositeur/formulaires.js";
+import { panneauEssai } from "../ui/compositeur/panneau-essai.js";
+import { titreDuGenre, resumeDEtape } from "../ui/compositeur/resumes.js";
+import { remplirEntrees } from "../ui/compositeur/section-entrees.js";
+import { contexteDeSaisie, selecteurDeReferences } from "../ui/compositeur/selecteur-references.js";
+import { libelleDuVerdict, messagesParEtape } from "../ui/compositeur/verification.js";
 
-/** Comparaison sans accents ni casse : « memoris » trouve « Mémoriser ». */
-export function sansAccent(t) {
-  return String(t || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "");
+export { sansAccent, filtrerOutils } from "../ui/compositeur/outil.js";
+export { etapeVierge } from "../ui/compositeur/definition.js";
+
+// ── Ce qui se met à jour en place ──────────────────────────────────────────
+
+/** Les éléments de l'écran courant que le contrôleur retouche sans tout redessiner. */
+let vue = nouvelleVue();
+
+function nouvelleVue() {
+  return { etat: null, liste: null, etapes: new Map(), essais: new Map(), noms: new Map(), entrees: null, envoi: [], draft: null, actions: null };
 }
 
-/**
- * Filtre les options d'une liste d'outils groupée par connecteur.
- *
- * Plusieurs centaines d'outils dans une seule liste déroulante : on ne
- * trouvait le sien qu'en la parcourant. La recherche porte sur le libellé,
- * le nom technique et le connecteur ; un groupe vide se masque.
- *
- * @returns {number} le nombre d'outils encore visibles
- */
-export function filtrerOutils(select, requete) {
-  const q = sansAccent(requete).trim();
-  let visibles = 0;
-  for (const groupe of select.querySelectorAll("optgroup")) {
-    let dedans = 0;
-    for (const opt of groupe.querySelectorAll("option")) {
-      const ok = !q || sansAccent(`${opt.textContent} ${opt.value} ${groupe.label}`).includes(q);
-      opt.hidden = !ok;
-      if (ok) dedans += 1;
-    }
-    groupe.hidden = dedans === 0;
-    visibles += dedans;
+/** Le verdict du serveur : le mot d'état, ses messages tels quels, et chaque étape nommée. */
+export function majVerdict(state) {
+  const verdict = state.compositionVerification;
+  if (vue.etat) {
+    vue.etat.textContent = libelleDuVerdict(verdict);
+    vue.etat.className = `composition-verdict-etat composition-verdict-${verdict ? verdict.etat : "aucun"}`;
   }
-  return visibles;
-}
-
-const TYPES = {
-  tool: { titre: "Outil", aide: "Appelle un outil et retient son résultat." },
-  elicit: { titre: "Demander", aide: "Suspend l’exécution et demande une valeur." },
-  approval: { titre: "Approbation", aide: "Suspend l’exécution jusqu’à votre accord." },
-  wait_until: { titre: "Attendre", aide: "Suspend l’exécution pendant une durée." },
-};
-
-export function etapeVierge(type = "tool") {
-  return { type, tool: "", label: "", parametersTexte: "{}", message: "", wait_seconds: 60 };
-}
-
-function champTexte(label, valeur, oninput, opts = {}) {
-  const wrap = document.createElement("label");
-  wrap.className = "field";
-  const span = document.createElement("span");
-  span.textContent = label;
-  wrap.appendChild(span);
-  if (opts.hint) {
-    const h = document.createElement("span");
-    h.className = "modal-hint";
-    h.textContent = opts.hint;
-    wrap.appendChild(h);
-  }
-  const input = document.createElement("input");
-  input.type = opts.type || "text";
-  input.value = valeur ?? "";
-  input.placeholder = opts.placeholder || "";
-  input.addEventListener("input", () => oninput(input.value));
-  wrap.appendChild(input);
-  return wrap;
-}
-
-function lien(texte, titre, actif, onclick, nomIcone = "") {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = nomIcone ? "icon-btn composition-step-btn" : "linklike";
-  if (nomIcone) {
-    b.appendChild(icone(nomIcone));
-    b.setAttribute("aria-label", `${texte} : ${titre}`);
-  } else {
-    b.textContent = texte;
-  }
-  b.title = titre;
-  b.disabled = !actif;
-  b.addEventListener("click", onclick);
-  return b;
-}
-
-/** Les outils appelables, groupés par service, pour une liste déroulante. */
-function selecteurOutil(etape, i, state, actions) {
-  const wrap = document.createElement("div");
-  wrap.className = "field composition-outil";
-  const span = document.createElement("label");
-  span.textContent = "Outil utilisé";
-  const idSelect = `composition-outil-${i}`;
-  span.htmlFor = idSelect;
-  wrap.appendChild(span);
-
-  // Chercher avant de choisir : la liste compte plusieurs centaines d'outils.
-  const recherche = document.createElement("input");
-  recherche.type = "search";
-  recherche.className = "composition-outil-recherche";
-  recherche.placeholder = "Chercher un outil : action, connecteur…";
-  recherche.setAttribute("aria-label", "Chercher un outil");
-  const compte = document.createElement("span");
-  compte.className = "modal-hint composition-outil-compte";
-  compte.setAttribute("aria-live", "polite");
-
-  const select = document.createElement("select");
-  select.id = idSelect;
-  const vide = document.createElement("option");
-  vide.value = "";
-  vide.textContent = "— choisir un outil —";
-  select.appendChild(vide);
-
-  let connu = !etape.tool;
-  for (const svc of state.toolsByService || []) {
-    if (String(svc.key).startsWith("meta:compositions")) continue;
-    const groupe = document.createElement("optgroup");
-    groupe.label = svc.label || svc.key;
-    for (const t of svc.tools || []) {
-      const opt = document.createElement("option");
-      opt.value = t.name;
-      opt.textContent = t.label || t.short || t.name;
-      if (t.name === etape.tool) {
-        opt.selected = true;
-        connu = true;
-      }
-      groupe.appendChild(opt);
-    }
-    if (groupe.children.length) select.appendChild(groupe);
-  }
-  // Un outil enregistré mais absent du pool du jour ne doit pas disparaître
-  // du formulaire : le taire ferait perdre l'étape à l'enregistrement.
-  if (!connu) {
-    const opt = document.createElement("option");
-    opt.value = etape.tool;
-    opt.textContent = etape.tool + " (absent du pool)";
-    opt.selected = true;
-    select.appendChild(opt);
-  }
-  select.addEventListener("change", () => actions.majEtape(i, { tool: select.value }, true));
-
-  const total = select.querySelectorAll("option").length - 1;
-  const groupes = select.querySelectorAll("optgroup").length;
-  const direCompte = (n) => {
-    compte.textContent = recherche.value.trim()
-      ? `${n} outil${n > 1 ? "s" : ""} trouvé${n > 1 ? "s" : ""}`
-      : `${total} outils, ${groupes} connecteurs`;
-  };
-  recherche.addEventListener("input", () => direCompte(filtrerOutils(select, recherche.value)));
-  recherche.addEventListener("keydown", (e) => {
-    // Entrée mène à la liste filtrée plutôt que d'envoyer quoi que ce soit.
-    if (e.key === "Enter") {
-      e.preventDefault();
-      select.focus();
-    }
-  });
-  direCompte(total);
-  wrap.append(recherche, compte, select);
-
-  // Ce que fait l'outil choisi, en une ligne, sous la liste.
-  const choisi = (state.toolsByService || [])
-    .flatMap((s) => s.tools || [])
-    .find((t) => t.name === etape.tool);
-  const quoi = choisi ? choisi.resume || choisi.description || "" : "";
-  if (quoi) {
-    const aide = document.createElement("p");
-    aide.className = "modal-hint composition-outil-aide";
-    aide.textContent = quoi.length > 220 ? `${quoi.slice(0, 219)}…` : quoi;
-    wrap.appendChild(aide);
-  }
-  return wrap;
-}
-
-/** Références disponibles à cet endroit de l'enchaînement. */
-function pastillesReferences(draft, i, zone, actions, ecrire, champCourant) {
-  const dispo = [];
-  const texte = JSON.stringify(draft.steps || []);
-  for (const nom of new Set(texte.match(/\$\{input\.([a-zA-Z0-9_]+)\}/g) || [])) {
-    dispo.push(nom);
-  }
-  for (const e of (draft.steps || []).slice(0, i)) {
-    const id = (e.label || e.tool || "").trim();
-    if (id) dispo.push("${" + id.toLowerCase().replace(/[^a-z0-9]+/g, "_") + ".text}");
-  }
-  if (!dispo.length && i === 0) dispo.push("${input.sujet}");
-
-  const barre = document.createElement("div");
-  barre.className = "composition-refs";
-  const titre = document.createElement("span");
-  titre.className = "composition-refs-label";
-  titre.textContent = "Insérer :";
-  barre.appendChild(titre);
-  for (const ref of [...new Set(dispo)]) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "composition-ref";
-    b.textContent = ref;
-    b.title = ref.startsWith("${input.")
-      ? "Valeur demandée au moment de l’appel"
-      : "Résultat d’une étape précédente";
-    b.addEventListener("click", () => {
-      const cible = champCourant ? champCourant().saisie : zone;
-      const pos = cible.selectionStart ?? cible.value.length;
-      cible.value = cible.value.slice(0, pos) + ref + cible.value.slice(pos);
-      cible.focus();
-      cible.selectionStart = cible.selectionEnd = pos + ref.length;
-      if (ecrire) ecrire(cible.value);
-      else actions.majEtape(i, { parametersTexte: cible.value });
-    });
-    barre.appendChild(b);
-  }
-  return barre;
-}
-
-/** Les paramètres tels que l'étape les a saisis, ou un objet vide. */
-function parametresDe(etape) {
-  try {
-    const o = JSON.parse(etape.parametersTexte || "{}");
-    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Un champ par paramètre, plutôt qu'un bloc de JSON.
- *
- * Le schéma dit le type, la description du connecteur dit à quoi sert
- * chaque champ. Sans eux on ne pouvait afficher qu'une zone de texte, en
- * laissant deviner les noms et la syntaxe. Les valeurs restent des chaînes :
- * une référence ${…} doit pouvoir s'écrire là où le schéma attend un nombre.
- */
-function champsTypes(etape, i, draft, schema, actions) {
-  const bloc = document.createElement("div");
-  bloc.className = "composition-step-params";
-  const props = (schema.schema || {}).properties || {};
-  const requis = new Set((schema.schema || {}).required || []);
-  const hints = schema.hints || {};
-  const valeurs = parametresDe(etape);
-
-  const ecrire = (cle, valeur) => {
-    const courant = parametresDe(etape);
-    if (String(valeur).trim()) courant[cle] = valeur;
-    else delete courant[cle];
-    actions.majEtape(i, { parametersTexte: JSON.stringify(courant, null, 2) });
-  };
-
-  // Le champ où insérer une référence : celui qu'on vient de quitter, à
-  // défaut le premier. Sans ce repère, une pastille ne saurait où écrire.
-  let dernierChamp = null;
-
-  const noms = Object.keys(props);
-  if (!noms.length) {
-    const p = document.createElement("p");
-    p.className = "agent-section-hint";
-    p.textContent = "Cet outil ne prend aucun paramètre.";
-    bloc.appendChild(p);
-  }
-
-  for (const cle of noms) {
-    const def = props[cle] || {};
-    const brut = valeurs[cle];
-    const valeur = brut === undefined ? "" : String(brut);
-    const enum_ = Array.isArray(def.enum) ? def.enum : null;
-    const estRef = valeur.includes("${");
-
-    const wrap = document.createElement("label");
-    wrap.className = "field";
-    const span = document.createElement("span");
-    span.textContent = cle + (requis.has(cle) ? " *" : "");
-    wrap.appendChild(span);
-    const aide = hints[cle] || def.description || "";
-    if (aide) {
-      const h = document.createElement("span");
-      h.className = "modal-hint";
-      h.textContent = String(aide).slice(0, 140);
-      wrap.appendChild(h);
-    }
-
-    // Une liste fermée ne peut pas accueillir de référence : dès qu'on en
-    // écrit une, le champ redevient libre plutôt que de perdre la valeur.
-    let saisie;
-    if (enum_ && !estRef) {
-      saisie = document.createElement("select");
-      for (const opt of [""].concat(enum_.map(String))) {
-        const o = document.createElement("option");
-        o.value = opt;
-        o.textContent = opt || "— laisser libre —";
-        if (opt === valeur) o.selected = true;
-        saisie.appendChild(o);
-      }
-      saisie.addEventListener("change", () => ecrire(cle, saisie.value));
-    } else if (def.type === "boolean" && !estRef) {
-      saisie = document.createElement("select");
-      for (const [v, t] of [["", "— laisser libre —"], ["true", "oui"], ["false", "non"]]) {
-        const o = document.createElement("option");
-        o.value = v;
-        o.textContent = t;
-        if (v === valeur) o.selected = true;
-        saisie.appendChild(o);
-      }
-      saisie.addEventListener("change", () => ecrire(cle, saisie.value));
-    } else {
-      saisie = document.createElement("input");
-      saisie.type = "text";
-      saisie.value = valeur;
-      saisie.placeholder =
-        def.type === "number" || def.type === "integer" ? "nombre, ou ${…}" : "";
-      saisie.addEventListener("input", () => ecrire(cle, saisie.value));
-    }
-    wrap.appendChild(saisie);
-    bloc.appendChild(wrap);
-
-    // Une barre de références par champ noierait le formulaire. Une seule,
-    // en bas, qui écrit dans le champ où l'on se trouve.
-    if (saisie.tagName === "INPUT") {
-      saisie.addEventListener("focus", () => {
-        dernierChamp = { saisie, cle };
-      });
-      if (!dernierChamp) dernierChamp = { saisie, cle };
+  if (vue.liste) {
+    vue.liste.innerHTML = "";
+    for (const message of verdict ? verdict.errors || [] : []) {
+      const li = document.createElement("li");
+      li.textContent = message;
+      vue.liste.appendChild(li);
     }
   }
-
-  if (dernierChamp) {
-    const barre = pastillesReferences(
-      draft,
-      i,
-      dernierChamp.saisie,
-      actions,
-      () => ecrire(dernierChamp.cle, dernierChamp.saisie.value),
-      () => dernierChamp
-    );
-    bloc.appendChild(barre);
+  const draft = state.compositionDraft;
+  const rangs = verdict && draft ? messagesParEtape(verdict.errors || [], draft.steps) : {};
+  for (const [id, zone] of vue.etapes) {
+    const messages = rangs[id] || [];
+    zone.liste.innerHTML = "";
+    for (const m of messages) {
+      const li = document.createElement("li");
+      li.textContent = m;
+      zone.liste.appendChild(li);
+    }
+    zone.liste.hidden = !messages.length;
+    zone.alerte.hidden = !messages.length;
+    zone.alerte.textContent = messages.length ? (messages.length === 1 ? "1 problème" : `${messages.length} problèmes`) : "";
   }
-
-  const bascule = document.createElement("button");
-  bascule.type = "button";
-  bascule.className = "linklike";
-  bascule.textContent = "Éditer en JSON";
-  bascule.title = "Pour ce qu’un formulaire ne sait pas dire.";
-  bascule.addEventListener("click", () => actions.majEtape(i, { brut: true }, true));
-  bloc.appendChild(bascule);
-  return bloc;
 }
 
-/** La saisie libre : quand le schéma manque, ou quand on la demande. */
-function zoneJson(etape, i, draft, actions, schemaConnu) {
-  const params = document.createElement("div");
-  params.className = "field composition-step-params";
-  const titre = document.createElement("span");
-  titre.textContent = "Paramètres, en JSON";
-  params.appendChild(titre);
-  const zone = document.createElement("textarea");
-  zone.rows = 4;
-  zone.spellcheck = false;
-  zone.placeholder = '{"query": "${input.sujet}"}';
-  zone.value = etape.parametersTexte ?? "{}";
-  zone.addEventListener("input", () => actions.majEtape(i, { parametersTexte: zone.value }));
-  params.appendChild(zone);
-  params.appendChild(pastillesReferences(draft, i, zone, actions));
-  if (schemaConnu) {
-    const retour = document.createElement("button");
-    retour.type = "button";
-    retour.className = "linklike";
-    retour.textContent = "Revenir au formulaire";
-    retour.addEventListener("click", () => actions.majEtape(i, { brut: false }, true));
-    params.appendChild(retour);
-  }
-  return params;
+/** Redessine le panneau d'essai d'une étape, et lui seul. */
+export function rafraichirEssai(stepId) {
+  const panneau = vue.essais.get(stepId);
+  if (panneau) panneau.rafraichir();
 }
 
-/** Ce que l'étape fait, en une ligne, pour la reconnaître repliée. */
-function resume(etape) {
-  if (etape.type === "tool") {
-    return etape.tool ? etape.tool.split("__").pop() : "outil à choisir";
-  }
-  if (etape.type === "wait_until") return (etape.wait_seconds || 0) + " s";
-  return (etape.message || "").slice(0, 60) || "message à écrire";
+/** Redessine la section des entrées, et elle seule. */
+export function rafraichirEntrees() {
+  if (vue.entrees && vue.draft) remplirEntrees(vue.entrees, { draft: vue.draft, actions: vue.actions });
+}
+
+/** Le résumé d'une étape repliée suit la saisie. */
+export function rafraichirResume(etape) {
+  const zone = vue.etapes.get(etape.step_id);
+  if (zone) zone.resume.textContent = resumeDEtape(etape);
+}
+
+/** Les boutons d'enregistrement ne dépendent que du nom et de la présence d'une étape. */
+export function majBoutonEnvoi(draft) {
+  const inutilisable = !String(draft.name || "").trim() || !(draft.steps || []).length;
+  for (const b of vue.envoi) b.disabled = inutilisable;
+}
+
+// ── Une étape ──────────────────────────────────────────────────────────────
+
+function ouverte(draft, etape) {
+  const memo = draft.ui.ouvertes[etape.step_id];
+  return memo === undefined ? draft.steps.length <= 3 : memo;
 }
 
 function renderEtape(etape, i, draft, state, actions) {
+  const genre = genreDEtape(etape);
   const bloc = document.createElement("details");
   bloc.className = "composition-step";
-  // Une étape à la fois : au-delà de trois, tout déplier rend la page
-  // illisible et oblige à faire défiler pour comparer deux paramètres.
-  bloc.open = etape.ouverte !== false;
+  bloc.open = ouverte(draft, etape);
+  // Une étape à la fois : au-delà de trois, tout déplier rend la page illisible.
   bloc.addEventListener("toggle", () => {
-    etape.ouverte = bloc.open;
+    draft.ui.ouvertes[etape.step_id] = bloc.open;
   });
 
   const entete = document.createElement("summary");
   entete.className = "composition-step-head";
+  const identite = document.createElement("span");
+  identite.className = "composition-step-identite";
   const rang = document.createElement("strong");
-  rang.textContent = (i + 1) + " · " + (TYPES[etape.type]?.titre || etape.type);
-  entete.appendChild(rang);
+  rang.textContent = `${i + 1} · ${titreDuGenre(etape)}`;
   const quoi = document.createElement("span");
   quoi.className = "composition-step-resume";
-  quoi.textContent = resume(etape);
-  entete.appendChild(quoi);
+  quoi.textContent = resumeDEtape(etape);
+  const alerte = document.createElement("span");
+  alerte.className = "composition-step-alerte";
+  alerte.hidden = true;
+  identite.append(rang, quoi, alerte);
 
   const barre = document.createElement("div");
   barre.className = "composition-step-actions";
   barre.addEventListener("click", (e) => e.preventDefault());
-  const total = (draft.steps || []).length;
-  barre.appendChild(
-    lien("Monter", "Exécuter plus tôt", i > 0, () => actions.deplacerEtape(i, -1), "fleche-haut")
+  const total = draft.steps.length;
+  const nom = `l’étape ${i + 1}`;
+  barre.append(
+    bouton({ libelle: `Monter ${nom}`, titre: "Exécuter plus tôt", icone: "fleche-haut", iconeSeule: true, actif: i > 0, surClic: () => actions.deplacerEtape(i, -1) }),
+    bouton({ libelle: `Descendre ${nom}`, titre: "Exécuter plus tard", icone: "fleche-bas", iconeSeule: true, actif: i < total - 1, surClic: () => actions.deplacerEtape(i, 1) }),
+    bouton({ libelle: `Dupliquer ${nom}`, titre: "Dupliquer cette étape, sous un nouvel identifiant", icone: "copier", iconeSeule: true, surClic: () => actions.dupliquerEtape(i) }),
+    bouton({ libelle: `Retirer ${nom}`, titre: "Supprimer cette étape", icone: "croix", iconeSeule: true, actif: total > 1, surClic: () => actions.retirerEtape(i) })
   );
-  barre.appendChild(
-    lien("Descendre", "Exécuter plus tard", i < total - 1, () => actions.deplacerEtape(i, 1), "fleche-bas")
-  );
-  barre.appendChild(
-    lien("Retirer", "Supprimer cette étape", total > 1, () => actions.retirerEtape(i), "croix")
-  );
-  entete.appendChild(barre);
+  entete.append(identite, barre);
   bloc.appendChild(entete);
 
-  bloc.appendChild(
-    champTexte("Nom de l’étape", etape.label, (v) => actions.majEtape(i, { label: v }), {
-      placeholder: etape.tool ? etape.tool.split("__").pop() : "sert à désigner son résultat",
-      hint: "C’est par ce nom qu’une étape suivante désignera ce qu’elle a produit.",
-    })
-  );
+  const corps = document.createElement("div");
+  corps.className = "composition-step-corps";
+  bloc.appendChild(corps);
 
-  if (etape.type === "tool") {
-    bloc.appendChild(selecteurOutil(etape, i, state, actions));
-    const schema = (draft.schemas || {})[etape.tool];
-    if (schema && !etape.brut) {
-      bloc.appendChild(champsTypes(etape, i, draft, schema, actions));
-    } else {
-      bloc.appendChild(zoneJson(etape, i, draft, actions, !!schema));
-    }
-  } else if (etape.type === "wait_until") {
-    bloc.appendChild(
-      champTexte(
-        "Durée, en secondes",
-        etape.wait_seconds,
-        (v) => actions.majEtape(i, { wait_seconds: v }),
-        { type: "number", hint: TYPES.wait_until.aide }
-      )
-    );
-  } else {
-    bloc.appendChild(
-      champTexte("Message", etape.message, (v) => actions.majEtape(i, { message: v }), {
-        placeholder:
-          etape.type === "elicit" ? "Quelle valeur demander ?" : "Ce qu’il faut approuver",
-        hint: TYPES[etape.type]?.aide || "",
+  const contexte = contexteDeSaisie();
+  const ctx = {
+    etape,
+    i,
+    draft,
+    state,
+    contexte,
+    poser: (chemin, valeur, redessiner = false, options = {}) => actions.poser(i, chemin, valeur, redessiner, options),
+    renommer: (chemin, ancien, nouveau) => actions.renommerCle(i, chemin, ancien, nouveau),
+    redessiner: () => actions.redessiner(),
+  };
+
+  const outil = String(etape.tool || "").split("__").pop();
+  const champNom = champTexte({
+      libelle: "Nom de l’étape",
+      valeur: etape.label,
+      placeholder: outil || "sert à reconnaître l’étape",
+      aide: "Pour vous repérer. Les références utilisent l’identifiant, qui ne change jamais.",
+      surSaisie: (v) => actions.poser(i, ["label"], v.trim() === "" ? undefined : v),
+    });
+  corps.appendChild(champNom);
+  vue.noms.set(etape.step_id, champNom.saisie);
+  const ident = document.createElement("p");
+  ident.className = "composition-identifiant";
+  ident.append("Identifiant : ");
+  const code = document.createElement("code");
+  code.textContent = etape.step_id;
+  ident.appendChild(code);
+  ident.append(" — les étapes suivantes le citent ; il ne change pas quand vous renommez l’étape.");
+  corps.appendChild(ident);
+
+  corps.appendChild((FORMULAIRES[genre] || FORMULAIRES.inconnu)(ctx));
+
+  if (genre !== "wait_until" && genre !== "inconnu") {
+    corps.appendChild(
+      selecteurDeReferences({
+        contexte,
+        calculer: (dansBoucle) => referencesDeLEtape(ctx, dansBoucle),
       })
     );
   }
+  corps.appendChild(reglagesCommuns(ctx));
 
-  if (etape.erreur) {
-    const err = document.createElement("p");
-    err.className = "composition-step-erreur";
-    err.textContent = etape.erreur;
-    bloc.appendChild(err);
+  if (genre === "tool") {
+    const essai = panneauEssai({
+      etape,
+      i,
+      draft,
+      state,
+      lancer: (confirmer) => actions.essayerEtape(i, confirmer),
+    });
+    vue.essais.set(etape.step_id, essai);
+    corps.appendChild(essai);
   }
+
+  const erreurs = document.createElement("ul");
+  erreurs.className = "composition-step-erreurs";
+  erreurs.setAttribute("aria-label", `Problèmes signalés pour l’étape ${i + 1}`);
+  erreurs.hidden = true;
+  corps.appendChild(erreurs);
+  vue.etapes.set(etape.step_id, { liste: erreurs, alerte, resume: quoi });
   return bloc;
+}
+
+// ── L'écran ────────────────────────────────────────────────────────────────
+
+function groupeDAjout(titre, nomGroupe, genres, actions) {
+  const zone = document.createElement("div");
+  zone.className = "composition-ajouts-groupe";
+  const t = document.createElement("p");
+  t.className = "composition-sous-titre";
+  t.textContent = titre;
+  const liste = document.createElement("div");
+  liste.className = "composition-ajouts";
+  liste.setAttribute("role", "group");
+  liste.setAttribute("aria-label", nomGroupe);
+  for (const genre of genres) {
+    const b = bouton({ libelle: GENRES[genre].titre, titre: GENRES[genre].aide, icone: "plus", surClic: () => actions.ajouterEtape(genre) });
+    liste.appendChild(b);
+  }
+  zone.append(t, liste);
+  return zone;
 }
 
 export function renderCompositionBuilder(state, actions) {
@@ -478,6 +231,12 @@ export function renderCompositionBuilder(state, actions) {
   const draft = state.compositionDraft;
   if (!body || !draft) return;
   body.innerHTML = "";
+  vue = nouvelleVue();
+  vue.draft = draft;
+  vue.actions = actions;
+  const racine = document.createElement("div");
+  racine.className = "compositeur";
+  body.appendChild(racine);
 
   const head = document.createElement("header");
   head.className = "agent-detail-head";
@@ -490,50 +249,41 @@ export function renderCompositionBuilder(state, actions) {
     ? "Les corrections prennent effet à la prochaine exécution."
     : "Choisissez les outils à enchaîner, dans l’ordre : le résultat d’une étape peut nourrir la suivante. "
       + "La composition part en brouillon ; vous l’activerez après l’avoir essayée.";
-  head.appendChild(h);
-  head.appendChild(lead);
-  body.appendChild(head);
+  head.append(h, lead);
+  racine.appendChild(head);
 
   const ident = document.createElement("section");
   ident.className = "agent-section";
   ident.appendChild(
-    champTexte("Nom", draft.name, (v) => actions.majBrouillon({ name: v }), {
+    champTexte({
+      libelle: "Nom",
+      valeur: draft.name,
       placeholder: "Ex. Relever puis résumer",
+      surSaisie: (v) => actions.majBrouillon({ name: v }),
     })
   );
   ident.appendChild(
-    champTexte("Description", draft.description, (v) => actions.majBrouillon({ description: v }), {
+    champZone({
+      libelle: "Description",
+      valeur: draft.description,
+      lignes: 2,
       placeholder: "Ce que fait l’enchaînement, en une phrase",
+      surSaisie: (v) => actions.majBrouillon({ description: v }),
     })
   );
-  body.appendChild(ident);
+  racine.appendChild(ident);
 
-  // Ce que la composition réclamera à l'appel, tel qu'on peut le lire des
-  // étapes. Affiché, jamais saisi : le déclarer à part le ferait diverger.
-  const entrees = [
-    ...new Set(
-      (JSON.stringify(draft.steps || []).match(/\$\{input\.([a-zA-Z0-9_]+)\}/g) || []).map((r) =>
-        r.slice(8, -1)
-      )
-    ),
-  ];
-  const recoit = document.createElement("p");
-  recoit.className = "composition-entrees";
-  recoit.innerHTML = "<strong>Cette composition reçoit :</strong> ";
-  if (entrees.length) {
-    for (const e of entrees) {
-      const pastille = document.createElement("span");
-      pastille.className = "composition-entree";
-      pastille.textContent = e;
-      recoit.appendChild(pastille);
-    }
-  } else {
-    const rien = document.createElement("span");
-    rien.className = "composition-refs-label";
-    rien.textContent = "rien pour l’instant — écrivez ${input.nom} dans un paramètre.";
-    recoit.appendChild(rien);
-  }
-  body.appendChild(recoit);
+  const entrees = document.createElement("section");
+  entrees.className = "agent-section composition-entrees-section";
+  const he = document.createElement("h3");
+  he.className = "connectors-sub";
+  he.textContent = "Cette composition reçoit";
+  const zoneEntrees = document.createElement("div");
+  zoneEntrees.className = "composition-entrees-liste";
+  entrees.append(he, zoneEntrees);
+  racine.appendChild(entrees);
+  vue.entrees = zoneEntrees;
+  remplirEntrees(zoneEntrees, { draft, actions });
 
   const sec = document.createElement("section");
   sec.className = "agent-section";
@@ -541,47 +291,69 @@ export function renderCompositionBuilder(state, actions) {
   h3.className = "connectors-sub";
   h3.textContent = "Étapes";
   sec.appendChild(h3);
-  (draft.steps || []).forEach((etape, i) => {
-    sec.appendChild(renderEtape(etape, i, draft, state, actions));
-  });
-
+  const liste = document.createElement("div");
+  liste.className = "composition-etapes";
+  draft.steps.forEach((etape, i) => liste.appendChild(renderEtape(etape, i, draft, state, actions)));
+  sec.appendChild(liste);
   const ajouts = document.createElement("div");
-  ajouts.className = "composition-ajouts";
-  for (const [type, def] of Object.entries(TYPES)) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ghost btn-sm";
-    const dit = document.createElement("span");
-    dit.textContent = def.titre;
-    b.append(icone("plus"), dit);
-    b.title = def.aide;
-    b.addEventListener("click", () => actions.ajouterEtape(type));
-    ajouts.appendChild(b);
-  }
+  ajouts.className = "composition-ajouts-zone";
+  ajouts.append(
+    groupeDAjout("Actions", "Ajouter une action", ["tool", "foreach", "subcomposition", "agent"], actions),
+    groupeDAjout("Pauses", "Ajouter une pause", ["elicit", "approval", "wait_until", "wait_job"], actions)
+  );
   sec.appendChild(ajouts);
-  body.appendChild(sec);
+  racine.appendChild(sec);
+
+  // Le verdict du serveur : un mot d'état, ses messages tels quels.
+  const verdict = document.createElement("section");
+  verdict.className = "composition-verdict";
+  verdict.setAttribute("role", "status");
+  verdict.setAttribute("aria-live", "polite");
+  const etat = document.createElement("p");
+  etat.className = "composition-verdict-etat";
+  const messages = document.createElement("ul");
+  messages.className = "composition-verdict-liste";
+  verdict.append(etat, messages);
+  racine.appendChild(verdict);
+  vue.etat = etat;
+  vue.liste = messages;
+  majVerdict(state);
 
   if (draft.erreur) {
     const err = document.createElement("p");
     err.className = "composition-step-erreur";
+    err.setAttribute("role", "alert");
     err.textContent = draft.erreur;
-    body.appendChild(err);
+    racine.appendChild(err);
   }
 
   const barre = document.createElement("div");
-  barre.className = "agent-form-actions";
-  const annuler = document.createElement("button");
-  annuler.type = "button";
-  annuler.className = "ghost btn-sm";
-  annuler.textContent = "Annuler";
-  annuler.addEventListener("click", () => actions.annulerComposition());
-  const valider = document.createElement("button");
-  valider.type = "button";
-  valider.className = "primary btn-sm";
-  valider.textContent = draft.id ? "Enregistrer les modifications" : "Enregistrer en brouillon";
-  valider.disabled = !String(draft.name || "").trim() || !(draft.steps || []).length;
-  valider.addEventListener("click", () => actions.enregistrerComposition());
-  barre.appendChild(annuler);
-  barre.appendChild(valider);
-  body.appendChild(barre);
+  barre.className = "agent-form-actions composition-envoi";
+  const annuler = bouton({ libelle: "Annuler", surClic: () => actions.annulerComposition() });
+  const valider = bouton({
+    libelle: draft.id ? "Enregistrer les modifications" : "Enregistrer en brouillon",
+    classe: "ghost btn-sm composition-enregistrer",
+    surClic: () => actions.enregistrerComposition(),
+  });
+  const lancer = bouton({
+    libelle: "Enregistrer et lancer",
+    classe: "primary btn-sm",
+    titre: "Enregistre la composition, puis la lance en entier (les engagements demandent votre confirmation).",
+    surClic: async () => {
+      const comp = await actions.enregistrerComposition();
+      if (comp && typeof actions.runComposition === "function") actions.runComposition(comp);
+    },
+  });
+  barre.append(annuler, valider, lancer);
+  racine.appendChild(barre);
+  vue.envoi = [valider, lancer];
+  majBoutonEnvoi(draft);
+
+  // Une étape qu'on vient d'ajouter prend le focus : on peut la nommer tout de suite.
+  const aFocaliser = draft.ui.focus && vue.noms.get(draft.ui.focus);
+  draft.ui.focus = null;
+  if (aFocaliser) {
+    aFocaliser.focus();
+    if (typeof aFocaliser.scrollIntoView === "function") aFocaliser.scrollIntoView({ block: "nearest" });
+  }
 }

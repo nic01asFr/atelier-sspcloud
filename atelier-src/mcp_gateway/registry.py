@@ -1,4 +1,4 @@
-"""Registre perso MCP — format JSON compatible BigMCP / Cursor mcpServers."""
+"""Registre perso MCP — format JSON compatible Cursor mcpServers."""
 from __future__ import annotations
 
 import json
@@ -116,7 +116,7 @@ def normalize_server_config(server_id: str, config: dict[str, Any]) -> RegistryS
 
 
 def parse_registry_import(raw: str | dict[str, Any]) -> dict[str, RegistryServer]:
-    """Parse un bloc mcpServers BigMCP / Cursor."""
+    """Parse un bloc mcpServers (format Cursor)."""
     data = json.loads(raw) if isinstance(raw, str) else raw
     if not isinstance(data, dict):
         raise ValueError("JSON invalide : objet attendu")

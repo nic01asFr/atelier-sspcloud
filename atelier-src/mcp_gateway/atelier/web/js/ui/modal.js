@@ -81,6 +81,44 @@ function cadrerModale(portee) {
 
 let porteeCourante = null;
 
+/**
+ * Quels champs sont montrés, d'après ce que valent les autres.
+ *
+ * Un champ porte `showWhen: {name, value}` ou `{name, values: [...]}` : il
+ * n'est montré que si le champ `name` vaut cette valeur (ou l'une d'elles).
+ * La condition se propage : un champ commandé par un champ lui-même masqué est
+ * masqué aussi, quelle que soit la valeur que ce dernier a gardée — sans quoi
+ * un réglage qui ne s'applique plus continuerait de partir avec le formulaire.
+ * Une condition qui nomme un champ absent masque le champ.
+ *
+ * @param {Array<object>} fields les champs de la modale, dans leur ordre
+ * @param {(nom: string) => string} valeurDe la valeur courante d'un champ nommé
+ * @returns {boolean[]} un booléen par champ, dans le même ordre
+ */
+export function champsVisibles(fields, valeurDe) {
+  const parNom = new Map();
+  fields.forEach((f, i) => {
+    if (f && f.name) parNom.set(f.name, i);
+  });
+  const memo = new Map();
+  const visible = (i, pile) => {
+    if (memo.has(i)) return memo.get(i);
+    const cond = fields[i]?.showWhen;
+    let ok = true;
+    if (cond) {
+      const j = parNom.get(cond.name);
+      if (j === undefined || pile.has(j)) ok = false;
+      else {
+        const permises = (cond.values ?? [cond.value]).map(String);
+        ok = visible(j, new Set([...pile, i])) && permises.includes(String(valeurDe(cond.name) ?? ""));
+      }
+    }
+    memo.set(i, ok);
+    return ok;
+  };
+  return fields.map((_, i) => visible(i, new Set()));
+}
+
 export function openModal(
   state,
   { title, lead, size, submitLabel, fields, onSubmit, scope }
@@ -120,120 +158,178 @@ export function openModal(
 
   const container = $("modal-fields");
   container.innerHTML = "";
+  // Pour les champs conditionnels : le bloc de chaque champ (ce qu'on masque),
+  // et sa saisie (ce qu'on désactive pour que le navigateur ne la valide pas).
+  const blocs = [];
+  const saisies = new Map();
+  const valeurs = new Map();
   for (const field of fields) {
-    if (field.type === "section") {
-      const sec = document.createElement("p");
-      sec.className = "modal-section";
-      sec.textContent = field.label || "";
-      container.appendChild(sec);
-      continue;
+    const avant = container.children.length;
+    construireChamp(container, field, saisies, valeurs);
+    // Un champ produit un seul nœud direct : section, note, liste ou étiquette.
+    const bloc = container.children[avant] || null;
+    if (bloc) bloc.hidden = false;
+    blocs.push(bloc);
+  }
+  const appliquerLesConditions = () => {
+    const visibles = champsVisibles(fields, (nom) => valeurs.get(nom));
+    fields.forEach((field, i) => {
+      if (!field.showWhen) return;
+      const bloc = blocs[i];
+      if (bloc) bloc.hidden = !visibles[i];
+      const saisie = field.name ? saisies.get(field.name) : null;
+      if (saisie) saisie.disabled = !visibles[i];
+    });
+  };
+  if (fields.some((f) => f.showWhen)) {
+    for (const [nom, saisie] of saisies) {
+      const relire = () => {
+        valeurs.set(nom, String(saisie.value ?? ""));
+        appliquerLesConditions();
+      };
+      saisie.addEventListener("change", relire);
+      saisie.addEventListener("input", relire);
     }
+    appliquerLesConditions();
+  }
+  finirOuverture(container);
+}
 
-    if (field.type === "checklist") {
-      // Une liste de cases n'est pas un champ de saisie : elle a son propre
-      // conteneur, et sa valeur se relit dans le DOM au moment d'envoyer.
-      const bloc = document.createElement("div");
-      bloc.className = "field modal-field modal-field-full modal-checklist";
-      const titre = document.createElement("span");
-      titre.className = "modal-label";
-      titre.textContent = field.label || "";
-      bloc.appendChild(titre);
-      if (field.hint) {
-        const hint = document.createElement("span");
-        hint.className = "modal-hint";
-        hint.textContent = field.hint;
-        bloc.appendChild(hint);
-      }
-      const ul = document.createElement("ul");
-      ul.className = "modal-checklist-list";
-      for (const opt of field.options || []) {
-        const li = document.createElement("li");
-        const lab = document.createElement("label");
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.value = String(opt.value);
-        cb.checked = !!opt.checked;
-        cb.disabled = !!opt.disabled;
-        cb.dataset.checklist = field.name;
-        const nom = document.createElement("span");
-        nom.className = "modal-checklist-name";
-        nom.textContent = opt.label;
-        lab.appendChild(cb);
-        lab.appendChild(nom);
-        li.appendChild(lab);
-        if (opt.hint) {
-          const h = document.createElement("span");
-          h.className = "modal-checklist-hint";
-          h.textContent = opt.hint;
-          li.appendChild(h);
-        }
-        ul.appendChild(li);
-      }
-      bloc.appendChild(ul);
-      container.appendChild(bloc);
-      continue;
-    }
+/** Construit un champ (ou section, note, liste de cases) dans la modale. */
+function construireChamp(container, field, saisies, valeurs) {
+  if (field.type === "section") {
+    const sec = document.createElement("p");
+    sec.className = "modal-section";
+    sec.textContent = field.label || "";
+    container.appendChild(sec);
+    return;
+  }
 
-    const wrap = document.createElement("label");
-    wrap.className = "field modal-field";
-    if (field.full) wrap.classList.add("modal-field-full");
+  if (field.type === "note") {
+    // Une phrase à lire : ni champ, ni titre de section (qui s'écrit en
+    // capitales et ne convient qu'à un mot ou deux).
+    const note = document.createElement("p");
+    note.className = "modal-note";
+    note.textContent = field.label || "";
+    container.appendChild(note);
+    return;
+  }
 
-    const span = document.createElement("span");
-    span.className = "modal-label";
-    span.textContent = field.label;
-    wrap.appendChild(span);
-
+  if (field.type === "checklist") {
+    // Une liste de cases n'est pas un champ de saisie : elle a son propre
+    // conteneur, et sa valeur se relit dans le DOM au moment d'envoyer.
+    const bloc = document.createElement("div");
+    bloc.className = "field modal-field modal-field-full modal-checklist";
+    const titre = document.createElement("span");
+    titre.className = "modal-label";
+    titre.textContent = field.label || "";
+    bloc.appendChild(titre);
     if (field.hint) {
       const hint = document.createElement("span");
       hint.className = "modal-hint";
       hint.textContent = field.hint;
-      wrap.appendChild(hint);
+      bloc.appendChild(hint);
     }
-
-    let input;
-    if (field.type === "textarea") {
-      input = document.createElement("textarea");
-      input.rows = field.rows || 3;
-    } else if (field.type === "select") {
-      input = document.createElement("select");
-      for (const opt of field.options || []) {
-        const o = document.createElement("option");
-        o.value = opt.value;
-        o.textContent = opt.label;
-        if (String(opt.value) === String(field.value ?? "")) o.selected = true;
-        input.appendChild(o);
+    const ul = document.createElement("ul");
+    ul.className = "modal-checklist-list";
+    for (const opt of field.options || []) {
+      const li = document.createElement("li");
+      const lab = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = String(opt.value);
+      cb.checked = !!opt.checked;
+      cb.disabled = !!opt.disabled;
+      cb.dataset.checklist = field.name;
+      const nom = document.createElement("span");
+      nom.className = "modal-checklist-name";
+      nom.textContent = opt.label;
+      lab.appendChild(cb);
+      lab.appendChild(nom);
+      li.appendChild(lab);
+      if (opt.hint) {
+        const h = document.createElement("span");
+        h.className = "modal-checklist-hint";
+        h.textContent = opt.hint;
+        li.appendChild(h);
       }
-    } else {
-      input = document.createElement("input");
-      input.type = field.type || "text";
-      // Liste de suggestions : on propose ce qui existe sans interdire de
-      // saisir autre chose — taper un identifiant de mémoire n'a pas de sens.
-      if (Array.isArray(field.datalist) && field.datalist.length) {
-        const dl = document.createElement("datalist");
-        dl.id = `modal-list-${field.name}`;
-        for (const opt of field.datalist) {
-          const o = document.createElement("option");
-          o.value = String(opt.value ?? opt);
-          if (opt.label && opt.label !== opt.value) o.label = opt.label;
-          dl.appendChild(o);
-        }
-        input.setAttribute("list", dl.id);
-        wrap.appendChild(dl);
-      }
+      ul.appendChild(li);
     }
-    input.id = `modal-field-${field.name}`;
-    input.name = field.name;
-    if (field.type !== "select") {
-      input.value = field.value || "";
-    }
-    input.placeholder = field.placeholder || "";
-    if (field.required) input.required = true;
-    if (field.maxlength) input.maxLength = field.maxlength;
-    if (field.pattern) input.pattern = field.pattern;
-    if (field.autocomplete) input.autocomplete = field.autocomplete;
-    wrap.appendChild(input);
-    container.appendChild(wrap);
+    bloc.appendChild(ul);
+    container.appendChild(bloc);
+    return;
   }
+
+  const wrap = document.createElement("label");
+  wrap.className = "field modal-field";
+  if (field.full) wrap.classList.add("modal-field-full");
+
+  const span = document.createElement("span");
+  span.className = "modal-label";
+  span.textContent = field.label;
+  wrap.appendChild(span);
+
+  if (field.hint) {
+    const hint = document.createElement("span");
+    hint.className = "modal-hint";
+    hint.textContent = field.hint;
+    wrap.appendChild(hint);
+  }
+
+  let input;
+  if (field.type === "textarea") {
+    input = document.createElement("textarea");
+    input.rows = field.rows || 3;
+  } else if (field.type === "select") {
+    input = document.createElement("select");
+    const options = field.options || [];
+    // Ce que le navigateur retient : l'option demandée, sinon la première.
+    const choisie =
+      options.find((opt) => String(opt.value) === String(field.value ?? "")) || options[0];
+    for (const opt of options) {
+      const o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt === choisie) o.selected = true;
+      input.appendChild(o);
+    }
+    if (choisie) input.value = String(choisie.value);
+  } else {
+    input = document.createElement("input");
+    input.type = field.type || "text";
+    // Liste de suggestions : on propose ce qui existe sans interdire de
+    // saisir autre chose — taper un identifiant de mémoire n'a pas de sens.
+    if (Array.isArray(field.datalist) && field.datalist.length) {
+      const dl = document.createElement("datalist");
+      dl.id = `modal-list-${field.name}`;
+      for (const opt of field.datalist) {
+        const o = document.createElement("option");
+        o.value = String(opt.value ?? opt);
+        if (opt.label && opt.label !== opt.value) o.label = opt.label;
+        dl.appendChild(o);
+      }
+      input.setAttribute("list", dl.id);
+      wrap.appendChild(dl);
+    }
+  }
+  input.id = `modal-field-${field.name}`;
+  input.name = field.name;
+  if (field.type !== "select") {
+    input.value = field.value || "";
+  }
+  input.placeholder = field.placeholder || "";
+  if (field.required) input.required = true;
+  if (field.maxlength) input.maxLength = field.maxlength;
+  if (field.pattern) input.pattern = field.pattern;
+  if (field.autocomplete) input.autocomplete = field.autocomplete;
+  wrap.appendChild(input);
+  container.appendChild(wrap);
+  saisies.set(field.name, input);
+  valeurs.set(field.name, String(input.value ?? ""));
+}
+
+/** Montre la modale une fois ses champs posés, et met le focus sur le premier. */
+function finirOuverture(container) {
   $("modal-error").hidden = true;
   const backdrop = $("modal-backdrop");
   backdrop.hidden = false;
@@ -249,8 +345,11 @@ async function onModalSubmit(state, ev) {
   if (!modal?.onSubmit) return;
   const form = $("modal-form");
   const data = {};
-  for (const field of modal.fields) {
-    if (field.type === "section" || !field.name) continue;
+  // Un champ masqué ne s'envoie pas, même s'il a gardé une valeur.
+  const visibles = champsVisibles(modal.fields, (nom) => form.elements[nom]?.value);
+  for (const [i, field] of modal.fields.entries()) {
+    if (field.type === "section" || field.type === "note" || !field.name) continue;
+    if (!visibles[i]) continue;
     if (field.type === "checklist") {
       data[field.name] = [
         ...form.querySelectorAll(`input[data-checklist="${field.name}"]:checked`),

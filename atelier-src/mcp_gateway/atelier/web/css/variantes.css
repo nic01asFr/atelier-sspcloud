@@ -1,0 +1,200 @@
+/* Les variantes d'outil (lot 6) : la fiche d'une variante, le bandeau « obsolète », les réglages de la modale.
+   Couleurs : uniquement les jetons de jetons.css. Lisible de 320 px à 1440 px : le tableau se replie en fiches
+   empilées quand la place manque, rien ne déborde, et chaque bouton fait 40 px au moins. */
+
+.variante-fiche {
+  min-width: 0;
+}
+
+.variante-fiche,
+.variante-fiche *,
+.variante-obsolete,
+.variante-obsolete * {
+  overflow-wrap: anywhere;
+}
+
+/* ── Le tableau des paramètres ───────────────────────────────────── */
+
+.variante-table-enveloppe {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.variante-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-s);
+  table-layout: auto;
+}
+
+.variante-table th {
+  padding: var(--esp-2) var(--esp-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--texte-3);
+}
+
+.variante-table td {
+  padding: var(--esp-2) var(--esp-3);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--texte-1);
+}
+
+.variante-source {
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+}
+
+.variante-obligatoire {
+  display: inline-block;
+  margin-left: var(--esp-2);
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--rayon-1);
+  background: var(--info-fond);
+  color: var(--info-texte);
+  font-size: var(--t-xs);
+}
+
+/* Le mode se lit dans le texte ; le trait à gauche n'est qu'un repère de plus. */
+.variante-ligne-expose td:first-child {
+  box-shadow: inset 3px 0 0 var(--info);
+}
+
+.variante-ligne-fixe td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.variante-ligne-cache td:first-child {
+  box-shadow: inset 3px 0 0 var(--texte-3);
+}
+
+.variante-mode {
+  font-weight: 500;
+}
+
+.variante-description,
+.variante-defaut,
+.variante-secret,
+.variante-cachee {
+  color: var(--texte-2);
+}
+
+.variante-cachee,
+.variante-secret {
+  font-style: italic;
+}
+
+/* ── Le bandeau « obsolète » ─────────────────────────────────────── */
+
+.variante-obsolete {
+  min-width: 0;
+  margin: 0 0 var(--esp-4);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--attention);
+  border-left-width: 4px;
+  border-radius: var(--rayon-2);
+  background: var(--attention-fond);
+  color: var(--attention-texte);
+}
+
+.variante-obsolete-titre {
+  margin: 0 0 var(--esp-1);
+  font-size: var(--t-m);
+}
+
+.variante-obsolete p {
+  margin: 0 0 var(--esp-2);
+}
+
+.variante-differences {
+  margin: 0 0 var(--esp-2);
+  padding-left: var(--esp-5);
+}
+
+.variante-refus {
+  margin: 0 0 var(--esp-3);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--erreur);
+  border-radius: var(--rayon-2);
+  background: var(--erreur-fond);
+  color: var(--erreur-texte);
+}
+
+.variante-refus p {
+  margin: 0 0 var(--esp-1);
+  font-weight: 500;
+}
+
+.variante-obsolete .btn-sm,
+.variante-obsolete .primary.btn-sm {
+  min-height: 40px;
+  padding-inline: 0.9rem;
+}
+
+/* Le bouton « Lancer » fermé d'une variante obsolète garde sa place, dit par son infobulle. */
+.agent-head-actions button:disabled {
+  cursor: not-allowed;
+}
+
+/* ── Écrans étroits : un paramètre devient une fiche ─────────────── */
+
+@media (max-width: 720px) {
+  .variante-table,
+  .variante-table tbody,
+  .variante-table tr,
+  .variante-table td {
+    display: block;
+    width: 100%;
+  }
+
+  /* L'en-tête se retire de l'écran sans disparaître pour les lecteurs d'écran. */
+  .variante-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .variante-table tr {
+    margin-bottom: var(--esp-3);
+    border: 1px solid var(--line);
+    border-radius: var(--rayon-2);
+    background: var(--surface-2);
+  }
+
+  .variante-table td {
+    display: flex;
+    flex-direction: column;
+    gap: var(--esp-1);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .variante-table td:last-child {
+    border-bottom: none;
+  }
+
+  .variante-table .variante-obligatoire {
+    align-self: flex-start;
+    margin-left: 0;
+  }
+
+  .variante-table td:empty {
+    display: none;
+  }
+
+  .variante-table td::before {
+    content: attr(data-label);
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--texte-3);
+  }
+
+  .variante-obsolete .btn-sm {
+    width: 100%;
+  }
+}

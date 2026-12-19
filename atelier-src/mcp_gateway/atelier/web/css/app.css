@@ -1146,6 +1146,13 @@ button:disabled {
   border-top: none;
 }
 
+.modal-note {
+  margin: 0 0 0.6rem;
+  font-size: var(--t-base);
+  line-height: 1.45;
+  color: var(--text);
+}
+
 .modal-field {
   margin-bottom: 0.9rem;
 }
@@ -6438,4 +6445,54 @@ li[role="button"]:focus-visible {
 
 .banner-version-recharger {
   flex: none;
+}
+
+/* Exécutions d'une composition : la liste, et la chronologie d'une exécution ouverte. */
+.composition-execution {
+  align-items: center;
+}
+
+.composition-execution .mcp-badge {
+  flex: none;
+}
+
+.composition-execution > .ghost {
+  flex: none;
+}
+
+.composition-execution-detail {
+  list-style: none;
+  padding: 0.4rem 0.65rem 0.65rem;
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--bg);
+}
+
+.execution-chrono-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.execution-chrono-liste li {
+  display: flex;
+  gap: 0.75rem;
+  font-size: var(--t-xs);
+  line-height: 1.5;
+}
+
+.execution-chrono-heure {
+  flex: none;
+  min-width: 9.5rem;
+  color: var(--texte-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.execution-chrono-texte {
+  min-width: 0;
+  word-break: break-word;
 }

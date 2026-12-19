@@ -132,6 +132,9 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
 
     app.state.tools_change_tracker = ToolsChangeTracker()
     app.state.compositions = CompositionService(app.state.db, composition_tool_call)
+    brancher_l_annonce_des_outils(app)
+    brancher_le_planificateur(app)
+    brancher_les_pods(app)
     app.state.upstream_status: dict[str, str] = {"status": "probing"}
     # Les verbes de l'Atelier — conduire une conversation — servis par la même
     # porte que le pool. Ils tiennent aux magasins du service, que seul ce
@@ -174,17 +177,57 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
         app.state.upstream_status = await app.state.pool.startup()
         # Les exécutions dont l'agent a fini pendant l'arrêt : après la
         # connexion des serveurs, que leurs étapes suivantes appellent.
+        # Les runs que l'arrêt a laissés « en cours » : repris à l'étape suivante,
+        # ou en attente de confirmation si l'arrêt est tombé pendant un appel.
+        try:
+            await app.state.compositions.reprendre_apres_redemarrage()
+        except Exception:  # noqa: BLE001 — le démarrage continue
+            log.exception("runs interrompus non relus au démarrage")
+        try:
+            app.state.compositions.purger()
+        except Exception:  # noqa: BLE001 — le démarrage continue
+            log.exception("purge des anciens runs ignorée")
         try:
             await app.state.compositions.reprendre_les_agents_finis()
         except Exception:  # noqa: BLE001 — le démarrage continue
             log.exception("attentes d'agent non relues au démarrage")
+        # Après la reprise des runs interrompus : le planificateur ne doit pas
+        # reprendre à l'échéance un run que le redémarrage vient de relire.
+        app.state.planificateur.demarrer()
         from mcp_gateway.atelier.mcp_sync import noter_les_sondes
         await asyncio.to_thread(noter_les_sondes, atelier_settings, app.state.upstream_status)
 
     asyncio.create_task(_probe())
 
 
+def brancher_le_planificateur(app: Any) -> None:
+    """Ce qui reprend un run seul : échéances, jobs à interroger, demandes expirées."""
+    from mcp_gateway.compositions.planificateur import Planificateur
+
+    app.state.planificateur = Planificateur(app.state.compositions)
+
+
+def brancher_l_annonce_des_outils(app: Any) -> None:
+    """Activer ou retirer une composition change la liste des outils : les clients le savent par listChanged."""
+    app.state.compositions.a_la_liste_des_outils_changee = app.state.tools_change_tracker.bump
+
+
+def brancher_les_pods(app: Any) -> None:
+    """Les pods de l'Onyxia au service des compositions : réveil d'un service, slot GPU.
+
+    Les appels passent par le pool amont, non par le routeur MCP : c'est le
+    moteur qui agit, pour une étape que la personne a déclarée et, quand elle
+    engage, confirmée (aperçu des engagements).
+    """
+    from mcp_gateway.atelier.pods_onyxia import PodsOnyxia
+
+    app.state.compositions.brancher_les_pods(PodsOnyxia(app.state.pool.call))
+
+
 async def gateway_shutdown(app: FastAPI) -> None:
+    planificateur = getattr(app.state, "planificateur", None)
+    if planificateur is not None:
+        await planificateur.arreter()
     pool = getattr(app.state, "pool", None)
     if pool:
         await pool.shutdown()

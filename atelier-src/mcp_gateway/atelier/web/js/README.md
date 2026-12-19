@@ -12,9 +12,20 @@ js/
     router.js            # ?view=&slug=&session=
   ui/
     context-menu.js
-    modal.js
+    modal.js             # modales formulaire ; `showWhen: {name, value|values}` montre ou masque un champ selon la valeur d'un autre
+    executions.js        # libellés, liste et chronologie des exécutions de compositions
+    cartes-de-pause.js   # une carte par type de pause (question, approbation, attente, pod, agent, fille)
+    file-du-gpu.js       # la file d'attente du GPU
+    engagements.js       # la fenêtre des engagements à confirmer
+    tool-variant.js      # la modale « Personnaliser un outil » : un mode par paramètre (exposé, fixé, caché), le corps envoyé au serveur
+    variante-fiche.js    # la fiche d'une variante (tableau des paramètres), la pastille et le bandeau « obsolète », « Reconfirmer »
+    zone-executions.js   # la zone « Exécutions » : bandeau, filtres, état de la veille, focus
+    empreinte-lecture.js # signature d'une lecture, sans les champs qui bougent seuls (évite de redessiner)
+    compositeur/         # le compositeur : définition, références, conditions, formulaires par type d'étape,
+                         # vérification en direct, essai d'une étape (voir views/composition-builder.js)
   services/
     catalog.js           # refresh projects/sessions/mcp
+    veille-executions.js # relecture des exécutions affichées (4 s / 15 s), minuterie injectable
     vscode.js            # handoff VS Code
   views/
     shell.js             # login/hub, onglets, dispatch

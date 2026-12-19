@@ -399,4 +399,190 @@ function modaleConnecteur(banc, onSubmit, { nom = "grist", url = "https://grist.
   );
 }
 
+{
+  // Un champ « note » est une phrase à lire, pas une étiquette de section :
+  // il ne prend pas la casse haute des titres de section, qui rend une phrase
+  // illisible (les engagements d'une composition s'y affichaient en capitales).
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Confirmer les engagements",
+    submitLabel: "Confirmer",
+    fields: [{ type: "note", label: "Étape « animer » — Fait passer le GPU au projet « h3video »." }],
+    onSubmit: () => {},
+  });
+  const note = banc.champs.descendants().find((n) => n.classList && n.classList.contains("modal-note"));
+  verifier(!!note, "une note s'affiche avec sa propre classe");
+  egal(note && note.textContent, "Étape « animer » — Fait passer le GPU au projet « h3video ».", "et garde son texte tel quel");
+  verifier(!banc.champs.descendants().some((n) => n.classList && n.classList.contains("modal-section")), "elle n'est pas une section en capitales");
+}
+
+
+// ── 6. Montrer ou masquer un champ selon la valeur d'un autre ────────────
+//
+// La modale des variantes d'outil en dépend : un paramètre fixé demande sa
+// valeur, un paramètre exposé demande son nom. Ce qui n'est pas montré n'est
+// ni validé (un champ obligatoire masqué ne doit pas bloquer l'envoi) ni
+// envoyé (il ne doit pas fuir dans les données).
+
+function champDe(banc, nom) {
+  return banc.champs.descendants().find((n) => n.name === nom);
+}
+const blocDe = (banc, nom) => champDe(banc, nom).parentNode;
+
+function changer(champ, valeur) {
+  champ.value = valeur;
+  champ.dispatchEvent(new EvenementSimule("change", { bubbles: true }));
+}
+
+function modaleAConditions(banc, onSubmit = () => {}) {
+  openModal(banc.state, {
+    title: "Régler",
+    fields: [
+      {
+        name: "mode",
+        label: "Mode",
+        type: "select",
+        value: "expose",
+        options: [
+          { value: "expose", label: "Exposé" },
+          { value: "fixe", label: "Fixé" },
+          { value: "cache", label: "Caché" },
+        ],
+      },
+      { name: "nom", label: "Nom", value: "projet", required: true, showWhen: { name: "mode", value: "expose" } },
+      {
+        name: "valeur",
+        label: "Valeur",
+        value: "",
+        required: true,
+        showWhen: { name: "mode", values: ["fixe", "cache"] },
+      },
+      { type: "section", label: "Réglage imposé", showWhen: { name: "mode", values: ["fixe", "cache"] } },
+      { type: "note", label: "Rappel pour l'exposé", showWhen: { name: "mode", value: "expose" } },
+    ],
+    onSubmit,
+  });
+}
+
+{
+  const banc = monterBanc();
+  modaleAConditions(banc);
+  verifier(blocDe(banc, "nom").hidden === false, "un champ dont la condition tient est montré");
+  verifier(blocDe(banc, "valeur").hidden === true, "un champ dont la condition ne tient pas est masqué");
+  verifier(blocDe(banc, "mode").hidden === false, "un champ sans condition est toujours montré");
+  verifier(champDe(banc, "valeur").disabled === true, "un champ masqué est désactivé : le navigateur ne le valide pas");
+  verifier(champDe(banc, "nom").disabled === false, "un champ montré reste actif");
+  const section = banc.champs.descendants().find((n) => n.classList.contains("modal-section"));
+  verifier(section.hidden === true, "une section peut aussi dépendre d'un champ");
+  const note = banc.champs.descendants().find((n) => n.classList.contains("modal-note"));
+  verifier(note.hidden === false, "et une note");
+
+  changer(champDe(banc, "mode"), "fixe");
+  verifier(blocDe(banc, "valeur").hidden === false, "le changement du champ de commande montre le champ lié (liste de valeurs)");
+  verifier(champDe(banc, "valeur").disabled === false, "et le réactive");
+  verifier(blocDe(banc, "nom").hidden === true, "il masque celui qui ne s'applique plus");
+  verifier(section.hidden === false && note.hidden === true, "sections et notes suivent aussi");
+
+  changer(champDe(banc, "mode"), "cache");
+  verifier(blocDe(banc, "valeur").hidden === false, "la liste de valeurs en accepte plusieurs");
+
+  changer(champDe(banc, "mode"), "expose");
+  verifier(blocDe(banc, "valeur").hidden === true, "revenir au premier mode remasque le champ");
+}
+
+{
+  // La condition sur `value` seul compare la valeur exacte, pas une partie.
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Exact",
+    fields: [
+      { name: "a", label: "A", value: "fixe" },
+      { name: "b", label: "B", showWhen: { name: "a", value: "fix" } },
+    ],
+    onSubmit: () => {},
+  });
+  verifier(blocDe(banc, "b").hidden === true, "la comparaison est exacte, pas par préfixe");
+}
+
+{
+  // L'envoi : les champs masqués ne partent pas, même renseignés.
+  const banc = monterBanc();
+  let recu = null;
+  modaleAConditions(banc, (data) => {
+    recu = data;
+  });
+  changer(champDe(banc, "mode"), "fixe");
+  champDe(banc, "valeur").value = "  42  ";
+  champDe(banc, "nom").value = "reste-en-coulisse";
+  soumettre(banc);
+  await tour();
+  egal(recu, { mode: "fixe", valeur: "42" }, "seuls les champs montrés sont envoyés, et rognés comme les autres");
+
+  const banc2 = monterBanc();
+  let recu2 = null;
+  modaleAConditions(banc2, (data) => {
+    recu2 = data;
+  });
+  soumettre(banc2);
+  await tour();
+  egal(recu2, { mode: "expose", nom: "projet" }, "au premier mode, c'est la valeur qui reste en coulisse");
+}
+
+{
+  // Une condition qui renvoie à un champ lui-même masqué : le masquage se propage.
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Chaîne",
+    fields: [
+      { name: "a", label: "A", type: "select", value: "non", options: [{ value: "non", label: "non" }, { value: "oui", label: "oui" }] },
+      { name: "b", label: "B", value: "oui", showWhen: { name: "a", value: "oui" } },
+      { name: "c", label: "C", value: "", showWhen: { name: "b", value: "oui" } },
+    ],
+    onSubmit: () => {},
+  });
+  verifier(blocDe(banc, "b").hidden === true, "B est masqué quand A ne le commande pas");
+  verifier(blocDe(banc, "c").hidden === true, "C reste masqué : B, qui le commande, ne se voit pas, même si sa valeur convient");
+  changer(champDe(banc, "a"), "oui");
+  verifier(blocDe(banc, "c").hidden === false, "montrer A montre B puis C");
+}
+
+{
+  // Une condition qui nomme un champ absent ne casse rien : le champ reste masqué.
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Orpheline",
+    fields: [{ name: "x", label: "X", showWhen: { name: "inconnu", value: "1" } }],
+    onSubmit: () => {},
+  });
+  verifier(blocDe(banc, "x").hidden === true, "une condition sur un champ absent masque le champ");
+}
+
+{
+  // La saisie libre (frappe au clavier) déclenche aussi la mise à jour.
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Frappe",
+    fields: [
+      { name: "a", label: "A", value: "" },
+      { name: "b", label: "B", showWhen: { name: "a", value: "ok" } },
+    ],
+    onSubmit: () => {},
+  });
+  verifier(blocDe(banc, "b").hidden === true, "masqué au départ");
+  const a = champDe(banc, "a");
+  a.value = "ok";
+  a.dispatchEvent(new EvenementSimule("input", { bubbles: true }));
+  verifier(blocDe(banc, "b").hidden === false, "montré dès la frappe");
+}
+
+{
+  // Une modale rouverte repart de ses propres conditions.
+  const banc = monterBanc();
+  modaleAConditions(banc);
+  changer(champDe(banc, "mode"), "fixe");
+  closeModal(banc.state);
+  modaleAConditions(banc);
+  verifier(blocDe(banc, "valeur").hidden === true, "la modale suivante ne garde pas l'état de la précédente");
+}
+
 bilan("modale");

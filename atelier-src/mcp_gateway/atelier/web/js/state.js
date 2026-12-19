@@ -156,6 +156,25 @@ export function createState() {
     // Résultat de la dernière exécution lancée depuis l'écran : on lançait
     // sans rien montrer d'autre qu'un mot d'état.
     compositionRun: null,
+    // Le refus d'une reconfirmation de variante : `{id, message, problemes}`, ou null.
+    reconfirmation: null,
+    // Les exécutions de la composition ouverte (null tant qu'on les lit), et celle dont on lit la chronologie.
+    compositionRuns: null,
+    compositionRunOuvert: null,
+    // Lot 5 : vérification du brouillon, résultats d'essai par étape, vue d'ensemble des exécutions.
+    compositionVerification: null,
+    compositionEchantillons: {},
+    executionsGlobales: null,
+    executionsFiltre: { status: "", composition_id: "" },
+    fileDuGpu: null,
+    veilleExecutions: { lue_a: null, erreur: "", active: false },
+    // Ce que la personne a saisi dans une carte de pause sans l'envoyer, par exécution : une relecture de
+    // l'écran ne doit jamais l'effacer. Les erreurs rendues par le serveur, les envois en cours et les
+    // attentes acceptées (« continuer d'attendre ») se rangent de la même façon.
+    pauseSaisies: {},
+    pauseErreurs: {},
+    pauseEnvoi: {},
+    pauseAcquittees: {},
     // Composition ouverte dans l'onglet Connecteurs.
     compositions: [],
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
@@ -411,12 +430,83 @@ export function setSelectedCompositionId(state, id) {
   state.selectedCompositionId = id || null;
 }
 
+/** Le refus du serveur à « Reconfirmer » : le message et ce qui ne s'accorde plus. */
+export function setReconfirmation(state, refus) {
+  state.reconfirmation = refus || null;
+}
+
 export function setCompositionRun(state, run) {
   state.compositionRun = run;
 }
 
+export function setCompositionRuns(state, runs) {
+  state.compositionRuns = Array.isArray(runs) ? runs : null;
+}
+
+export function setCompositionRunOuvert(state, run) {
+  state.compositionRunOuvert = run || null;
+}
+
 export function setCompositionDraft(state, draft) {
   state.compositionDraft = draft;
+}
+
+/** Le verdict du serveur sur le brouillon : `{ok, errors}`, ou null tant qu'il n'a pas répondu. */
+export function setCompositionVerification(state, verdict) {
+  state.compositionVerification = verdict || null;
+}
+
+/** Ce que chaque étape a réellement rendu à l'essai, par identifiant d'étape. */
+export function setCompositionEchantillons(state, echantillons) {
+  state.compositionEchantillons = echantillons && typeof echantillons === "object" ? echantillons : {};
+}
+
+export function setExecutionsGlobales(state, runs) {
+  state.executionsGlobales = Array.isArray(runs) ? runs : null;
+}
+
+export function setExecutionsFiltre(state, filtre) {
+  state.executionsFiltre = { status: "", composition_id: "", ...(filtre || {}) };
+}
+
+export function setFileDuGpu(state, file) {
+  state.fileDuGpu = file || null;
+}
+
+/** La veille de l'écran : quand la dernière lecture a réussi, et la dernière erreur. */
+export function setVeilleExecutions(state, veille) {
+  state.veilleExecutions = { lue_a: null, erreur: "", active: false, ...(veille || {}) };
+}
+
+/** Retient la saisie d'un champ d'une carte de pause, pour qu'un redessin la restitue. */
+export function setPauseSaisie(state, runId, champ, valeur) {
+  state.pauseSaisies = { ...state.pauseSaisies, [runId]: { ...(state.pauseSaisies[runId] || {}), [champ]: valeur } };
+}
+
+/** Oublie la saisie d'une exécution : elle est partie, ou n'a plus lieu d'être. */
+export function viderPauseSaisies(state, runId) {
+  const { [runId]: _oubliee, ...reste } = state.pauseSaisies;
+  state.pauseSaisies = reste;
+}
+
+/** Le message que le serveur a rendu en refusant une réponse ; vide pour l'effacer. */
+export function setPauseErreur(state, runId, message) {
+  const reste = { ...state.pauseErreurs };
+  if (message) reste[runId] = message;
+  else delete reste[runId];
+  state.pauseErreurs = reste;
+}
+
+export function setPauseEnvoi(state, runId, enCours) {
+  const reste = { ...state.pauseEnvoi };
+  if (enCours) reste[runId] = true;
+  else delete reste[runId];
+  state.pauseEnvoi = reste;
+}
+
+/** « Continuer d'attendre » : la personne a vu l'attente et la laisse courir. */
+export function acquitterPause(state, runId) {
+  state.pauseAcquittees = { ...state.pauseAcquittees, [runId]: true };
 }
 
 export function setConnectorPanel(state, panel) {

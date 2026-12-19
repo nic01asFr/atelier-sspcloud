@@ -20,8 +20,18 @@ async function parseError(res) {
   } catch {
     /* ignore */
   }
-  const err = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  // Un détail structuré qui porte un message (`{message, problemes}`, `{message,
+  // obsolete}`, `{message, ecarts}`) : la personne lit ce message, pas du JSON.
+  // Le détail entier reste joint à l'erreur pour qui veut en montrer le reste.
+  const message =
+    typeof detail === "string"
+      ? detail
+      : detail && typeof detail.message === "string" && detail.message
+        ? detail.message
+        : JSON.stringify(detail);
+  const err = new Error(message);
   err.status = res.status;
+  if (detail && typeof detail === "object") err.detail = detail;
   throw err;
 }
 
@@ -1145,7 +1155,11 @@ export async function getComposition(token, id) {
   return res.json();
 }
 
-/** action : promote | demote | validate | execute */
+/**
+ * action : promote | demote | validate | execute.
+ * `execute` et `promote` peuvent rendre `{status: "confirmation_requise", ...}` au lieu d'agir :
+ * le corps de l'appel suivant porte alors `confirmation` = le jeton rendu.
+ */
 export async function actOnComposition(token, id, action, body) {
   const res = await fetch(
     `/v1/compositions/${encodeURIComponent(id)}/${action}`,
@@ -1155,6 +1169,55 @@ export async function actOnComposition(token, id, action, body) {
       body: body ? JSON.stringify(body) : undefined,
     }
   );
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Les exécutions de compositions, les plus récentes d'abord ; filtrables par composition et statut. */
+export async function listCompositionRuns(token, { composition_id, status, limit } = {}) {
+  const q = new URLSearchParams();
+  if (composition_id) q.set("composition_id", composition_id);
+  if (status) q.set("status", status);
+  if (limit) q.set("limit", String(limit));
+  const suite = q.toString() ? `?${q}` : "";
+  const res = await fetch(`/v1/composition-runs${suite}`, { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Une exécution, avec sa chronologie. */
+export async function getCompositionRun(token, runId) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}`, {
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Annule une exécution en attente ou en cours. */
+export async function cancelCompositionRun(token, runId, raison) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/cancel`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ raison: raison || "" }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Relance une exécution interrompue ou en échec ; `confirmer` rejoue une étape incertaine.
+ * Une relance qui engage le quota rend `{status: "confirmation_requise", jeton, engagements}` :
+ * on la rappelle alors avec `confirmation` = ce jeton.
+ */
+export async function retryCompositionRun(token, runId, { depuis, confirmer, confirmation } = {}) {
+  const corps = { depuis: depuis || "etape", confirmer: !!confirmer };
+  if (confirmation) corps.confirmation = confirmation;
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/retry`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(corps),
+  });
   if (!res.ok) await parseError(res);
   return res.json();
 }
@@ -1200,12 +1263,84 @@ export async function updateComposition(token, compId, body) {
   return res.json();
 }
 
-/** Enregistre une variante d'outil aux parametres figes. */
+/**
+ * Vérifie un brouillon sans rien écrire : `{ok, errors}`, avec les messages
+ * que l'enregistrement donnerait. Appelée pendant la saisie.
+ */
+export async function verifierComposition(token, corps) {
+  const res = await fetch("/v1/compositions/verifier", {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(corps),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Appelle l'outil d'une étape seule, pour voir ce qu'il rend.
+ * `{etape, entrees, etapes, confirmer}` -> `{status: ok|echec|confirmation_requise, ...}`.
+ */
+export async function essayerEtape(token, corps) {
+  const res = await fetch("/v1/compositions/essayer-etape", {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(corps),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Répond à une pause : `{approved, reason}` pour une approbation, la valeur saisie pour une question. */
+export async function reprendreExecution(token, runId, reponse) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/resume`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ response: reponse }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** La file d'attente du GPU et ce que les exécutions tiennent : `{file, ressources}`. */
+export async function fileDuGpu(token) {
+  const res = await fetch("/v1/composition-gpu", { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Libère le slot GPU pour une exécution en file. Décision de la personne seule. */
+export async function libererLeDetenteur(token, runId) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/liberer-le-detenteur`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Enregistre une variante d'outil, réglée paramètre par paramètre :
+ * `{tool, name, description, modes}`. Rend `{id, tool, composition, validation, avertissements}`.
+ */
 export async function createToolVariant(token, body) {
   const res = await fetch("/v1/mcp/tool-variants", {
     method: "POST",
     headers: jsonHeaders(token),
     body: JSON.stringify(body),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Remet une variante obsolète à jour de son outil, si elle s'y accorde encore.
+ * Sinon 409 : `err.detail` porte `{message, problemes}` et rien n'est écrit.
+ */
+export async function reconfirmerLaSource(token, id) {
+  const res = await fetch(`/v1/compositions/${encodeURIComponent(id)}/reconfirmer-la-source`, {
+    method: "POST",
+    headers: jsonHeaders(token),
   });
   if (!res.ok) await parseError(res);
   return res.json();

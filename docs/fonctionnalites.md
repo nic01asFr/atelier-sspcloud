@@ -604,7 +604,70 @@ agents, projet par projet, avec leurs secrets par référence.
 **La personne** (vue Connecteurs) : ajouter, sonder, activer, décrire un connecteur ; voir ses
 outils ; « Accorder un secret » (liste des **noms** de `~/work/.secrets/`, jamais une valeur) ;
 choisir les connecteurs d'un projet ou d'une conversation ; créer des **compositions** (plusieurs
-outils enchaînés, `${input.x}` et `${etape.champ}`), les tester et les promouvoir.
+outils enchaînés, `${input.x}` et `${etape.champ}`), les tester et les promouvoir. Le détail d'une
+composition liste ses **exécutions** : leur statut (en cours, en attente, terminée, échouée,
+annulée, **interrompue**), leur chronologie étape par étape avec les durées, et deux gestes,
+**Annuler** (un appel d'outil déjà parti va à son terme) et **Relancer** (à l'étape qui a manqué ;
+si l'Atelier s'est arrêté pendant l'appel d'un outil, l'étape est *incertaine* et la relance
+demande d'abord confirmation). Un run arrêté entre deux étapes par un redémarrage repart seul ;
+les runs terminés depuis plus de 90 jours sont purgés ; les images d'un résultat vivent dans
+`runs/<run>/` à côté de la base, pas dans l'état du run.
+
+**Attendre sans rester planté là.** Un planificateur (une tâche de l'Atelier, toutes les 5 s)
+reprend seul les attentes de durée échues, interroge les jobs qu'une étape `wait_until.poll`
+attend (outil de statut, `done_when`, `failed_when`, `every_seconds`, `max_seconds`,
+`max_errors`) et fait échouer les demandes dont l'étape a déclaré `ttl_seconds` : sans ce délai
+déclaré, une question reste posée aussi longtemps qu'il le faut. Une attente conduite par le
+moteur (job, pod, agent) ne fait pas sonner le téléphone : elle ne demande rien à la personne.
+
+**Mobiliser un pod.** Une étape d'outil peut déclarer `reveil` (un service qui dort, désigné par
+le chemin de son `<nom>.service.yml`) et `gpu` (le slot GPU unique, par projet). Le moteur
+réveille le service, bascule le GPU **sans préempter personne** et, si un autre projet tient le
+slot, met le run **en file d'attente** : il attend, suspendu, et passe dans l'ordre d'arrivée.
+Après `alerte_apres_s` (10 min par défaut) la personne est prévenue, et peut continuer
+d'attendre, **libérer le détenteur** quand l'Atelier le gère (jamais un détenteur externe) ou
+annuler. Un service non déployé n'est jamais déployé seul : le run attend la décision de la
+personne et reprend dès que le service répond. **Ce que le run a pris, il le rend** dans tous les
+cas de fin (réussite, échec, annulation) ; ce qu'il a trouvé déjà tenu, il n'y touche pas ; deux
+runs d'un même projet ne se coupent pas le slot. Un run mort ou interrompu rend son slot après
+`bail_s` (15 min). Les routes `/v1/composition-gpu` (la file) et
+`/v1/composition-runs/<id>/liberer-le-detenteur` servent l'écran.
+
+**Engagements.** Prendre le GPU engage le quota : une composition qui le fait rend d'abord un
+**aperçu** (ce qu'elle engage) et un jeton (dix minutes, une fois, pour ces entrées) ; elle ne part
+qu'avec `confirmation`. Promue en production, elle fait approuver ses engagements une fois, à la
+promotion. Au plus 20 runs occupent le moteur en même temps (réponse 429 au-delà) ; les runs qui
+attendent la personne ne comptent pas.
+
+**Mener une composition sans l'écran.** L'Assistant et les clients distants disposent de huit outils :
+`gateway_save_composition` (toutes les étapes : outil, question, approbation, attente, agent ; enregistre en
+brouillon et rend ce qui empêcherait encore de l'activer), `gateway_validate_composition` (vérifie sans rien
+changer, outils hors de son périmètre compris), `gateway_run_composition` (la réponse dit où suivre l'exécution
+et ce qu'elle attend), `gateway_composition_run_status` (étape courante, temps écoulé, prochain contrôle),
+`gateway_composition_runs` (liste filtrée), `gateway_resume_composition`, `gateway_cancel_composition` et
+`gateway_retry_composition_run`. Une approbation se déclare `reponse_par` : « personne » (défaut) ou
+« personne_ou_agent » ; un assistant ne répond pas à une approbation réservée à la personne, qui répond depuis
+l'Atelier. Deux compositions ne peuvent pas prendre le même nom d'outil, et activer ou retirer une composition
+prévient les clients que la liste des outils a changé.
+
+**Composer plus : conditions, boucles, sous-compositions.** Toute étape accepte `when` (un chemin et un
+opérateur : `equals`, `in`, `exists`, `lt`, `lte`, `gt`, `gte`, `not`) : elle n'a lieu que si la condition tient,
+sinon elle est ignorée et le run continue. Une étape `foreach` appelle un outil pour chaque élément d'une liste, dans
+l'ordre, jusqu'à 50 éléments (au-delà, elle refuse sans rien appeler) ; `${_item}`, `${_index}` et `${_root}` se
+lisent dans son `do`, et son résultat garde la place de chaque élément. Une étape `subcomposition` lance une autre
+composition (cinq niveaux au plus, sans cycle) : le parent attend sa fin, l'échec ou l'annulation du fils fait échouer
+l'étape, et annuler le parent annule le fils. Ce que le fils engage (le GPU, par exemple) figure dans l'aperçu du
+parent. Ces blocs se déclarent par un assistant **ou à l'écran** : le compositeur connaît tous les types d'étapes et
+leurs blocs, vérifie la composition pendant qu'on l'écrit et permet d'essayer une étape seule.
+
+**L'écran des exécutions.** La zone « Exécutions » réunit celles de toutes les compositions, avec un filtre par statut
+et par composition. Un bandeau « À vous de répondre » rassemble ce qui attend une personne : une question (formulaire
+tiré du schéma), une approbation (réservée à une personne si la composition le demande), une attente de GPU, un
+service à réveiller, un agent, une sous-composition. La file du GPU montre le détenteur et l'ordre d'attente, et laisse
+libérer le détenteur sur décision de la personne. Lancer, activer ou relancer ce qui prend le GPU ouvre d'abord la
+fenêtre des engagements. L'écran se relit seul (veille de 4 s ou 15 s) et dit quand il a lu pour la dernière fois.
+
+**Variantes d'outil.** Une variante est un outil existant dont on a réglé les paramètres ; elle reste une composition à une étape, appelable comme un outil. Chaque paramètre a un mode : **exposé** (l'appelant le renseigne ; il peut porter un autre nom, une autre description et une valeur par défaut, appliquée à l'exécution ; un exposé facultatif qu'on ne renseigne pas n'est pas envoyé), **fixé** (valeur imposée, visible sur la fiche) ou **caché** (valeur imposée, absente de ce que voit l'appelant et de la fiche). Passer un paramètre fixé ou caché est refusé en le disant, et un argument que la variante ne connaît pas n'est plus ignoré en silence. La variante retient la forme du schéma de son outil (noms, types, listes fermées, obligations ; pas les descriptions) : si l'outil disparaît ou change, elle est marquée **obsolète** dans la liste, sur la fiche et à l'appel (qui est refusé avec l'explication, 409 sur la route). « Reconfirmer » la remet à jour si elle s'accorde encore à l'outil, et refuse, sans rien écrire, si un paramètre qu'elle utilise a disparu ou si un nouveau paramètre obligatoire n'est couvert par rien. Une valeur fixée sous un nom qui évoque un secret (`key`, `token`, `secret`, `password`) est signalée à l'enregistrement et affichée masquée ; elle n'est pas refusée, le nom ne prouvant rien. Les variantes écrites avant ce réglage se lisent de la même façon (tout paramètre imposé y est « fixé ») ; faute de forme de référence, seule la disparition de leur outil est constatée.
 
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
@@ -622,8 +685,8 @@ le pool (J9). Les plugins Claude Code et leurs serveurs MCP sont écartés par
 `--strict-mcp-config` (tension T19).
 
 **Code** : `mcp_gateway/` (`registry.py`, `upstream/`, `mcp/gateway.py`, `tool_search.py`,
-`compositions/`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
-`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`.
+`compositions/`, `schema_migrations.py`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
+`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
 **Doc** : [`atelier-mcp-unified.md`](archives/mcp/atelier-mcp-unified.md),
 [`atelier-mcp-distant.md`](atelier-mcp-distant.md).
 
