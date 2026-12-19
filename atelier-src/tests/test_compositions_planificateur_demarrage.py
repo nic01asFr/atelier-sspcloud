@@ -78,3 +78,14 @@ def test_les_pods_sont_branches_sur_les_outils_onyxia_de_la_passerelle() -> None
     assert isinstance(branche["fournisseur"], PodsOnyxia)
     etat = asyncio.run(branche["fournisseur"].etat_gpu())
     assert etat.libre and appels == ["onyxia__gpu_status"]
+
+
+def test_l_activation_d_une_composition_fait_monter_la_revision_des_outils() -> None:
+    from mcp_gateway.atelier.gateway_runtime import brancher_l_annonce_des_outils
+    from mcp_gateway.mcp.tools_registry import ToolsChangeTracker
+
+    app = SimpleNamespace(state=SimpleNamespace(compositions=SimpleNamespace(), tools_change_tracker=ToolsChangeTracker()))
+    brancher_l_annonce_des_outils(app)
+    avant = app.state.tools_change_tracker.revision
+    app.state.compositions.a_la_liste_des_outils_changee()
+    assert app.state.tools_change_tracker.revision == avant + 1

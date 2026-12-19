@@ -639,6 +639,17 @@ qu'avec `confirmation`. Promue en production, elle fait approuver ses engagement
 promotion. Au plus 20 runs occupent le moteur en même temps (réponse 429 au-delà) ; les runs qui
 attendent la personne ne comptent pas.
 
+**Mener une composition sans l'écran.** L'Assistant et les clients distants disposent de huit outils :
+`gateway_save_composition` (toutes les étapes : outil, question, approbation, attente, agent ; enregistre en
+brouillon et rend ce qui empêcherait encore de l'activer), `gateway_validate_composition` (vérifie sans rien
+changer, outils hors de son périmètre compris), `gateway_run_composition` (la réponse dit où suivre l'exécution
+et ce qu'elle attend), `gateway_composition_run_status` (étape courante, temps écoulé, prochain contrôle),
+`gateway_composition_runs` (liste filtrée), `gateway_resume_composition`, `gateway_cancel_composition` et
+`gateway_retry_composition_run`. Une approbation se déclare `reponse_par` : « personne » (défaut) ou
+« personne_ou_agent » ; un assistant ne répond pas à une approbation réservée à la personne, qui répond depuis
+l'Atelier. Deux compositions ne peuvent pas prendre le même nom d'outil, et activer ou retirer une composition
+prévient les clients que la liste des outils a changé.
+
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
 

@@ -53,6 +53,26 @@ _GATEWAY_META: dict[str, dict[str, Any]] = {
         "title": "Reprendre composition suspendue",
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True},
     },
+    "gateway_save_composition": {
+        "title": "Enregistrer une composition",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+    },
+    "gateway_validate_composition": {
+        "title": "Vérifier une composition",
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    "gateway_composition_runs": {
+        "title": "Lister les exécutions",
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    "gateway_cancel_composition": {
+        "title": "Annuler une exécution",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+    },
+    "gateway_retry_composition_run": {
+        "title": "Relancer une exécution",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True},
+    },
 }
 
 _READ_ONLY_RE = re.compile(

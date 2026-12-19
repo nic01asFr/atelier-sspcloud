@@ -13,7 +13,15 @@ from mcp_gateway.bundles import BundleSession, PlafondDepasse
 from mcp_gateway.catalog import Catalog
 from mcp_gateway.compositions import CompositionService
 from mcp_gateway.compositions.entrees import EntreesInvalides
-from mcp_gateway.compositions.service import EngagementsAConfirmer
+from mcp_gateway.compositions.executor import CompositionDefinition
+from mcp_gateway.compositions.service import (
+    ConfirmationRequise,
+    EngagementsAConfirmer,
+    LimiteDeRuns,
+    ReponseReservee,
+    phrase_d_attente,
+)
+from mcp_gateway.compositions.validate import problemes_de_promotion
 from mcp_gateway.jetons_agents import JETON_D_AGENT, PLAFOND_EN_COURS, JetonDAgent, a_lance, en_cours
 from mcp_gateway.meta_tools_defs import META_TOOLS
 from mcp_gateway.mcp.appel_tolerant import lire_appel, rappel
@@ -1047,12 +1055,45 @@ async def _gerer_save_composition(passerelle: McpGateway, appel: _Appel) -> dict
             nom=str(appel.arguments.get("name") or ""),
             description=str(appel.arguments.get("description") or ""),
             etapes=appel.arguments.get("steps") or [],
+            schema_entrees=appel.arguments.get("input_schema") or None,
         )
-        return _json(cree)
+        # Ce qui empêcherait encore de l'activer : l'assistant le corrige maintenant,
+        # au lieu de le découvrir quand la personne essaie d'activer.
+        reste = problemes_de_promotion(CompositionDefinition.from_dict(cree["definition"]))
+        return _json({**cree, "avant_activation": reste})
     except Exception as exc:
         # Le motif exact est plus utile que « échec » : l'assistant peut
         # corriger un nom d'outil ou une référence et rappeler.
         return _texte(f"Enregistrement impossible : {exc}", erreur=True)
+
+
+@_meta_outil("gateway_validate_composition", exige_compositions=True)
+async def _gerer_validate_composition(passerelle: McpGateway, appel: _Appel) -> dict:
+    try:
+        return _json(
+            passerelle.compositions.verifier(
+                comp_id=appel.arguments.get("composition_id") or None,
+                definition=appel.arguments.get("definition") or None,
+                outils_autorises=None if appel.internal else appel.autorises,
+            )
+        )
+    except KeyError:
+        return _texte(f"Composition introuvable : {appel.arguments.get('composition_id')}", erreur=True)
+    except ValueError as exc:
+        return _texte(str(exc), erreur=True)
+
+
+def _expliquer(resultat: dict[str, Any]) -> dict[str, Any]:
+    """Ajoute à une exécution ce qu'il faut pour décider du geste suivant : où la suivre, et ce qu'elle attend."""
+    explique = dict(resultat)
+    run_id = explique.get("run_id")
+    if run_id:
+        explique["suivi"] = f'gateway_composition_run_status(run_id="{run_id}")'
+    if explique.get("status") == "suspended":
+        attend = phrase_d_attente(explique.get("suspension"))
+        if attend:
+            explique["attend"] = attend
+    return explique
 
 
 @_meta_outil("gateway_run_composition", exige_compositions=True)
@@ -1067,7 +1108,7 @@ async def _gerer_run_composition(passerelle: McpGateway, appel: _Appel) -> dict:
             session_id=appel.session_id,
             confirmation=appel.arguments.get("confirmation"),
         )
-        return _json(result)
+        return _json(_expliquer(result))
     except EngagementsAConfirmer as exc:
         # Un aperçu à montrer à la personne, pas une erreur.
         return _json(exc.en_reponse())
@@ -1081,19 +1122,86 @@ async def _gerer_composition_run_status(passerelle: McpGateway, appel: _Appel) -
     row = passerelle.compositions.get_run(run_id)
     if not row:
         return _texte(f"Run introuvable: {run_id}", erreur=True)
+    row["progression"] = passerelle.compositions.progression(row)
     return _json(row)
+
+
+@_meta_outil("gateway_composition_runs", exige_compositions=True)
+async def _gerer_composition_runs(passerelle: McpGateway, appel: _Appel) -> dict:
+    limite = appel.arguments.get("limit")
+    lignes = passerelle.compositions.list_runs(
+        status=appel.arguments.get("status") or None,
+        composition_id=appel.arguments.get("composition_id") or None,
+        since=appel.arguments.get("since") or None,
+        limit=limite if isinstance(limite, int) and limite > 0 else 30,
+    )
+    return _json(
+        {
+            "executions": [
+                {
+                    "run_id": ligne["id"],
+                    "composition_id": ligne["composition_id"],
+                    "composition": ligne.get("composition_name"),
+                    "status": ligne["status"],
+                    "created_at": ligne["created_at"],
+                    "updated_at": ligne["updated_at"],
+                    "attend": phrase_d_attente((ligne.get("state") or {}).get("suspension")),
+                }
+                for ligne in lignes
+            ]
+        }
+    )
 
 
 @_meta_outil("gateway_resume_composition", exige_compositions=True)
 async def _gerer_resume_composition(passerelle: McpGateway, appel: _Appel) -> dict:
     run_id = appel.arguments.get("run_id", "")
     try:
+        # Un client MCP répond « en agent » : les approbations réservées à la personne lui sont fermées.
         result = await passerelle.compositions.resume(
-            run_id, appel.arguments.get("response"), session_id=appel.session_id
+            run_id, appel.arguments.get("response"), session_id=appel.session_id, par="agent"
         )
-        return _json(result)
+        return _json(_expliquer(result))
+    except ReponseReservee as exc:
+        return _texte(str(exc), erreur=True)
     except Exception as exc:
         return _texte(f"Resume error: {exc}", erreur=True)
+
+
+@_meta_outil("gateway_cancel_composition", exige_compositions=True)
+async def _gerer_cancel_composition(passerelle: McpGateway, appel: _Appel) -> dict:
+    run_id = str(appel.arguments.get("run_id") or "")
+    try:
+        run = passerelle.compositions.cancel_run(run_id, str(appel.arguments.get("reason") or ""))
+    except ValueError as exc:
+        return _texte(f"Annulation impossible : {exc}", erreur=True)
+    if run is None:
+        return _texte(f"Run introuvable: {run_id}", erreur=True)
+    return _json({"run_id": run["id"], "status": run["status"], "error": (run.get("state") or {}).get("error")})
+
+
+@_meta_outil("gateway_retry_composition_run", exige_compositions=True)
+async def _gerer_retry_composition_run(passerelle: McpGateway, appel: _Appel) -> dict:
+    run_id = str(appel.arguments.get("run_id") or "")
+    try:
+        result = await passerelle.compositions.retry_run(
+            run_id,
+            depuis=str(appel.arguments.get("depuis") or "etape"),
+            confirmer=bool(appel.arguments.get("confirmer")),
+            session_id=appel.session_id,
+            confirmation=appel.arguments.get("confirmation"),
+        )
+        return _json(_expliquer(result))
+    except EngagementsAConfirmer as exc:
+        return _json(exc.en_reponse())
+    except KeyError:
+        return _texte(f"Run introuvable: {run_id}", erreur=True)
+    except ConfirmationRequise as exc:
+        return _texte(f"{exc} (rappelez avec confirmer=true)", erreur=True)
+    except LimiteDeRuns as exc:
+        return _texte(str(exc), erreur=True)
+    except ValueError as exc:
+        return _texte(f"Relance impossible : {exc}", erreur=True)
 
 
 @_meta_outil(prefixe="composition_", exige_compositions=True)
@@ -1113,7 +1221,7 @@ async def _gerer_composition_publiee(passerelle: McpGateway, appel: _Appel) -> d
         result = await passerelle.compositions.execute(
             comp_id, appel.arguments, session_id=appel.session_id
         )
-        return _json(result, erreur=result.get("status") == "failed")
+        return _json(_expliquer(result), erreur=result.get("status") == "failed")
     except EngagementsAConfirmer as exc:
         return _json(exc.en_reponse())
     except Exception as exc:

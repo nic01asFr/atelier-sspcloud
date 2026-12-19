@@ -256,6 +256,51 @@ class LimiteDeRuns(Exception):
 LIMITE_DE_RUNS = 20
 
 
+class ReponseReservee(RuntimeError):
+    """Cette réponse n'appartient qu'à la personne : un agent ne la donne pas à sa place."""
+
+
+def phrase_d_attente(suspension: Any) -> str:
+    """Ce que le run attend, en une phrase qu'un assistant peut répéter ou exécuter.
+
+    Sans elle, un assistant devine à partir de la forme brute de la suspension
+    s'il peut répondre lui-même, attendre, ou doit repasser la main.
+    """
+    if not isinstance(suspension, dict) or not suspension:
+        return ""
+    raison = suspension.get("reason")
+    etape = suspension.get("step_id") or ""
+    if raison == "approval":
+        qui = (
+            "la personne ou un agent peut y répondre, par gateway_resume_composition(response={\"approved\": true|false})"
+            if suspension.get("reponse_par") == "personne_ou_agent"
+            else "seule la personne peut y répondre : prévenez-la, ne répondez pas à sa place"
+        )
+        return f"Une approbation attend à l'étape « {etape} » : « {suspension.get('message') or ''} » ; {qui}."
+    if raison == "elicit":
+        return (
+            f"Une question attend à l'étape « {etape} » : « {suspension.get('message') or ''} » ; "
+            "répondez par gateway_resume_composition(response=<objet respectant le schéma de la suspension>)."
+        )
+    if raison == "poll":
+        return (
+            f"L'étape « {etape} » interroge un outil toutes les {int(suspension.get('every_seconds') or 0)} s "
+            f"(prochain contrôle : {suspension.get('next_poll_at') or 'bientôt'}) ; rien à faire, l'exécution reprend seule."
+        )
+    if raison == "wait_until":
+        return f"L'étape « {etape} » attend jusqu'à {suspension.get('resume_at') or 'une échéance'} ; l'exécution reprend seule."
+    if raison == "ressource":
+        position = suspension.get("position")
+        rang = f", rang {position} dans la file" if position else ""
+        return (
+            f"L'étape « {etape} » attend {suspension.get('genre') or 'une ressource'} "
+            f"« {suspension.get('reference') or ''} »{rang} ; l'exécution reprend seule."
+        )
+    if raison == "agent":
+        return f"Un agent travaille pour l'étape « {etape} » ; l'exécution reprend seule à la fin de son lancement."
+    return f"L'exécution attend à l'étape « {etape} »."
+
+
 class ConfirmationRequise(ValueError):
     """La relance rejouerait une étape qui a peut-être déjà eu lieu : la personne doit le confirmer."""
 
@@ -277,6 +322,9 @@ class CompositionService:
         self._bail_s = BAIL_S
         # Au plus N runs qui occupent le moteur en même temps (réglable).
         self.limite_de_runs = LIMITE_DE_RUNS
+        # Appelé quand un outil `composition_*` apparaît ou disparaît : le client
+        # doit relire sa liste (notification MCP listChanged).
+        self.a_la_liste_des_outils_changee: Callable[[], Any] | None = None
         # Les jetons d'engagement : en mémoire, comme ceux des commandes de l'Atelier.
         self._jetons_d_engagement: dict[str, dict[str, Any]] = {}
         self._lancer_un_agent: Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]] | None = None
@@ -1055,6 +1103,7 @@ class CompositionService:
         nom: str,
         description: str = "",
         etapes: list[dict[str, Any]] | None = None,
+        schema_entrees: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Enregistre un enchaînement décrit par un assistant.
 
@@ -1072,10 +1121,11 @@ class CompositionService:
         steps: list[dict[str, Any]] = []
         vus: set[str] = set()
         for i, brute in enumerate(etapes, start=1):
+            genre = str(brute.get("type") or "tool").strip()
             outil = str(brute.get("tool") or "").strip()
-            if not outil:
+            if genre == "tool" and not outil:
                 raise ValueError(f"Étape {i} : le nom de l'outil manque.")
-            libelle = str(brute.get("label") or "").strip() or outil.split("__")[-1]
+            libelle = str(brute.get("label") or "").strip() or (outil.split("__")[-1] if outil else genre)
             step_id = _slug(libelle) or f"etape{i}"
             base = step_id
             n = 2
@@ -1083,26 +1133,26 @@ class CompositionService:
                 step_id = f"{base}{n}"
                 n += 1
             vus.add(step_id)
-            steps.append(
-                {
-                    "step_id": step_id,
-                    "label": libelle,
-                    "type": "tool",
-                    "tool": outil,
-                    "parameters": brute.get("parameters") or {},
-                }
-            )
+            # Tout ce que l'assistant écrit est conservé (approval, wait_until, gpu,
+            # reveil, optional…) : seul l'identifiant et le libellé sont posés ici.
+            etape = {**brute, "step_id": step_id, "label": libelle, "type": genre}
+            if genre == "tool":
+                etape.setdefault("parameters", {})
+            steps.append(etape)
 
-        entrees = _entrees_referencees(steps)
+        schema = schema_entrees or None
+        if schema is None:
+            entrees = _entrees_referencees(steps)
+            schema = {
+                "type": "object",
+                "properties": {k: {"type": "string", "title": k} for k in entrees},
+                "required": sorted(entrees),
+            }
         definition = {
             "name": nom.strip(),
             "description": description.strip(),
             "status": "temporary",
-            "input_schema": {
-                "type": "object",
-                "properties": {k: {"type": "string", "title": k} for k in entrees},
-                "required": sorted(entrees),
-            },
+            "input_schema": schema,
             "steps": steps,
         }
         return self.create_composition(definition)
@@ -1143,11 +1193,47 @@ class CompositionService:
             log_audit(self.db, "composition.validate", {"id": comp_id})
         return {"ok": ok, "errors": errors, "status": "validated" if ok and mark else None}
 
+    def verifier(
+        self,
+        comp_id: str | None = None,
+        definition: dict[str, Any] | None = None,
+        outils_autorises: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Vérifie sans rien écrire ni marquer : `{"ok", "errors"}`.
+
+        Reprend la validation de la promotion (références, blocs, nom) et, quand
+        on connaît le périmètre de l'appelant, les outils qu'il n'a pas : une
+        composition qu'il ne peut pas lancer se dit avant le lancement.
+        """
+        if definition is not None:
+            try:
+                courante = CompositionDefinition.from_dict(definition)
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                return {"ok": False, "errors": [f"Définition illisible : {exc}"]}
+        elif comp_id:
+            courante = self._load_definition(comp_id)
+        else:
+            raise ValueError("Donnez composition_id ou definition.")
+        erreurs = list(problemes_de_promotion(courante))
+        if outils_autorises is not None:
+            for etape in courante.steps:
+                outils = [etape.tool] if etape.type == "tool" else []
+                poll = (etape.wait_until or {}).get("poll") if etape.type == "wait_until" else None
+                if isinstance(poll, dict) and isinstance(poll.get("tool"), str):
+                    outils.append(poll["tool"])
+                for outil in outils:
+                    if outil and "${" not in outil and outil not in outils_autorises:
+                        erreurs.append(
+                            f"Étape « {etape.step_id} » : l'outil « {outil} » n'est pas disponible dans votre périmètre"
+                        )
+        return {"ok": not erreurs, "errors": erreurs}
+
     def promote(self, comp_id: str, status: str = "production", confirmation: str | None = None) -> dict[str, Any]:
         definition = self._load_definition(comp_id)
         errors = problemes_de_promotion(definition)
         if errors:
             raise DefinitionRefusee(errors, prefixe="Promotion refusée : ")
+        self._refuser_une_collision_de_nom(comp_id, definition.name)
         # Les engagements sont approuvés ici, une fois : la composition promue ne les redemande plus.
         self._exiger_l_accord(comp_id, definition, {}, confirmation, genre="promotion")
         definition.status = status
@@ -1164,7 +1250,29 @@ class CompositionService:
         )
         self.db.commit()
         log_audit(self.db, "composition.promote", {"id": comp_id, "status": status})
+        self._annoncer_le_changement_des_outils()
         return self.get_composition(comp_id)  # type: ignore[return-value]
+
+    def _refuser_une_collision_de_nom(self, comp_id: str, nom: str) -> None:
+        """Deux compositions ne se partagent pas un outil : le second écraserait le premier sans le dire."""
+        outil = tool_name_for_composition(nom)
+        for ligne in self.db.execute(
+            "SELECT id, name FROM compositions WHERE status = 'production' AND id != ?", (comp_id,)
+        ).fetchall():
+            if tool_name_for_composition(ligne["name"]) == outil:
+                raise ValueError(
+                    f"Promotion refusée : l'outil « {outil} » existe déjà (composition « {ligne['name']} »). "
+                    "Renommez l'une des deux."
+                )
+
+    def _annoncer_le_changement_des_outils(self) -> None:
+        rappel = self.a_la_liste_des_outils_changee
+        if rappel is None:
+            return
+        try:
+            rappel()
+        except Exception:  # noqa: BLE001 — une notification manquée ne défait pas une promotion
+            log.exception("annonce du changement de la liste des outils")
 
     def demote(self, comp_id: str) -> dict[str, Any]:
         """Retire une composition des outils de l'assistant, sans la détruire.
@@ -1193,6 +1301,7 @@ class CompositionService:
         )
         self.db.commit()
         log_audit(self.db, "composition.demote", {"id": comp_id})
+        self._annoncer_le_changement_des_outils()
         return self.get_composition(comp_id)  # type: ignore[return-value]
 
     def delete_composition(self, comp_id: str) -> bool:
@@ -1401,8 +1510,9 @@ class CompositionService:
         return None
 
     async def resume(
-        self, run_id: str, response: Any, session_id: str | None = None
+        self, run_id: str, response: Any, session_id: str | None = None, par: str = "personne"
     ) -> dict[str, Any]:
+        """Reprend un run suspendu. `par` dit qui répond : « personne » (l'écran) ou « agent » (un client MCP)."""
         row = self.db.execute(
             "SELECT * FROM composition_runs WHERE id = ?", (run_id,)
         ).fetchone()
@@ -1419,6 +1529,17 @@ class CompositionService:
             # sinon n'importe qui inventerait ce que l'agent a rendu.
             raise RuntimeError(
                 f"Run {run_id} attend la fin d'un agent : l'exécution reprend seule à la fin de son lancement"
+            )
+
+        suspension = state.suspension or {}
+        if (
+            par == "agent"
+            and suspension.get("reason") == "approval"
+            and (suspension.get("reponse_par") or "personne") == "personne"
+        ):
+            raise ReponseReservee(
+                f"Run {run_id} : cette approbation est réservée à la personne (reponse_par = personne). "
+                "Prévenez-la : elle répond depuis l'Atelier."
             )
 
         if not self._update_run(run_id, "running", state, attendu="suspended"):
@@ -1447,6 +1568,7 @@ class CompositionService:
         limit: int = 30,
         include_state: bool = False,
         composition_id: str | None = None,
+        since: str | None = None,
     ) -> list[dict[str, Any]]:
         """Liste les runs. Par défaut sans state_json (évite de charger des Mo de step_results)."""
         limit = max(1, min(limit, 100))
@@ -1465,6 +1587,10 @@ class CompositionService:
         if composition_id:
             filtres.append("r.composition_id = ?")
             valeurs.append(composition_id)
+        if since:
+            # Les dates sont écrites « AAAA-MM-JJ HH:MM:SS » : on normalise le « T » de l'ISO.
+            filtres.append("r.updated_at >= ?")
+            valeurs.append(since.replace("T", " "))
         clause = ("WHERE " + " AND ".join(filtres)) if filtres else ""
         rows = self.db.execute(
             f"""SELECT {cols}
@@ -1545,6 +1671,32 @@ class CompositionService:
         )
         data["output_step"] = derniere
         return data
+
+    def progression(self, run: dict[str, Any]) -> dict[str, Any]:
+        """Où en est un run, lisible d'un coup d'œil : l'étape, le temps écoulé, ce qu'il attend, le prochain contrôle."""
+        state = RunState.from_dict(run.get("state") or {})
+        suspension = state.suspension or {}
+        try:
+            total = len(self._definition_du_run(run["id"], run["composition_id"], state).steps)
+        except Exception:  # noqa: BLE001 — la progression est un confort : sans définition, on n'a pas le total
+            total = None
+        faites = sum(1 for etat in state.step_status.values() if etat in ("succeeded", "skipped"))
+        debut = _date(run.get("created_at"))
+        fin = _date(run.get("finished_at")) or self._horloge()
+        dernier_statut = None
+        for evenement in reversed(self.evenements(run["id"])):
+            if evenement["kind"] == "poll":
+                dernier_statut = evenement["detail"].get("statut")
+                break
+        return {
+            "etape_courante": state.current_step_id or suspension.get("step_id"),
+            "etapes_faites": faites,
+            "etapes_total": total,
+            "ecoule_s": max(0, int((fin - debut).total_seconds())) if debut else None,
+            "attend": phrase_d_attente(state.suspension),
+            "prochain_controle": suspension.get("next_poll_at") or suspension.get("resume_at"),
+            "dernier_statut_lu": dernier_statut,
+        }
 
     def _insert_run(
         self,

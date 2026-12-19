@@ -132,6 +132,7 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
 
     app.state.tools_change_tracker = ToolsChangeTracker()
     app.state.compositions = CompositionService(app.state.db, composition_tool_call)
+    brancher_l_annonce_des_outils(app)
     brancher_le_planificateur(app)
     brancher_les_pods(app)
     app.state.upstream_status: dict[str, str] = {"status": "probing"}
@@ -204,6 +205,11 @@ def brancher_le_planificateur(app: Any) -> None:
     from mcp_gateway.compositions.planificateur import Planificateur
 
     app.state.planificateur = Planificateur(app.state.compositions)
+
+
+def brancher_l_annonce_des_outils(app: Any) -> None:
+    """Activer ou retirer une composition change la liste des outils : les clients le savent par listChanged."""
+    app.state.compositions.a_la_liste_des_outils_changee = app.state.tools_change_tracker.bump
 
 
 def brancher_les_pods(app: Any) -> None:

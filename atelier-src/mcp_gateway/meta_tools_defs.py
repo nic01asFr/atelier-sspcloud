@@ -158,45 +158,57 @@ META_TOOLS = [
         "name": "gateway_save_composition",
         "summary": "Enregistrer un enchaînement pour le refaire plus tard",
         "description": (
-            "Enregistre une suite d'appels d'outils sous un nom, pour la rejouer "
-            "plus tard sans la redécrire. Utile quand l'utilisateur vient de faire "
-            "un travail qui a abouti et souhaite le retrouver : « garde ça sous le "
-            "nom cadrage d'étude ». "
-            "Écrivez ${input.nom} dans un paramètre pour ce qui devra changer à "
-            "chaque exécution — la commune, une date : ces entrées sont déduites, "
-            "n'ayez pas à les déclarer. La composition est enregistrée en brouillon ; "
-            "elle devient un outil à part entière une fois activée depuis l'écran "
-            "Compositions."
+            "Enregistre un enchaînement d'étapes sous un nom, en brouillon, pour le rejouer sans le redécrire. "
+            "Utile quand un travail vient d'aboutir (« garde ça sous le nom cadrage d'étude »), ou pour construire "
+            "un flux avec des attentes. Chaque étape a un `type` : "
+            "`tool` (appelle un outil : `tool`, `parameters`), "
+            "`elicit` (pose une question à la personne : `elicit.message`, `elicit.schema`), "
+            "`approval` (demande un feu vert : `approval.message`, et `approval.reponse_par` = « personne » par défaut, "
+            "ou « personne_ou_agent » pour qu'un assistant puisse répondre), "
+            "`wait_until` (attend : `wait_until.wait_seconds`, ou `wait_until.poll` pour interroger l'outil de statut d'un job jusqu'à ce que `done_when` soit vrai : "
+            "`tool`, `parameters`, `done_when` {path, equals|in|exists|lt|gt}, `failed_when`, `every_seconds`, `max_seconds`), "
+            "`agent` (lance un agent de l'Atelier : `agent`, `parameters`). "
+            "Sur une étape `tool`, `gpu` {projet} prend le GPU d'un pod (avec file d'attente) et `reveil` {service} réveille un service. "
+            "${input.nom} désigne une valeur qui change à chaque exécution (déduite, inutile de la déclarer), "
+            "${step_<étape>.structured} reprend le résultat d'une étape précédente. "
+            "Rend la composition enregistrée (id, statut « temporary ») et `avant_activation` : ce qui l'empêcherait encore "
+            "d'être activée comme outil. Si l'enregistrement est refusé, l'erreur liste tous les écarts : corrigez et rappelez. "
+            "L'activation en outil reste un geste de la personne, depuis l'écran Compositions."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Nom lisible, en langage courant (ex. « Cadrage d'étude »).",
-                },
-                "description": {
-                    "type": "string",
-                    "description": "Ce que fait cet enchaînement, en une phrase.",
+                "name": {"type": "string", "description": "Nom lisible, en langage courant (ex. « Cadrage d'étude »)."},
+                "description": {"type": "string", "description": "Ce que fait cet enchaînement, en une phrase."},
+                "input_schema": {
+                    "type": "object",
+                    "description": "Schéma JSON des entrées. Omis : déduit des ${input.x} écrits dans les étapes.",
                 },
                 "steps": {
                     "type": "array",
-                    "description": "Les appels d'outils, dans l'ordre.",
+                    "description": "Les étapes, dans l'ordre.",
                     "items": {
                         "type": "object",
                         "properties": {
                             "label": {"type": "string", "description": "Nom de l'étape."},
-                            "tool": {"type": "string", "description": "Nom exact de l'outil."},
+                            "type": {
+                                "type": "string",
+                                "enum": ["tool", "elicit", "approval", "wait_until", "agent"],
+                                "description": "Genre d'étape. Défaut : tool.",
+                            },
+                            "tool": {"type": "string", "description": "Nom exact de l'outil (étape tool)."},
                             "parameters": {
                                 "type": "object",
-                                "description": (
-                                    "Arguments de l'outil. ${input.x} pour une entrée "
-                                    "variable, ${step_<étape>.structured} pour reprendre "
-                                    "le résultat d'une étape précédente."
-                                ),
+                                "description": "Arguments de l'outil (tool) ou valeurs transmises à l'agent (agent).",
                             },
+                            "elicit": {"type": "object"},
+                            "approval": {"type": "object"},
+                            "wait_until": {"type": "object"},
+                            "agent": {"type": "string", "description": "Identifiant de l'agent (étape agent)."},
+                            "optional": {"type": "boolean", "description": "Un échec de cette étape n'arrête pas l'exécution."},
+                            "gpu": {"type": "object"},
+                            "reveil": {"type": "object"},
                         },
-                        "required": ["tool"],
                     },
                 },
             },
@@ -204,9 +216,33 @@ META_TOOLS = [
         },
     },
     {
+        "name": "gateway_validate_composition",
+        "summary": "Vérifier une composition sans la lancer",
+        "description": (
+            "Vérifie une composition sans rien exécuter ni modifier : références `${...}` (entrées, étapes antérieures), "
+            "blocs de chaque étape, nom activable, et outils appelés que votre périmètre n'autorise pas. "
+            "À appeler après `gateway_save_composition` et avant `gateway_run_composition`, ou sur une `definition` "
+            "pas encore enregistrée. Rend {ok, errors} : `errors` liste tous les écarts, en clair."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "composition_id": {"type": "string", "description": "Une composition enregistrée."},
+                "definition": {"type": "object", "description": "Ou une définition complète, non enregistrée."},
+            },
+        },
+    },
+    {
         "name": "gateway_run_composition",
         "summary": "Lancer une composition",
-        "description": "Exécute une composition sync (tool steps) par id.",
+        "description": (
+            "Lance une composition enregistrée (id vu dans `gateway_list_compositions`) avec ses `inputs`. "
+            "Rend l'exécution : `run_id`, `status` (completed, failed, suspended), la sortie de la dernière étape, "
+            "`suivi` (l'appel qui en donne l'état) et, si elle est suspendue, `attend` : ce qu'elle attend et qui peut y répondre. "
+            "Une composition qui prend le GPU ne part pas au premier appel : elle rend `confirmation_requise` avec l'aperçu "
+            "de ses engagements et un `jeton` ; montrez l'aperçu à la personne, puis rappelez avec `confirmation`=jeton. "
+            "Erreur fréquente : entrées manquantes ou mal nommées, la réponse nomme les écarts."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -226,7 +262,13 @@ META_TOOLS = [
     {
         "name": "gateway_composition_run_status",
         "summary": "Voir où en est une exécution",
-        "description": "Statut d'un run composition (composition_runs).",
+        "description": (
+            "Dit où en est une exécution lancée : à utiliser après `gateway_run_composition`, pour une exécution suspendue "
+            "ou longue (attente d'un pod, d'un job, d'une approbation). Rend l'exécution complète (statut, résultat par étape, "
+            "erreur) et `progression` : étape courante, étapes faites sur total, temps écoulé, `attend` (ce qu'elle attend et "
+            "qui peut répondre), prochain contrôle et dernier statut lu. Inutile de sonder plus d'une fois par minute : "
+            "les attentes automatiques reprennent seules."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"run_id": {"type": "string"}},
@@ -234,14 +276,78 @@ META_TOOLS = [
         },
     },
     {
+        "name": "gateway_composition_runs",
+        "summary": "Lister les exécutions",
+        "description": (
+            "Liste les exécutions de compositions, les plus récentes d'abord : pour retrouver un `run_id` perdu, voir ce qui "
+            "attend une réponse (`status`=suspended) ou ce qui a échoué (`status`=failed). Filtres : `composition_id`, "
+            "`status`, `since` (date ISO), `limit`. Rend {executions: [{run_id, composition, status, created_at, updated_at, "
+            "attend}]} ; le détail d'une exécution est dans `gateway_composition_run_status`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "composition_id": {"type": "string"},
+                "status": {
+                    "type": "string",
+                    "enum": ["running", "suspended", "completed", "failed", "abandoned", "interrupted"],
+                },
+                "since": {"type": "string", "description": "Date ISO : seulement les exécutions mises à jour depuis."},
+                "limit": {"type": "integer", "description": "Au plus 100 ; défaut 30."},
+            },
+        },
+    },
+    {
         "name": "gateway_resume_composition",
         "summary": "Répondre à une composition en attente",
-        "description": "Reprend un run composition suspendu (elicit / wait_until).",
+        "description": (
+            "Répond à une exécution suspendue sur une question (`elicit`) ou une approbation (`approval`) : "
+            "`response` est un objet qui respecte le schéma de la suspension (voir `attend` et `suspension.schema` dans "
+            "`gateway_composition_run_status`) ; pour une approbation : {\"approved\": true} ou {\"approved\": false, \"reason\": ...}. "
+            "Une approbation qui exige la personne (`reponse_par` = personne, le défaut) est refusée ici : prévenez la personne, "
+            "elle répond depuis l'Atelier. Les attentes d'un job, d'un pod ou d'un agent reprennent seules : rien à répondre. "
+            "Rend l'exécution après la reprise (même forme que `gateway_run_composition`)."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "run_id": {"type": "string"},
-                "response": {"description": "Réponse utilisateur (elicit) ou null (wait_until)"},
+                "response": {"description": "Réponse à la question ou à l'approbation (objet)."},
+            },
+            "required": ["run_id"],
+        },
+    },
+    {
+        "name": "gateway_cancel_composition",
+        "summary": "Annuler une exécution",
+        "description": (
+            "Renonce à une exécution en attente ou en cours : elle ne part pas sur l'étape suivante et libère ce qu'elle tenait "
+            "(GPU, place dans la file). L'appel d'outil déjà parti va à son terme : un outil commencé ne se défait pas. "
+            "Refusé si l'exécution est déjà finie. Rend {run_id, status: abandoned}."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_id": {"type": "string"}, "reason": {"type": "string", "description": "Pourquoi, pour la chronologie."}},
+            "required": ["run_id"],
+        },
+    },
+    {
+        "name": "gateway_retry_composition_run",
+        "summary": "Relancer une exécution en échec",
+        "description": (
+            "Relance une exécution `failed` ou `interrupted`. `depuis`=etape (défaut) reprend à l'étape qui a échoué sans rejouer "
+            "ce qui a réussi ; `depuis`=debut ouvre une nouvelle exécution avec les mêmes entrées. Si l'Atelier s'est arrêté "
+            "pendant un appel, l'étape est incertaine (elle a peut-être eu lieu) : la réponse le dit, et il faut rappeler avec "
+            "`confirmer`=true pour la rejouer. Une relance qui engage le GPU rend l'aperçu et un jeton, comme le lancement. "
+            "Rend l'exécution (même forme que `gateway_run_composition`)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_id": {"type": "string"},
+                "depuis": {"type": "string", "enum": ["etape", "debut"]},
+                "confirmer": {"type": "boolean"},
+                "confirmation": {"type": "string"},
             },
             "required": ["run_id"],
         },

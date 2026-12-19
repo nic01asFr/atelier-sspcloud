@@ -54,6 +54,11 @@ def problemes_d_ecriture(definition: CompositionDefinition) -> list[str]:
     proprietes = (definition.input_schema or {}).get("properties") or {}
     for i, step in enumerate(definition.steps):
         problemes.extend(_delai(step))
+        if step.type == "approval" and "allowed_roles" in (step.approval or {}):
+            problemes.append(
+                f"Étape « {step.step_id} » : allowed_roles n'existe plus, "
+                "écrivez approval.reponse_par (« personne » ou « personne_ou_agent »)"
+            )
         problemes.extend(f"Étape « {step.step_id} » : {p}" for p in problemes_de_mobilisation(step._raw))
         anterieures = {s.step_id for s in definition.steps[:i]}
         problemes.extend(_references(step, proprietes, anterieures))
@@ -89,7 +94,7 @@ def problemes_de_promotion(definition: CompositionDefinition) -> list[str]:
                 problemes.append(f"Étape « {step.step_id} » : agent requis")
         elif step.type == "wait_until":
             attente = step.wait_until or {}
-            if not (attente.get("wait_seconds") or attente.get("resume_at") or attente.get("until")):
+            if not (attente.get("wait_seconds") or attente.get("resume_at") or attente.get("until") or attente.get("poll")):
                 problemes.append(f"Étape « {step.step_id} » : durée wait_until requise")
 
     # Les écarts propres à l'écriture viennent après : un nom à corriger se lit avant une référence.

@@ -14,6 +14,9 @@ from mcp_gateway.compositions.refs import resolve_value
 from mcp_gateway.compositions.ressources import mobilise
 
 SYNC_STEP_TYPES = {"tool"}
+# Qui peut répondre à une approbation : la personne seule (défaut), ou aussi un agent.
+REPONSE_PAR = ("personne", "personne_ou_agent")
+REPONSE_PAR_DEFAUT = "personne"
 DURABLE_STEP_TYPES = {"tool", "elicit", "wait_until", "approval", "agent"}
 SUSPENDING_STEP_TYPES = {"elicit", "wait_until", "wait_callback", "approval", "subcomposition", "agent"}
 # Les états d'un lancement de l'Atelier après lesquels il ne jouera plus rien.
@@ -243,6 +246,11 @@ def _validate_approval_config(approval: dict[str, Any] | None, step_id: str) -> 
         raise ValueError(f"step {step_id}: bloc approval requis")
     if not str(approval.get("message", "")).strip():
         raise ValueError(f"step {step_id}: approval.message requis")
+    reponse_par = approval.get("reponse_par", REPONSE_PAR_DEFAUT)
+    if reponse_par not in REPONSE_PAR:
+        raise ValueError(
+            f"step {step_id}: approval.reponse_par doit valoir « personne » ou « personne_ou_agent » (reçu : {reponse_par!r})"
+        )
 
 
 def agent_de(step: CompositionStep) -> str:
@@ -740,7 +748,7 @@ def _build_approval_suspend(step: CompositionStep, state: RunState, now: datetim
         "step_id": step.step_id,
         "message": message,
         "schema": schema,
-        "allowed_roles": cfg.get("allowed_roles") or [],
+        "reponse_par": cfg.get("reponse_par") or REPONSE_PAR_DEFAUT,
         "ttl_seconds": int(cfg.get("ttl_seconds") or 86400),
     }
     return _avec_expiration(suspension, cfg, now)

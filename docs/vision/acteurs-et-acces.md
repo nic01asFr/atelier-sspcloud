@@ -43,6 +43,7 @@ Les « cinq niveaux » de la page Agents (Observateur, Assistant, Automate de ro
 |---|---|---|---|---|---|
 | **Outils `atelier_*`** | tous (carte, « À valider », journal, décider, lancer, ouvrir, envoyer, suivre) ✔ | seulement ceux de son projet : créations, `montrer`, `navigateur_ouvrir`, `rappel`, `fiche` ◐ | idem + `demander_au_lanceur` si supervisé ◐ | idem ◐ | — |
 | **Méta-outils de la passerelle** (`gateway_find_tools`, `gateway_call_tool`) | ✔, classes d'action vérifiées côté serveur | ✘ | ✘ | ✘ | — |
+| **Compositions** (`gateway_save_composition`, `_validate_composition`, `_run_composition`, `_composition_run_status`, `_composition_runs`, `_resume_composition`, `_cancel_composition`, `_retry_composition_run`) | ✔ déclarer, vérifier, lancer, suivre, annuler, relancer ; répondre à une question, mais **pas** à une approbation qui exige la personne (`reponse_par`) ; activer en outil reste à la personne | ✘ (un service `compositions` déclarable, niveaux aucun / lecture / projet, viendra avec la matrice) | ✘ ; un automate ne lance que des compositions déjà activées, à engagements approuvés (à construire) | ✘ | — |
 | **wikichat** | complet ✔ | limité à son projet (notes, mémoire, fils, messagerie) ◐ | idem ◐ | idem ◐ | — |
 | **Onyxia** | complet, par `/mcp/onyxia` ✔ | seulement par le `deploiement` déclaré par son projet, borné à ses pods (`cible` cpu / gpu) ◐ | idem ◐ | idem ◐ | — |
 | **Navigateur** | `navigateur_ouvrir` en désignant un projet ✔ | sa propre fenêtre Chrome isolée, plafonds d'onglets ◐ | idem ◐ | idem ◐ | garde de navigation |
@@ -118,7 +119,7 @@ Mesuré dans `atelier-0`, par les fonctions mêmes de l'Atelier (`configuration_
 | Projets qui **héritent de tout le pool** | **27 sur 40** (10 ou 11 connecteurs chacun) |
 | Connecteurs reçus par un agent de projet | `atelier` 40 · `wikichat` 40 · `filesystem` 33 · `chrome-devtools-mcp` 33 · `datagouv` 31 · `llm` 31 · `qgis` 29 · `blender` 28 · `gitlab` 28 · `grist-coder` 28 · `Onyxia` 4. `n8n` et `github` ne sont distribués nulle part |
 | Connecteurs reçus par l'Assistant | `Onyxia`, `atelier`, `chrome-devtools-mcp`, `filesystem`, `wikichat` |
-| `tools/list` de `/mcp`, Assistant | 52 outils : 43 `atelier_*` + 7 `gateway_*` |
+| `tools/list` de `/mcp`, Assistant | 52 outils : 43 `atelier_*` + 7 `gateway_*` (relevé de septembre ; le lot 3 des compositions y ajoute 4 `gateway_*`, soit 11) |
 | `tools/list` de `/mcp`, agent de projet | **11** `atelier_*`, aucun `gateway_*` ; ni `lancer_agent`, ni `decider`, ni `a_valider`, ni `agent_creer`, ni `projet_deployer_declarer` |
 | Agent de projet qui annonce `X-Atelier-Profil: assistant` | reste à 11 : l'en-tête ne peut que restreindre (**bon**) |
 | Agent lancé (par la personne) | 11 `atelier_*`, comme un agent de projet |
