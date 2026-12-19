@@ -191,6 +191,28 @@ def _catalog_from_raw(raw: dict[str, Any]) -> Catalog:
     )
 
 
+def completer_les_meta_outils(instance: Catalog, livre: Catalog) -> list[str]:
+    """Ajoute à l'instance les méta-outils que le catalogue livré annonce et qu'elle n'a pas.
+
+    Le catalogue d'une instance est copié depuis le catalogue livré une seule
+    fois : les méta-outils ajoutés ensuite n'atteignaient jamais une instance
+    qui existait déjà. On les ajoute au chargement, bundle par bundle : un
+    bundle absent de l'instance n'est pas recréé, un bundle sans liste (donc
+    tous les méta-outils) n'est pas touché, et rien n'est retiré. Rend la liste
+    des ajouts (« bundle:outil »).
+    """
+    ajoutes: list[str] = []
+    for identifiant, bundle in instance.bundles.items():
+        attendus = livre.bundles.get(identifiant)
+        if bundle.meta_tools is None or attendus is None or attendus.meta_tools is None:
+            continue
+        for nom in attendus.meta_tools:
+            if nom not in bundle.meta_tools:
+                bundle.meta_tools.append(nom)
+                ajoutes.append(f"{identifiant}:{nom}")
+    return ajoutes
+
+
 def load_catalog(path: Path | None = None) -> Catalog:
     p = path or settings.catalog_path
     raw = yaml.safe_load(p.read_text(encoding="utf-8"))
