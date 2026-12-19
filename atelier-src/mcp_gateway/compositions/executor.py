@@ -711,6 +711,9 @@ class DurableCompositionExecutor:
                 # Un outil MCP signale son échec dans une réponse valide, pas par
                 # une exception : sans cette lecture, l'étape passerait pour réussie.
                 raise StepFailed(step.step_id, step.tool, result["text"])
+            annonce = _echec_annonce_dans_le_resultat(result)
+            if annonce:
+                raise StepFailed(step.step_id, step.tool, annonce)
             return None
         if step.type == "elicit":
             return _build_elicit_suspend(step, state, self._horloge())
@@ -795,6 +798,9 @@ class DurableCompositionExecutor:
                 resultat = _normalize_tool_result(brut)
                 if resultat["isError"]:
                     raise StepFailed(step.step_id, outil, resultat["text"])
+                annonce = _echec_annonce_dans_le_resultat(resultat)
+                if annonce:
+                    raise StepFailed(step.step_id, outil, annonce)
             except Exception as exc:  # noqa: BLE001 — l'échec d'un élément se range, il ne coupe pas la boucle d'office
                 erreurs.append({"index": rang, "erreur": str(exc)})
                 self._noter(
@@ -1108,6 +1114,27 @@ def _normalize_tool_result(result: dict[str, Any]) -> dict[str, Any]:
         "image_type": image_type,
         "isError": bool(result.get("isError")),
     }
+
+
+def _echec_annonce_dans_le_resultat(resultat: dict[str, Any]) -> str | None:
+    """Le texte d'un échec que l'outil dit dans son résultat sans marquer l'erreur MCP.
+
+    Des ponts rendent `{"ok": false, "code": "OBJET_INCONNU", ...}` comme une
+    réponse ordinaire : l'étape passait pour réussie et la suivante partait sur
+    un résultat qui n'en était pas un. Seul un `ok: false` qui s'explique (un
+    `code`, une `error` ou une `erreur`) compte : sans explication, c'est une
+    donnée (« rien trouvé »), et une étape `optional` peut de toute façon échouer.
+    """
+    structure = resultat.get("structured")
+    if not isinstance(structure, dict) or structure.get("ok") is not False:
+        return None
+    # Le message se lit dans les champs, pas dans le texte brut : celui-ci peut
+    # porter un JSON aux accents échappés. `message` et `corrige` complètent une
+    # explication, ils n'en font pas une à eux seuls.
+    if not any(structure.get(cle) for cle in ("code", "error", "erreur")):
+        return None
+    morceaux = [str(structure[cle]).strip() for cle in ("code", "error", "erreur", "message", "corrige") if structure.get(cle)]
+    return " : ".join(m for m in morceaux if m)
 
 
 def new_run_id() -> str:
