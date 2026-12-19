@@ -317,15 +317,18 @@ export function createExecutionsActions(ctx) {
   }
 
   /** Libérer le détenteur du GPU : il le perd, c'est la décision de la personne seule. */
-  async function libererLeDetenteur(run, detenteur) {
+  async function libererLeDetenteur(run, detenteur, options = {}) {
     const nom = detenteur ?? run?.state?.suspension?.detenteur ?? "";
+    const service = Boolean(options?.service ?? run?.state?.suspension?.service);
     ouvrirFenetre(state, {
-      title: "Libérer le détenteur du GPU",
-      lead:
-        (nom ? `Le projet « ${nom} » perd le GPU : ce qu'il y calcule s'arrête. ` : "Le détenteur actuel perd le GPU : ce qu'il y calcule s'arrête. ") +
-        "C'est votre décision, jamais celle d'un agent. L'exécution en file prendra la place à son tour.",
+      title: service ? "Suspendre le service" : "Libérer le détenteur du GPU",
+      lead: service
+        ? `Le service « ${nom} » est suspendu : sa session s'arrête, son volume est conservé, et il se rallume sur demande. ` +
+          "C'est votre décision, jamais celle d'un agent. L'exécution en file prendra la place à son tour."
+        : (nom ? `Le projet « ${nom} » perd le GPU : ce qu'il y calcule s'arrête. ` : "Le détenteur actuel perd le GPU : ce qu'il y calcule s'arrête. ") +
+          "C'est votre décision, jamais celle d'un agent. L'exécution en file prendra la place à son tour.",
       size: "md",
-      submitLabel: "Libérer le détenteur",
+      submitLabel: service ? "Suspendre le service" : "Libérer le détenteur",
       fields: [],
       onSubmit: async () => {
         try {

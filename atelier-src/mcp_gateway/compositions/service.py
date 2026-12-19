@@ -835,6 +835,7 @@ class CompositionService:
                     "depuis": ligne["en_file_depuis"],
                     "detenteur": suspension.get("detenteur"),
                     "externe": bool(suspension.get("externe")),
+                    "service": bool(suspension.get("service")),
                 }
             )
         return sortie
@@ -898,7 +899,7 @@ class CompositionService:
             ) is not None
 
         change = False
-        for cle in ("detenteur", "externe", "position", "etat"):
+        for cle in ("detenteur", "externe", "service", "position", "etat"):
             if nouvelle.get(cle) != susp.get(cle):
                 susp[cle] = nouvelle.get(cle)
                 change = True
@@ -915,6 +916,7 @@ class CompositionService:
                     "reference": susp.get("reference"),
                     "detenteur": susp.get("detenteur"),
                     "externe": bool(susp.get("externe")),
+                    "service": bool(susp.get("service")),
                     "attendu_s": int(attendu_s),
                 },
             )
@@ -938,8 +940,9 @@ class CompositionService:
             minutes = max(1, int(attendu_s // 60))
             if susp.get("genre") == "gpu":
                 qui = susp.get("detenteur") or "un autre projet"
+                nature = " (un service interactif : le suspendre arrête sa session)" if susp.get("service") else ""
                 corps = (
-                    f"Elle attend le GPU depuis {minutes} min : il est tenu par « {qui} ». "
+                    f"Elle attend le GPU depuis {minutes} min : il est tenu par « {qui} »{nature}. "
                     "Vous pouvez continuer d'attendre, libérer le détenteur ou annuler l'exécution."
                 )
             elif susp.get("etat") == "non_deploye":
@@ -956,8 +959,10 @@ class CompositionService:
     async def liberer_le_detenteur(self, run_id: str) -> None:
         """Libère le slot GPU pour le run en file : décision de la personne, jamais d'un modèle.
 
-        Seul un pod que l'Atelier gère se libère d'ici ; un détenteur externe
-        se libère là où il tourne.
+        Un pod que l'Atelier gère se libère d'ici, de même qu'un service
+        interactif déclaré au courtier (la confirmation que celui-ci exige est
+        transmise : c'est la personne qui décide) ; un détenteur externe se
+        libère là où il tourne.
         """
         if self._mobilisation is None:
             raise ValueError("Aucun pod n'est branché ici.")
@@ -974,8 +979,17 @@ class CompositionService:
             raise ValueError(
                 f"Le GPU est tenu par « {detenteur} », hors de l'Atelier : il ne se libère pas d'ici."
             )
-        await self._mobilisation.fournisseur.rendre_gpu(str(detenteur))
-        self._noter(run_id, "ressource_detenteur_libere", str(susp.get("step_id")), {"detenteur": detenteur})
+        service = bool(susp.get("service"))
+        if service:
+            await self._mobilisation.fournisseur.rendre_gpu(str(detenteur), confirme=True)
+        else:
+            await self._mobilisation.fournisseur.rendre_gpu(str(detenteur))
+        self._noter(
+            run_id,
+            "ressource_detenteur_libere",
+            str(susp.get("step_id")),
+            {"detenteur": detenteur, "service": service},
+        )
 
     async def balayer_les_ressources(self, maintenant: datetime | None = None) -> list[str]:
         """Rend ce que des runs finis ou morts retiennent encore."""

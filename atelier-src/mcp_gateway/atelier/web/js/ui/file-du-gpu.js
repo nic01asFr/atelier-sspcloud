@@ -51,7 +51,9 @@ export function panneauDuGpu(etat, actions, options = {}) {
   }
   if (detenteur) {
     const externe = file[0]?.externe;
-    const qui = el("p", "gpu-file-detenteur", `Tenu par « ${detenteur} »${externe ? ", hors de l'Atelier : il ne se libère pas d'ici" : ""}.`);
+    const service = file[0]?.service;
+    const precision = externe ? ", hors de l'Atelier : il ne se libère pas d'ici" : service ? ", un service interactif : le suspendre arrête sa session" : "";
+    const qui = el("p", "gpu-file-detenteur", `Tenu par « ${detenteur} »${precision}.`);
     bloc.appendChild(qui);
   }
   if (!file.length) {
@@ -70,10 +72,14 @@ export function panneauDuGpu(etat, actions, options = {}) {
     );
     li.appendChild(texte);
     if (actions?.libererLeDetenteur && entree.detenteur && !entree.externe) {
-      const b = el("button", "ghost btn-sm", "Libérer le détenteur");
+      const b = el("button", "ghost btn-sm", entree.service ? "Suspendre le service" : "Libérer le détenteur");
       b.type = "button";
-      b.title = `« ${entree.detenteur} » perd le GPU : c'est votre décision.`;
-      b.addEventListener("click", () => actions.libererLeDetenteur({ id: entree.run_id }, entree.detenteur));
+      b.title = entree.service
+        ? `« ${entree.detenteur} » est suspendu, son volume reste : c'est votre décision.`
+        : `« ${entree.detenteur} » perd le GPU : c'est votre décision.`;
+      b.addEventListener("click", () =>
+        actions.libererLeDetenteur({ id: entree.run_id }, entree.detenteur, entree.service ? { service: true } : undefined)
+      );
       li.appendChild(b);
     }
     ol.appendChild(li);

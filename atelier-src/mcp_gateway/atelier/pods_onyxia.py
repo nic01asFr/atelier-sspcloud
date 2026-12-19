@@ -4,7 +4,9 @@ Traduit ce que le moteur demande (réveiller un service, savoir qui tient le GPU
 basculer le slot, le rendre) en appels aux outils `onyxia__*` de la passerelle.
 
 Le format de `gpu_status` est connu : `managed_holder` (un projet géré par
-l'Atelier) et `external_holder` (un pod qu'il ne gère pas). Celui de
+l'Atelier), `service_holder` (un service interactif déclaré au courtier, le
+bureau d'Unreal : la personne peut le suspendre) et `external_holder` (un pod
+qu'il ne gère pas). Celui de
 `service_status` n'est pas documenté : on lit les champs usuels, et ce qu'on ne
 reconnaît pas passe pour « en démarrage », qui n'ordonne rien de plus.
 """
@@ -58,6 +60,9 @@ class PodsOnyxia:
             raise RuntimeError("gpu_status : réponse illisible")
         if statut.get("managed_holder"):
             return EtatDuGpu(detenteur=str(statut["managed_holder"]), externe=False)
+        service = statut.get("service_holder")
+        if isinstance(service, dict) and service.get("service"):
+            return EtatDuGpu(detenteur=str(service["service"]), externe=False, service=True)
         if statut.get("external_holder"):
             return EtatDuGpu(detenteur=str(statut["external_holder"]), externe=True)
         return EtatDuGpu()
@@ -66,8 +71,12 @@ class PodsOnyxia:
         # Sans préemption : on attend que le slot soit libre, on ne chasse personne.
         await self._outil("gpu_switch", {"project": projet, "preempt": False})
 
-    async def rendre_gpu(self, projet: str) -> None:
-        await self._outil("gpu_release", {"project": projet})
+    async def rendre_gpu(self, projet: str, confirme: bool = False) -> None:
+        # La confirmation n'est posée que pour un service que la personne a accepté de suspendre.
+        arguments: dict[str, Any] = {"project": projet}
+        if confirme:
+            arguments["confirm"] = True
+        await self._outil("gpu_release", arguments)
 
 
 def _etat_du_service(structure: Any, texte: str) -> str:
