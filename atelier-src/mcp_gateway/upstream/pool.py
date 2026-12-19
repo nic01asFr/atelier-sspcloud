@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
-from typing import Any
+import time
+from typing import Any, Callable
 
 from mcp_gateway.catalog import Catalog, ServerSpec
 from mcp_gateway.config import settings
@@ -27,8 +28,13 @@ class UpstreamPool:
         db: sqlite3.Connection | None = None,
         *,
         stdio_lances: dict[str, dict[str, str]] | None = None,
+        horloge: Callable[[], float] = time.monotonic,
     ):
         self.catalog = catalog
+        # Quand la liste d'outils de chaque service a été lue pour la dernière fois :
+        # la relecture à la demande s'espace avec cette date.
+        self._horloge = horloge
+        self._lu_a: dict[str, float] = {}
         self.db = db
         self._clients: dict[str, Any] = {}
         # Les serveurs stdio du registre que la passerelle lance elle-même,
@@ -114,6 +120,52 @@ class UpstreamPool:
             extra_headers=entry.headers,
         )
 
+    async def relire_les_outils(self, prefixe: str, *, age_min_s: float = 30.0) -> bool:
+        """Relit la liste d'outils du service de ce préfixe ; vrai si elle a changé.
+
+        La liste n'est lue qu'à la connexion : un service qui gagne des outils
+        ensuite (le pont `unreal` et ses outils `bim_*`) restait inconnu, et la
+        passerelle refusait un outil qui existait. La relecture est espacée de
+        `age_min_s` par service, pour qu'un nom faux redemandé en boucle ne
+        relance pas le service à chaque fois ; une relecture ratée garde la
+        dernière liste connue.
+        """
+        cible = self._cible_du_prefixe(prefixe)
+        if cible is None:
+            return False
+        cle, sonder = cible
+        maintenant = self._horloge()
+        derniere = self._lu_a.get(cle)
+        if derniere is not None and maintenant - derniere < age_min_s:
+            return False
+        self._lu_a[cle] = maintenant
+        ancien = self._clients.get(cle)
+        avant = {str(t.get("name")) for t in (getattr(ancien, "tools", None) or [])}
+        try:
+            etat = await sonder()
+        except Exception as exc:  # noqa: BLE001 - un service qui tombe ne doit rien casser
+            logger.warning("Relecture des outils de %s impossible : %s", prefixe, exc)
+            etat = "error"
+        nouveau = self._clients.get(cle)
+        if etat.startswith("error") or nouveau is None or not nouveau.tools:
+            if ancien is not None:
+                self._clients[cle] = ancien
+            return False
+        return {str(t.get("name")) for t in nouveau.tools} != avant
+
+    def _cible_du_prefixe(self, prefixe: str) -> tuple[str, Callable[[], Any]] | None:
+        for sid, spec in self.catalog.servers.items():
+            if spec.prefix == prefixe:
+                return sid, lambda sid=sid: self.probe_catalog_server(sid)
+        if self.db:
+            for entry in list_registry_servers(self.db):
+                if entry.prefix == prefixe and is_registry_enabled(self.db, entry.server_id):
+                    return (
+                        registry_pool_key(entry.server_id),
+                        lambda sid=entry.server_id: self.probe_registry_server(sid),
+                    )
+        return None
+
     async def disconnect_server(self, key: str) -> None:
         client = self._clients.pop(key, None)
         if client:
@@ -160,6 +212,7 @@ class UpstreamPool:
         )
         ok = await client.connect()
         self._clients[key] = client
+        self._lu_a[key] = self._horloge()
         if ok and client.tools and self.db:
             from mcp_gateway.tool_cache import save_upstream_tools
 
@@ -188,6 +241,7 @@ class UpstreamPool:
         )
         ok = await client.connect()
         self._clients[key] = client
+        self._lu_a[key] = self._horloge()
         if ok and client.tools and self.db:
             from mcp_gateway.tool_cache import save_upstream_tools
 

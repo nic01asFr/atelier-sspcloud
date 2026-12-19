@@ -28,7 +28,11 @@ bundles:
       - gateway_call_tool
       - gateway_list_compositions
       - gateway_save_composition
+      - gateway_validate_composition
       - gateway_run_composition
       - gateway_composition_run_status
+      - gateway_composition_runs
       - gateway_resume_composition
+      - gateway_cancel_composition
+      - gateway_retry_composition_run
 servers: {}
