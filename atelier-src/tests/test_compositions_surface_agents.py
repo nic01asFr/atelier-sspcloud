@@ -103,6 +103,54 @@ def test_enregistrer_accepte_tous_les_types_d_etapes_et_reste_un_brouillon(banc)
     assert enregistre["definition"]["steps"][1]["approval"]["message"] == "On y va ?"
 
 
+def test_enregistrer_accepte_le_schema_d_entrees_ecrit_en_texte_json(banc) -> None:
+    """Un client de modèle envoie souvent un objet sous forme de texte : on le lit."""
+    service, _, passerelle = banc
+    corps, erreur = appeler(
+        _gerer_save_composition,
+        passerelle,
+        "gateway_save_composition",
+        name="Typee",
+        input_schema='{"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}',
+        steps=[{"label": "Lire", "tool": "x__lire", "parameters": {"n": "${input.n}"}}],
+    )
+    assert not erreur, corps
+    schema = service.get_composition(corps["id"])["definition"]["input_schema"]
+    assert schema["properties"]["n"] == {"type": "integer"}
+
+
+def test_enregistrer_refuse_un_schema_d_entrees_illisible_sans_trace_python(banc) -> None:
+    _, _, passerelle = banc
+    corps, erreur = appeler(
+        _gerer_save_composition,
+        passerelle,
+        "gateway_save_composition",
+        name="Cassee",
+        input_schema="pas du json",
+        steps=[{"label": "Lire", "tool": "x__lire", "parameters": {}}],
+    )
+    assert erreur
+    assert "input_schema" in corps
+    assert "dictionary update" not in corps
+
+
+def test_une_entree_citee_seulement_par_un_when_est_deduite(banc) -> None:
+    service, _, passerelle = banc
+    corps, erreur = appeler(
+        _gerer_save_composition,
+        passerelle,
+        "gateway_save_composition",
+        name="Conditionnelle",
+        steps=[
+            {"label": "Lire", "tool": "x__lire", "parameters": {}},
+            {"label": "Alertes", "tool": "x__alertes", "parameters": {}, "when": {"path": "input.avec_alertes", "equals": True}},
+        ],
+    )
+    assert not erreur, corps
+    schema = service.get_composition(corps["id"])["definition"]["input_schema"]
+    assert "avec_alertes" in schema["properties"]
+
+
 def test_enregistrer_dit_en_clair_ce_qui_manque(banc) -> None:
     _, _, passerelle = banc
     corps, erreur = appeler(

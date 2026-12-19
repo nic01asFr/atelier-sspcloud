@@ -1065,14 +1065,33 @@ async def _gerer_list_compositions(passerelle: McpGateway, appel: _Appel) -> dic
     return _json(items)
 
 
+def _lu_comme_json(valeur: Any, nom: str, genre: type) -> Any:
+    """Un objet ou une liste envoyé en texte JSON se lit ; autre chose est refusé en clair.
+
+    Les clients de modèles envoient souvent un objet sous forme de texte : on le
+    comprend, au lieu de laisser une trace Python remonter à l'assistant.
+    """
+    if valeur is None or valeur == "":
+        return None
+    if isinstance(valeur, str):
+        try:
+            valeur = json.loads(valeur)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{nom} : texte JSON illisible ({exc.msg})") from None
+    if not isinstance(valeur, genre):
+        attendu = "un objet" if genre is dict else "une liste"
+        raise ValueError(f"{nom} : {attendu} attendu")
+    return valeur or None
+
+
 @_meta_outil("gateway_save_composition", exige_compositions=True)
 async def _gerer_save_composition(passerelle: McpGateway, appel: _Appel) -> dict:
     try:
         cree = passerelle.compositions.create_from_steps(
             nom=str(appel.arguments.get("name") or ""),
             description=str(appel.arguments.get("description") or ""),
-            etapes=appel.arguments.get("steps") or [],
-            schema_entrees=appel.arguments.get("input_schema") or None,
+            etapes=_lu_comme_json(appel.arguments.get("steps"), "steps", list) or [],
+            schema_entrees=_lu_comme_json(appel.arguments.get("input_schema"), "input_schema", dict),
         )
         # Ce qui empêcherait encore de l'activer : l'assistant le corrige maintenant,
         # au lieu de le découvrir quand la personne essaie d'activer.
