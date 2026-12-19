@@ -28,6 +28,12 @@ unique `atelier` qui n'est jamais écrite dans un `.mcp.json`
   `depuis` : `entete:<Nom>` (un en-tête de l'entrée du connecteur, sans son
   schéma `Bearer`) ou `secret:<réf>` (un fichier de `~/work/.secrets/apps/`).
   `pose` : `cookie:<nom>`, `entete:<Nom>` ou `requete:<nom>` ;
+  `schema` (facultatif, avec `pose: entete:<Nom>`) : la forme de la valeur
+  posée, `bearer`, `basic` ou `brut`. Sans lui, un en-tête `Authorization`
+  reçoit `Bearer <valeur>` et tout autre en-tête la valeur brute. `basic` pose
+  `Basic <base64(valeur)>` : le secret (`depuis: secret:<réf>`) contient alors
+  `utilisateur:motdepasse`, comme le demande un service derrière une
+  authentification HTTP Basic (le bureau d'Unreal) ;
 - `chemin` : `retire` (défaut : l'amont reçoit le chemin sans le préfixe) ou
   `garde` (un service réglé pour vivre sous ce préfixe, comme n8n avec
   `N8N_PATH`).
@@ -52,6 +58,7 @@ pour un autre connecteur ne l'ouvre pas.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import logging
 import re
@@ -75,6 +82,7 @@ log = logging.getLogger("atelier.apps.bureaux")
 GENRES = ("bureau", "application")
 CHEMINS = ("retire", "garde")
 POSES = ("cookie", "entete", "requete")
+SCHEMAS = ("bearer", "basic", "brut")
 # Le bureau d'un projet vit sous `<prefixe de la vue>/p/<slug>/`.
 SOUS_CHEMIN_PROJET = "/p"
 SLUG_DE_PROJET = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
@@ -100,6 +108,7 @@ class Jeton:
     source: str  # nom de l'en-tête du connecteur, ou référence du secret
     pose: str  # "cookie" | "entete" | "requete"
     cle: str  # nom du cookie, de l'en-tête ou du paramètre
+    schema: str = ""  # "" (usage historique) | "bearer" | "basic" | "brut", pour un en-tête
 
 
 @dataclass(frozen=True)
@@ -249,7 +258,17 @@ def _jeton(brut: Any) -> Jeton | None:
         raise DeclarationInvalide(f"jeton.depuis : référence invalide {source!r}")
     if pose not in POSES or not _NOM_JETON.match(cle):
         raise DeclarationInvalide("jeton.pose : `cookie:<nom>`, `entete:<Nom>` ou `requete:<nom>`")
-    return Jeton(depuis, source, pose, cle)
+    schema = str(brut.get("schema") or "").strip().lower()
+    if schema:
+        if schema not in SCHEMAS:
+            raise DeclarationInvalide(f"jeton.schema : bearer, basic ou brut, pas {schema!r}")
+        if pose != "entete":
+            raise DeclarationInvalide(f"jeton.schema {schema} : réservé à une pose `entete:<Nom>`")
+        if schema == "basic" and depuis != "secret":
+            raise DeclarationInvalide(
+                "jeton.schema basic : le jeton vient d'un `secret:<référence>` qui contient `utilisateur:motdepasse`"
+            )
+    return Jeton(depuis, source, pose, cle, schema)
 
 
 def lire_vue(connecteur: str, brut: Any, *, boucle_locale: bool = False) -> VueService:
@@ -321,6 +340,19 @@ def _sans_schema(valeur: str) -> str:
     return reste.strip() if reste and schema.lower() in ("bearer", "token") else valeur.strip()
 
 
+def valeur_de_l_entete(jeton: Jeton, valeur: str) -> str:
+    """Ce que le service reçoit dans l'en-tête : la valeur, sous le schéma déclaré.
+
+    Sans schéma, l'usage d'avant : `Bearer` pour `Authorization`, brut ailleurs.
+    """
+    schema = jeton.schema or ("bearer" if jeton.cle.lower() == "authorization" else "brut")
+    if schema == "basic":
+        return "Basic " + base64.b64encode(valeur.encode("utf-8")).decode("ascii")
+    if schema == "bearer":
+        return f"Bearer {valeur}"
+    return valeur
+
+
 def poser_jeton(
     entetes: Sequence[tuple[str, str]], requete: str, jeton: Jeton, valeur: str
 ) -> tuple[list[tuple[str, str]], str]:
@@ -346,7 +378,7 @@ def poser_jeton(
         else:
             sortie.append(("Cookie", f"{cle}={valeur}"))
     elif jeton.pose == "entete":
-        sortie.append((cle, f"Bearer {valeur}" if cle.lower() == "authorization" else valeur))
+        sortie.append((cle, valeur_de_l_entete(jeton, valeur)))
     if jeton.pose == "requete":
         paires = [(k, v) for k, v in parse_qsl(requete, keep_blank_values=True) if k != cle]
         paires.append((cle, valeur))
@@ -354,9 +386,19 @@ def poser_jeton(
     return sortie, requete
 
 
-def motifs_du_jeton(valeur: str) -> list[bytes]:
-    """Les formes sous lesquelles un jeton peut revenir de l'amont."""
+def motifs_du_jeton(valeur: str, jeton: Jeton | None = None) -> list[bytes]:
+    """Les formes sous lesquelles un jeton peut revenir de l'amont.
+
+    Un jeton `basic` revient aussi sous sa forme encodée : c'est elle que porte
+    l'en-tête, et qu'une page qui le rappelle reproduirait.
+    """
     formes = {valeur, quote(valeur, safe=""), quote_plus(valeur)}
+    if jeton is not None and jeton.schema == "basic":
+        brut = valeur.encode("utf-8")
+        formes |= {
+            base64.b64encode(brut).decode("ascii"),
+            base64.urlsafe_b64encode(brut).decode("ascii"),
+        }
     return sorted((f.encode("utf-8") for f in formes if f), key=len, reverse=True)
 
 
@@ -559,5 +601,6 @@ __all__ = [
     "lire_vue",
     "motifs_du_jeton",
     "poser_jeton",
+    "valeur_de_l_entete",
     "vues_du_pool",
 ]

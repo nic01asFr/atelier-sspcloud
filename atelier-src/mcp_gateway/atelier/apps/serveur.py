@@ -478,7 +478,7 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
         motifs: list[bytes] = []
         if vue.jeton is not None:
             entetes, requete = bx.poser_jeton(entetes, requete, vue.jeton, valeur)
-            motifs = bx.motifs_du_jeton(valeur)
+            motifs = bx.motifs_du_jeton(valeur, vue.jeton)
             # Ce qu'on ne lit pas, on ne le caviarde pas : le corps vient en clair.
             entetes = [(k, v) for k, v in entetes if k.lower() != "accept-encoding"]
             entetes.append(("Accept-Encoding", "identity"))
