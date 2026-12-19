@@ -431,7 +431,10 @@ class ToolVariantBody(BaseModel):
     tool: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
+    # L'ancienne forme : des valeurs figées. Ce qui n'est pas figé et reste obligatoire est exposé.
     parameters: dict[str, Any] = Field(default_factory=dict)
+    # La forme complète : un mode par paramètre (`expose`, `fixe`, `cache`) ; ce qu'elle ne cite pas reste exposé.
+    modes: dict[str, Any] | None = None
 
 
 class AgentCreateBody(BaseModel):
@@ -2532,6 +2535,31 @@ def build_app(
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @router.post("/compositions/{comp_id}/reconfirmer-la-source")
+    def composition_reconfirmer_la_source(
+        request: Request,
+        comp_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Remet une variante à jour de son outil source, si elle s'y accorde encore (sinon 409 et rien n'est écrit)."""
+        from mcp_gateway.compositions.variantes import VarianteInvalide
+
+        try:
+            return _compositions(request).reconfirmer_la_source(comp_id)
+        except KeyError:
+            raise HTTPException(404, "composition inconnue") from None
+        except VarianteInvalide as exc:
+            # Le message dit le refus ; chaque problème est listé à part, jamais répété dans le message.
+            raise HTTPException(
+                409,
+                {
+                    "message": "Cette variante ne peut pas être reconfirmée : elle ne s'accorde plus à l'outil source.",
+                    "problemes": exc.problemes,
+                },
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     @router.post("/compositions/{comp_id}/validate")
     def composition_validate(
         request: Request,
@@ -2614,6 +2642,7 @@ def build_app(
         MCP : le service est branché sur l'appelant d'outils de la passerelle.
         """
         from mcp_gateway.compositions.service import EngagementsAConfirmer, LimiteDeRuns
+        from mcp_gateway.compositions.variantes import VarianteObsolete
 
         try:
             return await _compositions(request).execute(
@@ -2627,6 +2656,8 @@ def build_app(
             return exc.en_reponse()
         except LimiteDeRuns as exc:
             raise HTTPException(429, str(exc)) from exc
+        except VarianteObsolete as exc:
+            raise HTTPException(409, {"message": str(exc), "obsolete": exc.obsolete}) from exc
         except EntreesInvalides as exc:
             raise HTTPException(status_code=400, detail={"message": str(exc), "ecarts": exc.ecarts}) from exc
         except KeyError as exc:
@@ -2841,11 +2872,16 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         """
-        Enregistre une variante d'outil aux paramètres figés.
+        Enregistre une variante d'outil : le même outil, réglé paramètre par paramètre.
 
-        La passerelle représente déjà cela comme une composition à une seule
-        étape : on réutilise ce mécanisme plutôt que d'en créer un second.
+        Trois modes par paramètre : exposé (renommable, redécrit, avec une valeur par
+        défaut), fixé (valeur imposée, visible) et caché (valeur imposée, absente de ce
+        que voit l'appelant). La passerelle représente déjà une variante comme une
+        composition à une seule étape : on réutilise ce mécanisme plutôt que d'en
+        créer un second.
         """
+        from mcp_gateway.compositions.variantes import VarianteInvalide
+
         svc = getattr(request.app.state, "compositions", None)
         if svc is None:
             raise HTTPException(503, "compositions indisponibles")
@@ -2855,36 +2891,14 @@ def build_app(
                       .encode("ascii", "ignore").decode("ascii").lower()).strip("_")
         if not slug:
             slug = re.sub(r"[^a-z0-9]+", "_", body.tool.split("__")[-1].lower()).strip("_")
-        # Ce qu'on ne fige pas doit rester demandable. Sans cela, une variante
-        # qui ne fixe qu'une partie des paramètres requis part en production
-        # et échoue à chaque appel : l'outil réclame un argument que rien ne
-        # fournit. Le schéma d'entrée de la composition se déduit des
-        # ${input.x}, donc c'est ici qu'on les écrit.
-        from mcp_gateway.atelier.gateway_tools import tool_schema
-
-        parametres = dict(body.parameters or {})
         try:
-            infos = tool_schema(request, body.tool)
-            requis = [
-                str(c)
-                for c in (infos.get("schema") or {}).get("required") or []
-                if str(c) not in parametres
-            ]
-        except Exception:  # noqa: BLE001 — sans schéma, on fige ce qui est donné
-            requis = []
-        for cle in requis:
-            parametres[cle] = "${input." + cle + "}"
-        try:
-            cree = svc.create_from_steps(
-                nom=slug,
-                description=body.description or body.name,
-                etapes=[
-                    {
-                        "tool": body.tool,
-                        "label": body.name,
-                        "parameters": parametres,
-                    }
-                ],
+            cree, avertissements = svc.creer_variante(
+                outil=body.tool,
+                slug=slug,
+                nom=body.name,
+                description=body.description,
+                modes=body.modes,
+                parametres=body.parameters,
             )
             # Créer ne suffit pas : une variante reste inerte tant qu'elle
             # n'est pas validée puis promue, comme le fait la passerelle.
@@ -2905,9 +2919,14 @@ def build_app(
                 "tool": tool_name_for_composition(slug),
                 "composition": promu,
                 "validation": verdict,
+                # Ce que l'enregistrement a accepté mais qui mérite un regard
+                # (une valeur fixée sous un nom qui évoque un secret).
+                "avertissements": avertissements,
             }
         except HTTPException:
             raise
+        except VarianteInvalide as exc:
+            raise HTTPException(400, str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:

@@ -117,6 +117,9 @@ class CompositionDefinition:
     status: str = "temporary"
     input_schema: dict[str, Any] = field(default_factory=dict)
     steps: list[CompositionStep] = field(default_factory=list)
+    # Pour une variante d'outil : l'empreinte du schéma de l'outil quand on l'a
+    # réglé et les paramètres cachés (voir compositions/variantes.py).
+    variant: dict[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> CompositionDefinition:
@@ -127,16 +130,20 @@ class CompositionDefinition:
             status=str(raw.get("status") or "temporary"),
             input_schema=dict(raw.get("input_schema") or {"type": "object", "properties": {}}),
             steps=steps,
+            variant=dict(raw["variant"]) if isinstance(raw.get("variant"), dict) else None,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        sortie: dict[str, Any] = {
             "name": self.name,
             "description": self.description,
             "status": self.status,
             "input_schema": self.input_schema,
             "steps": [s.to_dict() for s in self.steps],
         }
+        if self.variant is not None:
+            sortie["variant"] = self.variant
+        return sortie
 
     def has_suspending_steps(self) -> bool:
         # Une étape qui mobilise un pod peut attendre (service qui dort, slot GPU pris).

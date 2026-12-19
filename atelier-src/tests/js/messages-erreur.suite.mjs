@@ -48,4 +48,17 @@ verifier("une conversation rangée ou disparue est dite simplement", () => {
   egal(messagePourUtilisateur("session not found").includes("n’existe plus"), true);
 });
 
-bilan();
+// Un refus structuré du serveur (`{message, ...}`) est une phrase écrite pour la
+// personne : elle passe telle quelle, même si elle contient un nombre qui
+// ressemble à un code d'erreur (« 500 », « 401 »).
+{
+  const refus = Object.assign(new Error("« limite » vaut 500 ici : la variante l'impose."), {
+    status: 400,
+    detail: { message: "« limite » vaut 500 ici : la variante l'impose.", ecarts: ["limite"] },
+  });
+  egal(messagePourUtilisateur(refus), "« limite » vaut 500 ici : la variante l'impose.", "le message structuré du serveur passe tel quel");
+  const brute = Object.assign(new Error("Internal Server Error"), { status: 500 });
+  egal(messagePourUtilisateur(brute).startsWith("L’Atelier a rencontré"), true, "sans détail structuré, les cas connus s'appliquent encore");
+}
+
+bilan("messages-erreur");

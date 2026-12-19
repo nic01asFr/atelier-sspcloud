@@ -156,6 +156,8 @@ export function createState() {
     // Résultat de la dernière exécution lancée depuis l'écran : on lançait
     // sans rien montrer d'autre qu'un mot d'état.
     compositionRun: null,
+    // Le refus d'une reconfirmation de variante : `{id, message, problemes}`, ou null.
+    reconfirmation: null,
     // Les exécutions de la composition ouverte (null tant qu'on les lit), et celle dont on lit la chronologie.
     compositionRuns: null,
     compositionRunOuvert: null,
@@ -426,6 +428,11 @@ export function setClientsDistants(state, liste) {
 
 export function setSelectedCompositionId(state, id) {
   state.selectedCompositionId = id || null;
+}
+
+/** Le refus du serveur à « Reconfirmer » : le message et ce qui ne s'accorde plus. */
+export function setReconfirmation(state, refus) {
+  state.reconfirmation = refus || null;
 }
 
 export function setCompositionRun(state, run) {

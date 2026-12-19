@@ -6,6 +6,13 @@ import { icone } from "../ui/icones.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
 import { construireZoneExecutions } from "../ui/zone-executions.js";
+import {
+  bandeauObsolete,
+  construireFicheVariante,
+  motifDuLancement,
+  parametresAffiches,
+  pastilleObsolete,
+} from "../ui/variante-fiche.js";
 
 // Les états que le moteur de compositions écrit, dits dans la langue de
 // l'écran. Affichés tels quels, « production » ou « failed » côtoyaient
@@ -285,11 +292,14 @@ function renderCompositionDetail(comp, state, actions) {
   lead.textContent =
     comp.description ||
     (comp.variant
-      ? `Variante de ${comp.source_tool} aux paramètres figés.`
+      ? `Variante de ${comp.source_tool}, réglée paramètre par paramètre.`
       : "Enchaînement d'outils enregistré.");
   const titreRang = document.createElement("div");
   titreRang.className = "composition-titre";
   titreRang.append(h, badgeStatutComposition(comp.status));
+  // Une variante dont l'outil a changé le dit dès le titre, en toutes lettres.
+  const obsolete = pastilleObsolete(comp);
+  if (obsolete) titreRang.appendChild(obsolete);
   head.appendChild(titreRang);
   head.appendChild(lead);
 
@@ -308,7 +318,15 @@ function renderCompositionDetail(comp, state, actions) {
   lancer.type = "button";
   lancer.className = "primary btn-sm";
   lancer.textContent = "Lancer";
-  lancer.addEventListener("click", () => actions.runComposition(comp));
+  // Le serveur refuserait de lancer une variante obsolète (409) : on ferme le
+  // bouton et on dit quoi faire, plutôt que d'aller chercher un refus.
+  const motifFerme = motifDuLancement(comp);
+  if (motifFerme) {
+    lancer.disabled = true;
+    lancer.title = motifFerme;
+  } else {
+    lancer.addEventListener("click", () => actions.runComposition(comp));
+  }
   const bascule = document.createElement("button");
   bascule.type = "button";
   bascule.className = "ghost btn-sm";
@@ -339,6 +357,14 @@ function renderCompositionDetail(comp, state, actions) {
   head.appendChild(actionsRow);
   body.appendChild(head);
 
+  const avertissement = bandeauObsolete(comp, {
+    onReconfirmer: (c) => actions.reconfirmerLaSource?.(c),
+    reconfirmation: state.reconfirmation,
+  });
+  if (avertissement) body.appendChild(avertissement);
+  const parametres = construireFicheVariante(comp);
+  if (parametres) body.appendChild(parametres);
+
   renderDerniereExecution(state, comp, body, actions);
   body.appendChild(construireZoneExecutions(state, actions));
 
@@ -352,8 +378,13 @@ function renderCompositionDetail(comp, state, actions) {
   ul.className = "agent-kv";
   const kv = (k, v) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="agent-kv-k">${k}</span><span class="agent-kv-v"></span>`;
-    li.querySelector(".agent-kv-v").textContent = v;
+    const cle = document.createElement("span");
+    cle.className = "agent-kv-k";
+    cle.textContent = k;
+    const valeur = document.createElement("span");
+    valeur.className = "agent-kv-v";
+    valeur.textContent = v;
+    li.append(cle, valeur);
     ul.appendChild(li);
   };
   kv("Entrées", entrees.length ? entrees.join(", ") : "aucune");
@@ -392,14 +423,16 @@ function renderCompositionDetail(comp, state, actions) {
     // Ce que fait l'étape, en clair ; le nom technique reste à côté, discret.
     const quoi = document.createElement("span");
     quoi.className = "composition-step-quoi";
-    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: st.parameters }) : st.type;
+    // Pour une variante, ni la phrase ni la liste ne reprennent ce que la fiche cache.
+    const affiches = parametresAffiches(st.parameters, comp.variante);
+    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: affiches }) : st.type;
     const outil = document.createElement("span");
     outil.className = "composition-step-tool";
     outil.textContent = st.tool || st.type;
     li.appendChild(titre);
     li.appendChild(quoi);
     li.appendChild(outil);
-    const params = st.parameters || {};
+    const params = affiches;
     if (Object.keys(params).length) {
       const pre = document.createElement("pre");
       pre.className = "composition-step-params";
@@ -770,6 +803,8 @@ function renderCompositionsService(state, actions) {
       main.appendChild(sub);
       li.appendChild(main);
       li.appendChild(badgeStatutComposition(c.status));
+      const peine = pastilleObsolete(c);
+      if (peine) li.appendChild(peine);
       ul.appendChild(li);
     }
     sec.appendChild(ul);

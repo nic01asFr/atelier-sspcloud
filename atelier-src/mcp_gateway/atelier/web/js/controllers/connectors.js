@@ -89,6 +89,7 @@ export function createConnectorActions(ctx) {
     S.setConnectorPanel(state, "detail");
     S.setShellMode(state, "connecteurs", "detail");
     state.compositionDetail = null;
+    S.setReconfirmation(state, null);
     S.setCompositionRuns(state, null);
     S.setCompositionRunOuvert(state, null);
     render();
@@ -138,6 +139,33 @@ export function createConnectorActions(ctx) {
     if (state.selectedCompositionId === comp.id) {
       state.compositionDetail = await api.getComposition(state.token, comp.id);
     }
+  }
+
+  /**
+   * Remet une variante obsolète à jour de son outil. Le serveur refuse (409) si
+   * elle ne s'y accorde plus : rien n'est écrit, et la fiche montre le message
+   * et ce qui cloche, au lieu d'une bannière qui disparaîtrait.
+   */
+  async function reconfirmerLaSource(comp) {
+    S.setReconfirmation(state, null);
+    S.setError(state, "");
+    try {
+      await api.reconfirmerLaSource(state.token, comp.id);
+    } catch (err) {
+      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 409) {
+        S.setReconfirmation(state, {
+          id: comp.id,
+          message: err.detail?.message || err.message,
+          problemes: Array.isArray(err.detail?.problemes) ? err.detail.problemes : [],
+        });
+      } else {
+        S.setError(state, err);
+      }
+      render();
+      return;
+    }
+    await withErreur(() => apresActivation(comp));
   }
 
   async function deleteComposition(comp) {
@@ -297,6 +325,7 @@ export function createConnectorActions(ctx) {
     revoquerClientDistant,
     selectComposition,
     toggleComposition,
+    reconfirmerLaSource,
     deleteComposition,
     clearSelection,
     showHome,

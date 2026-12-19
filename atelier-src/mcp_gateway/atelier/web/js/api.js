@@ -20,8 +20,18 @@ async function parseError(res) {
   } catch {
     /* ignore */
   }
-  const err = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  // Un détail structuré qui porte un message (`{message, problemes}`, `{message,
+  // obsolete}`, `{message, ecarts}`) : la personne lit ce message, pas du JSON.
+  // Le détail entier reste joint à l'erreur pour qui veut en montrer le reste.
+  const message =
+    typeof detail === "string"
+      ? detail
+      : detail && typeof detail.message === "string" && detail.message
+        ? detail.message
+        : JSON.stringify(detail);
+  const err = new Error(message);
   err.status = res.status;
+  if (detail && typeof detail === "object") err.detail = detail;
   throw err;
 }
 
@@ -1309,12 +1319,28 @@ export async function libererLeDetenteur(token, runId) {
   return res.json();
 }
 
-/** Enregistre une variante d'outil aux parametres figes. */
+/**
+ * Enregistre une variante d'outil, réglée paramètre par paramètre :
+ * `{tool, name, description, modes}`. Rend `{id, tool, composition, validation, avertissements}`.
+ */
 export async function createToolVariant(token, body) {
   const res = await fetch("/v1/mcp/tool-variants", {
     method: "POST",
     headers: jsonHeaders(token),
     body: JSON.stringify(body),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Remet une variante obsolète à jour de son outil, si elle s'y accorde encore.
+ * Sinon 409 : `err.detail` porte `{message, problemes}` et rien n'est écrit.
+ */
+export async function reconfirmerLaSource(token, id) {
+  const res = await fetch(`/v1/compositions/${encodeURIComponent(id)}/reconfirmer-la-source`, {
+    method: "POST",
+    headers: jsonHeaders(token),
   });
   if (!res.ok) await parseError(res);
   return res.json();

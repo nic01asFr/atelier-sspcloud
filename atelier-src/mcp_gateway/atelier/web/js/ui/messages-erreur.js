@@ -27,6 +27,11 @@ const CAS = [
 
 /** Le texte lisible d'une erreur : une chaîne, un `Error`, ou un détail JSON. */
 export function messagePourUtilisateur(erreur) {
+  // Un refus structuré du serveur (`{message, ...}`) est une phrase écrite pour
+  // la personne : la passer au crible des cas connus la déformerait si elle
+  // contient, par exemple, un nombre qui ressemble à un code d'erreur.
+  const ecrit = erreur && typeof erreur === "object" ? erreur.detail?.message : null;
+  if (typeof ecrit === "string" && ecrit.trim()) return ecrit.trim();
   let texte = "";
   if (erreur && typeof erreur === "object" && "message" in erreur) texte = String(erreur.message || "");
   else texte = String(erreur ?? "");

@@ -28,7 +28,8 @@ from mcp_gateway.compositions.executor import (
     tool_name_for_composition,
 )
 from mcp_gateway.compositions.conditions import evaluer
-from mcp_gateway.compositions.entrees import valider_les_entrees
+from mcp_gateway.compositions import variantes
+from mcp_gateway.compositions.entrees import EntreesInvalides, valider_les_entrees
 from mcp_gateway.compositions.ressources import (
     ALERTE_APRES_S,
     BAIL_S,
@@ -1239,6 +1240,117 @@ class CompositionService:
             ).fetchall()
         return [self._row_to_summary(dict(r)) for r in rows]
 
+    # ── Variantes d'outil ────────────────────────────────────────────────
+
+    def _source_de_l_outil(self, outil: str) -> tuple[dict[str, Any] | None, bool]:
+        """Le schéma d'un outil tel que le cache de la passerelle le connaît, et si son service y est connu.
+
+        `(None, True)` : le service est connu mais l'outil n'en fait plus partie ;
+        `(None, False)` : rien ne permet d'en juger (cache jamais rempli).
+        """
+        try:
+            ligne = self.db.execute(
+                "SELECT schema_json FROM upstream_tool_cache WHERE qualified_name = ? LIMIT 1", (outil,)
+            ).fetchone()
+            if ligne is not None:
+                brut = ligne[0]
+                try:
+                    return (json.loads(brut) if brut else {}), True
+                except json.JSONDecodeError:
+                    return {}, True
+            prefixe = outil.split("__")[0] + "__"
+            n = self.db.execute(
+                "SELECT COUNT(*) FROM upstream_tool_cache WHERE substr(qualified_name, 1, ?) = ?",
+                (len(prefixe), prefixe),
+            ).fetchone()[0]
+            return None, n > 0
+        except sqlite3.Error:
+            return None, False
+
+    def derive_de_la_variante(self, definition: CompositionDefinition) -> dict[str, Any] | None:
+        """Ce qui rend une variante obsolète (outil disparu ou changé), ou `None`."""
+        outil = definition.source_tool()
+        if not outil:
+            return None
+        schema, serveur_connu = self._source_de_l_outil(outil)
+        return variantes.etat_de_derive(outil, definition.variant, schema, serveur_connu=serveur_connu)
+
+    def creer_variante(
+        self,
+        *,
+        outil: str,
+        slug: str,
+        nom: str,
+        description: str = "",
+        modes: dict[str, Any] | None = None,
+        parametres: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], list[str]]:
+        """Fabrique une variante : la compose, l'écrit en brouillon, rend aussi ce qui mérite une mise en garde.
+
+        `modes` : `{paramètre: {mode, name, description, default, value}}` ; ce qu'il ne cite pas
+        reste exposé. `parametres` est l'ancienne forme (des valeurs fixées) : seuls les
+        paramètres obligatoires non fixés restent alors exposés.
+        """
+        schema, _ = self._source_de_l_outil(outil)
+        if modes is None:
+            specs = {k: {"mode": variantes.MODE_FIXE, "value": v} for k, v in (parametres or {}).items()}
+            reste = "requis"
+        else:
+            specs, reste = modes, "tout"
+        compilation = variantes.compiler(outil, schema, specs, reste=reste)
+        schema_entrees = compilation.input_schema
+        # Une valeur imposée peut citer une entrée (`${input.x}`) : elle se déclare aussi.
+        for cle in _entrees_referencees([{"parameters": compilation.parametres}]):
+            if cle not in schema_entrees["properties"]:
+                schema_entrees["properties"][cle] = {"type": "string", "title": cle}
+                schema_entrees["required"].append(cle)
+        cree = self.create_from_steps(
+            nom=slug,
+            description=description or nom,
+            etapes=[{"tool": outil, "label": nom, "parameters": compilation.parametres}],
+            schema_entrees=schema_entrees,
+            variante=compilation.bloc,
+        )
+        return cree, compilation.avertissements
+
+    def reconfirmer_la_source(self, comp_id: str) -> dict[str, Any]:
+        """Remet une variante à jour de l'outil source tel qu'il est maintenant, si elle s'y accorde encore.
+
+        Les modes de la variante sont rejoués contre le schéma actuel : un paramètre qui a
+        disparu, une valeur qui n'est plus permise ou un nouveau paramètre obligatoire que
+        rien ne couvre sont refusés (`VarianteInvalide`), et rien n'est écrit.
+        """
+        ligne = self.db.execute("SELECT definition_json FROM compositions WHERE id = ?", (comp_id,)).fetchone()
+        if not ligne:
+            raise KeyError(comp_id)
+        brute = json.loads(ligne["definition_json"])
+        definition = CompositionDefinition.from_dict(brute)
+        outil = definition.source_tool()
+        if not outil:
+            raise ValueError("Cette composition n'est pas une variante d'outil.")
+        schema, serveur_connu = self._source_de_l_outil(outil)
+        if schema is None:
+            raise variantes.VarianteInvalide(
+                [f"L'outil « {outil} » n'existe plus : il n'y a rien à reconfirmer."]
+                if serveur_connu
+                else [f"L'outil « {outil} » n'est pas connu de la passerelle pour l'instant : réessayez quand son service est sondé."]
+            )
+        compilation = variantes.compiler(outil, schema, variantes.modes_depuis(brute, outil), reste="aucun")
+        brute["steps"][0]["parameters"] = compilation.parametres
+        brute["input_schema"] = compilation.input_schema
+        brute["variant"] = compilation.bloc
+        nouvelle = CompositionDefinition.from_dict(brute)
+        problemes = problemes_d_ecriture(nouvelle)
+        if problemes:
+            raise DefinitionRefusee(problemes)
+        self.db.execute(
+            "UPDATE compositions SET definition_json = ? WHERE id = ?",
+            (json.dumps(nouvelle.to_dict(), ensure_ascii=False), comp_id),
+        )
+        self.db.commit()
+        log_audit(self.db, "composition.variante_reconfirmee", {"id": comp_id, "outil": outil})
+        return self.get_composition(comp_id)  # type: ignore[return-value]
+
     def get_composition(self, comp_id: str) -> dict[str, Any] | None:
         row = self.db.execute(
             "SELECT * FROM compositions WHERE id = ?", (comp_id,)
@@ -1370,6 +1482,7 @@ class CompositionService:
         description: str = "",
         etapes: list[dict[str, Any]] | None = None,
         schema_entrees: dict[str, Any] | None = None,
+        variante: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Enregistre un enchaînement décrit par un assistant.
 
@@ -1421,16 +1534,25 @@ class CompositionService:
             "input_schema": schema,
             "steps": steps,
         }
+        if variante is not None:
+            definition["variant"] = variante
         return self.create_composition(definition)
 
     def update_composition(self, comp_id: str, definition: dict[str, Any]) -> dict[str, Any]:
         row = self.db.execute(
-            "SELECT status FROM compositions WHERE id = ?", (comp_id,)
+            "SELECT status, definition_json FROM compositions WHERE id = ?", (comp_id,)
         ).fetchone()
         if not row:
             raise KeyError(comp_id)
         comp = CompositionDefinition.from_dict(definition)
         comp.status = str(row["status"])
+        if comp.variant is None:
+            # L'éditeur de l'écran ne connaît pas le bloc `variant` : il se garde, mis au net.
+            try:
+                ancien = json.loads(row["definition_json"]).get("variant")
+            except (json.JSONDecodeError, TypeError):
+                ancien = None
+            comp.variant = variantes.reporter_le_bloc(ancien, comp.to_dict())
         self._valider_l_ecriture(comp, comp_id)
         self.db.execute(
             "UPDATE compositions SET name = ?, definition_json = ? WHERE id = ?",
@@ -1695,8 +1817,24 @@ class CompositionService:
         parent déjà admis a franchie.
         """
         definition = self._load_definition(comp_id)
+        # Seule une variante réglée comme telle (elle porte le bloc `variant`) est tenue à ses réglages :
+        # une composition à une étape écrite autrement garde son comportement d'avant.
+        outil_source = definition.source_tool() if definition.variant is not None else None
+        if outil_source:
+            # Une variante dont l'outil a disparu ou changé ne part pas : on dit pourquoi.
+            obsolete = self.derive_de_la_variante(definition)
+            if obsolete:
+                raise variantes.VarianteObsolete(obsolete)
+            ecarts = variantes.refuser_les_arguments_imposes(definition.to_dict(), outil_source, inputs or {})
+            if ecarts:
+                raise EntreesInvalides(ecarts)
         # Avant toute exécution : des entrées fausses ne jouent aucune étape.
         inputs = valider_les_entrees(definition.input_schema, inputs or {})
+        if outil_source:
+            etape = definition.steps[0]
+            etape.parameters = variantes.sans_les_absents(etape.parameters, inputs)
+            if "parameters" in etape._raw:
+                etape._raw["parameters"] = etape.parameters
         if persist and not enfant_de:
             self._exiger_l_accord(comp_id, definition, inputs, confirmation)
             self._verifier_la_limite()
@@ -2589,9 +2727,9 @@ class CompositionService:
             "truncated_steps": [s for s in step_ids[:-1]] if len(step_ids) > 1 else [],
         }
 
-    @staticmethod
-    def _row_to_summary(row: dict[str, Any]) -> dict[str, Any]:
-        definition = CompositionDefinition.from_dict(json.loads(row["definition_json"]))
+    def _row_to_summary(self, row: dict[str, Any]) -> dict[str, Any]:
+        brute = json.loads(row["definition_json"])
+        definition = CompositionDefinition.from_dict(brute)
         return {
             "id": row["id"],
             "name": row["name"],
@@ -2602,14 +2740,15 @@ class CompositionService:
             "durable": definition.has_suspending_steps(),
             "variant": definition.is_tool_variant(),
             "source_tool": definition.source_tool(),
+            "variante": variantes.decrire(brute, definition.source_tool()),
+            "obsolete": self.derive_de_la_variante(definition),
             "tool_name": tool_name_for_composition(row["name"]),
             "created_at": row["created_at"],
             "promoted_at": row.get("promoted_at"),
         }
 
-    @staticmethod
-    def _row_to_detail(row: dict[str, Any]) -> dict[str, Any]:
-        summary = CompositionService._row_to_summary(row)
+    def _row_to_detail(self, row: dict[str, Any]) -> dict[str, Any]:
+        summary = self._row_to_summary(row)
         summary["definition"] = json.loads(row["definition_json"])
         return summary
 
