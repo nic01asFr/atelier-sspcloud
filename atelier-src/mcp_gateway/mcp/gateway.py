@@ -425,6 +425,25 @@ class McpGateway:
             return None
         return gestionnaire
 
+    def _perimetre(self, *, internal: bool, session_id: str | None) -> tuple[Any | None, set[str] | None]:
+        """Le profil de la session et l'ensemble des noms d'outils qu'il expose.
+
+        `None` quand le périmètre n'a pas pu être établi (appel interne, base
+        absente, service de compositions manquant) : le garde laisse alors passer.
+        """
+        if internal or not self.pool.db or not self.compositions:
+            return None, None
+        profile = resolve_profile_for_session(self.pool.db, self.catalog, self.bundles, session_id)
+        payload = resolve_exposed_tools(
+            catalog=self.catalog,
+            pool=self.pool,
+            compositions=self.compositions,
+            conn=self.pool.db,
+            profile=profile,
+            include_unavailable=False,
+        )
+        return profile, exposed_tool_names(payload)
+
     async def tools_call(
         self,
         name: str,
@@ -452,21 +471,14 @@ class McpGateway:
             if reponse is not None:
                 return reponse
 
-        allowed: set[str] | None = None
-        profile = None
-        if not internal and self.pool.db and self.compositions:
-            profile = resolve_profile_for_session(
-                self.pool.db, self.catalog, self.bundles, session_id
-            )
-            payload = resolve_exposed_tools(
-                catalog=self.catalog,
-                pool=self.pool,
-                compositions=self.compositions,
-                conn=self.pool.db,
-                profile=profile,
-                include_unavailable=False,
-            )
-            allowed = exposed_tool_names(payload)
+        profile, allowed = self._perimetre(internal=internal, session_id=session_id)
+        # Un outil `service__nom` inconnu d'un service connu : la liste n'est lue
+        # qu'à la connexion, le service a pu en gagner depuis. On la relit une
+        # fois (espacée par service) avant de refuser, au lieu de comparer à une
+        # photo périmée.
+        if allowed is not None and name not in allowed and "__" in name:
+            if await self.pool.relire_les_outils(name.split("__", 1)[0]):
+                profile, allowed = self._perimetre(internal=internal, session_id=session_id)
 
         appel = _Appel(
             nom=name,
@@ -813,6 +825,11 @@ class McpGateway:
 
 @_meta_outil("gateway_find_tools")
 async def _gerer_find_tools(passerelle: McpGateway, appel: _Appel) -> dict:
+    # Chercher dans un service précis : on lit sa liste à jour (espacée), car un
+    # service peut avoir gagné des outils depuis la connexion de la passerelle.
+    service = appel.arguments.get("server")
+    if isinstance(service, str) and service and not appel.internal:
+        await passerelle.pool.relire_les_outils(service)
     return passerelle._find_tools(appel.arguments, appel.session_id)
 
 
@@ -1048,14 +1065,33 @@ async def _gerer_list_compositions(passerelle: McpGateway, appel: _Appel) -> dic
     return _json(items)
 
 
+def _lu_comme_json(valeur: Any, nom: str, genre: type) -> Any:
+    """Un objet ou une liste envoyé en texte JSON se lit ; autre chose est refusé en clair.
+
+    Les clients de modèles envoient souvent un objet sous forme de texte : on le
+    comprend, au lieu de laisser une trace Python remonter à l'assistant.
+    """
+    if valeur is None or valeur == "":
+        return None
+    if isinstance(valeur, str):
+        try:
+            valeur = json.loads(valeur)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{nom} : texte JSON illisible ({exc.msg})") from None
+    if not isinstance(valeur, genre):
+        attendu = "un objet" if genre is dict else "une liste"
+        raise ValueError(f"{nom} : {attendu} attendu")
+    return valeur or None
+
+
 @_meta_outil("gateway_save_composition", exige_compositions=True)
 async def _gerer_save_composition(passerelle: McpGateway, appel: _Appel) -> dict:
     try:
         cree = passerelle.compositions.create_from_steps(
             nom=str(appel.arguments.get("name") or ""),
             description=str(appel.arguments.get("description") or ""),
-            etapes=appel.arguments.get("steps") or [],
-            schema_entrees=appel.arguments.get("input_schema") or None,
+            etapes=_lu_comme_json(appel.arguments.get("steps"), "steps", list) or [],
+            schema_entrees=_lu_comme_json(appel.arguments.get("input_schema"), "input_schema", dict),
         )
         # Ce qui empêcherait encore de l'activer : l'assistant le corrige maintenant,
         # au lieu de le découvrir quand la personne essaie d'activer.

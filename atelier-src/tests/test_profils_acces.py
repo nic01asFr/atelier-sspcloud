@@ -72,6 +72,10 @@ class _Pool(_Rien):
         self.appels.append(nom)
         return {"content": [{"type": "text", "text": "fait"}]}
 
+    async def relire_les_outils(self, prefixe: str, *, age_min_s: float = 30.0) -> bool:
+        # Relire la liste d'un service n'est pas un appel d'outil : rien n'est noté.
+        return False
+
 
 # Ce que la passerelle expose d'elle-même et du pool pour un profil large.
 _EXPOSES = [
