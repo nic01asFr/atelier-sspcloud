@@ -317,6 +317,37 @@ class ConfirmationRequise(ValueError):
     """La relance rejouerait une étape qui a peut-être déjà eu lieu : la personne doit le confirmer."""
 
 
+def _etapes_identifiees(etapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Les étapes décrites par un assistant, chacune avec son identifiant.
+
+    L'identifiant vient du libellé (ou du nom court de l'outil), rendu unique ;
+    tout ce que l'assistant a écrit d'autre est conservé. `ValueError` si une
+    étape d'outil n'en nomme aucun.
+    """
+    steps: list[dict[str, Any]] = []
+    vus: set[str] = set()
+    for i, brute in enumerate(etapes, start=1):
+        genre = str(brute.get("type") or "tool").strip()
+        outil = str(brute.get("tool") or "").strip()
+        if genre == "tool" and not outil:
+            raise ValueError(f"Étape {i} : le nom de l'outil manque.")
+        libelle = str(brute.get("label") or "").strip() or (outil.split("__")[-1] if outil else genre)
+        step_id = _slug(libelle) or f"etape{i}"
+        base = step_id
+        n = 2
+        while step_id in vus:
+            step_id = f"{base}{n}"
+            n += 1
+        vus.add(step_id)
+        # Tout ce que l'assistant écrit est conservé (approval, wait_until, gpu,
+        # reveil, optional…) : seul l'identifiant et le libellé sont posés ici.
+        etape = {**brute, "step_id": step_id, "label": libelle, "type": genre}
+        if genre == "tool":
+            etape.setdefault("parameters", {})
+        steps.append(etape)
+    return steps
+
+
 class CompositionService:
     def __init__(self, db: sqlite3.Connection, call_tool: ToolCaller):
         self.db = db
@@ -1497,27 +1528,7 @@ class CompositionService:
         if not etapes:
             raise ValueError("Au moins une étape est nécessaire.")
 
-        steps: list[dict[str, Any]] = []
-        vus: set[str] = set()
-        for i, brute in enumerate(etapes, start=1):
-            genre = str(brute.get("type") or "tool").strip()
-            outil = str(brute.get("tool") or "").strip()
-            if genre == "tool" and not outil:
-                raise ValueError(f"Étape {i} : le nom de l'outil manque.")
-            libelle = str(brute.get("label") or "").strip() or (outil.split("__")[-1] if outil else genre)
-            step_id = _slug(libelle) or f"etape{i}"
-            base = step_id
-            n = 2
-            while step_id in vus:
-                step_id = f"{base}{n}"
-                n += 1
-            vus.add(step_id)
-            # Tout ce que l'assistant écrit est conservé (approval, wait_until, gpu,
-            # reveil, optional…) : seul l'identifiant et le libellé sont posés ici.
-            etape = {**brute, "step_id": step_id, "label": libelle, "type": genre}
-            if genre == "tool":
-                etape.setdefault("parameters", {})
-            steps.append(etape)
+        steps = _etapes_identifiees(etapes)
 
         schema = schema_entrees or None
         if schema is None:
@@ -1648,6 +1659,19 @@ class CompositionService:
         composition qu'il ne peut pas lancer se dit avant le lancement.
         """
         if definition is not None:
+            etapes = definition.get("steps") if isinstance(definition, dict) else None
+            if not isinstance(etapes, list) or not all(isinstance(e, dict) for e in etapes):
+                return {
+                    "ok": False,
+                    "errors": ["Définition illisible : `steps` doit être une liste d'étapes (objets)."],
+                }
+            if any(not (e.get("step_id") or e.get("id")) for e in etapes):
+                # Écrite comme à l'enregistrement (libellé, outil, paramètres) : les
+                # identifiants se posent de la même façon, au lieu de refuser la forme.
+                try:
+                    definition = {**definition, "steps": _etapes_identifiees(etapes)}
+                except ValueError as exc:
+                    return {"ok": False, "errors": [f"Définition illisible : {exc}"]}
             try:
                 courante = CompositionDefinition.from_dict(definition)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:

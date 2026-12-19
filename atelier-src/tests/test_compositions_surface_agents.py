@@ -574,3 +574,33 @@ def test_activer_et_retirer_previennent_les_clients_que_la_liste_a_change(banc) 
     assert reveils == ["x"]
     service.demote(cree["id"])
     assert reveils == ["x", "x"]
+
+
+def test_valider_une_definition_ecrite_comme_a_l_enregistrement_derive_les_identifiants(banc) -> None:
+    """Essai réel du 19/12 : « step_id requis », alors que `save` n'en demande pas."""
+    _, _, passerelle = banc
+    definition = {
+        "name": "sans identifiants",
+        "steps": [
+            {"label": "a", "tool": "x__permis", "parameters": {}},
+            {"label": "b", "tool": "x__absent", "parameters": {"v": "${step_a.structured}"}},
+        ],
+    }
+    corps, erreur = appeler(
+        _gerer_validate_composition, passerelle, "gateway_validate_composition",
+        autorises={"gateway_validate_composition", "x__permis"}, definition=definition,
+    )
+    assert not erreur
+    assert not any("step_id" in p for p in corps["errors"]), corps
+    assert any("x__absent" in p for p in corps["errors"]), corps
+
+
+def test_valider_une_definition_dont_les_etapes_ne_sont_pas_une_liste_dit_la_forme_attendue(banc) -> None:
+    _, _, passerelle = banc
+    corps, erreur = appeler(
+        _gerer_validate_composition, passerelle, "gateway_validate_composition",
+        definition={"name": "x", "steps": {"a": 1}},
+    )
+    assert not erreur
+    assert corps["ok"] is False
+    assert any("steps" in p and "liste" in p for p in corps["errors"]), corps
