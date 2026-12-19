@@ -634,6 +634,7 @@ ${(v.chiffres || []).map((c) => `        <li><strong>${echapper(c.valeur)}</stro
     </div>
   </footer>
   <script>${scriptTheme(ui)}</script>
+  <script src="https://nic01asfr.github.io/reseau.js" data-projet="atelier-sspcloud" defer></script>
 </body>
 </html>
 `;
