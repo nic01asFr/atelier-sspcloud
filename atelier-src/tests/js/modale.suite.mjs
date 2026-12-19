@@ -399,4 +399,21 @@ function modaleConnecteur(banc, onSubmit, { nom = "grist", url = "https://grist.
   );
 }
 
+{
+  // Un champ « note » est une phrase à lire, pas une étiquette de section :
+  // il ne prend pas la casse haute des titres de section, qui rend une phrase
+  // illisible (les engagements d'une composition s'y affichaient en capitales).
+  const banc = monterBanc();
+  openModal(banc.state, {
+    title: "Confirmer les engagements",
+    submitLabel: "Confirmer",
+    fields: [{ type: "note", label: "Étape « animer » — Fait passer le GPU au projet « h3video »." }],
+    onSubmit: () => {},
+  });
+  const note = banc.champs.descendants().find((n) => n.classList && n.classList.contains("modal-note"));
+  verifier(!!note, "une note s'affiche avec sa propre classe");
+  egal(note && note.textContent, "Étape « animer » — Fait passer le GPU au projet « h3video ».", "et garde son texte tel quel");
+  verifier(!banc.champs.descendants().some((n) => n.classList && n.classList.contains("modal-section")), "elle n'est pas une section en capitales");
+}
+
 bilan("modale");

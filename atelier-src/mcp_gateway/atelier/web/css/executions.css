@@ -1,0 +1,358 @@
+/* Les exécutions de compositions (lot 5) : cartes de pause, file du GPU, attente d'un job, vue d'ensemble.
+   Couleurs : uniquement les jetons de jetons.css. Lisible de 320 px à 1440 px : rien ne déborde, et chaque
+   bouton ou champ fait 40 px au moins. */
+
+.exec-zone {
+  min-width: 0;
+}
+
+.exec-zone,
+.exec-zone * {
+  overflow-wrap: anywhere;
+}
+
+.exec-zone .btn-sm,
+.exec-zone .ghost.btn-sm,
+.exec-zone .primary.btn-sm {
+  min-height: 40px;
+  padding-inline: 0.9rem;
+}
+
+.exec-contenu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  min-width: 0;
+}
+
+/* ── L'état de la veille ─────────────────────────────────────────── */
+
+.veille-executions {
+  margin: 0 0 var(--esp-3);
+  color: var(--texte-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.veille-executions::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.veille-executions.veille-erreur {
+  color: var(--erreur-texte);
+}
+
+.veille-executions.veille-erreur::before {
+  background: var(--erreur);
+}
+
+/* ── Le bandeau « À vous de répondre » ───────────────────────────── */
+
+.exec-a-repondre {
+  padding: var(--esp-3);
+  border: 1px solid var(--attention);
+  border-left-width: 4px;
+  border-radius: var(--rayon-2);
+  background: var(--attention-fond);
+  color: var(--attention-texte);
+}
+
+.exec-a-repondre-titre {
+  margin: 0 0 var(--esp-3);
+  font-size: var(--t-m);
+}
+
+.exec-a-repondre .agent-queue-item {
+  background: var(--surface-2);
+  color: var(--texte-1);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.exec-a-repondre-ligne .agent-queue-main {
+  flex: 1 1 14rem;
+}
+
+/* ── Les filtres ─────────────────────────────────────────────────── */
+
+.exec-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-3);
+}
+
+.exec-filtre {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.exec-filtre select {
+  min-height: 40px;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* ── La liste ────────────────────────────────────────────────────── */
+
+.exec-zone .composition-execution {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.exec-zone .composition-execution .agent-queue-main {
+  flex: 1 1 14rem;
+}
+
+.execution-attente {
+  color: var(--texte-2);
+  font-size: var(--t-xs);
+}
+
+.execution-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  flex: none;
+  max-width: 100%;
+}
+
+.execution-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  min-width: 0;
+}
+
+.execution-progression {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.execution-progression p {
+  margin: 0;
+}
+
+.execution-barre {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+
+.execution-hors-liste {
+  margin-top: var(--esp-3);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-2);
+  background: var(--bg);
+}
+
+.execution-hors-liste-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: var(--esp-3);
+}
+
+.execution-chrono-texte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.execution-chrono-apercu {
+  color: var(--texte-3);
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+}
+
+.compte-a-rebours {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Une carte par pause ─────────────────────────────────────────── */
+
+.pause-carte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--info);
+  border-radius: var(--rayon-2);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.pause-elicit,
+.pause-approval {
+  border-left-color: var(--attention);
+}
+
+.pause-titre {
+  margin: 0;
+  font-size: var(--t-m);
+}
+
+.pause-message {
+  margin: 0;
+  color: var(--texte-1);
+}
+
+.pause-carte .agent-section-hint,
+.pause-carte .agent-kv {
+  margin: 0;
+}
+
+.pause-formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.pause-champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.pause-label {
+  color: var(--texte-2);
+  font-weight: 500;
+}
+
+.pause-champ input[type="text"],
+.pause-champ input[type="number"],
+.pause-champ select,
+.pause-champ textarea {
+  min-height: 40px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pause-champ input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+  align-self: flex-start;
+}
+
+.pause-erreur {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--rayon-2);
+  background: var(--erreur-fond);
+  color: var(--erreur-texte);
+}
+
+.pause-erreur[hidden] {
+  display: none;
+}
+
+.pause-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pause-actions:empty {
+  display: none;
+}
+
+/* ── La file du GPU ──────────────────────────────────────────────── */
+
+.gpu-file {
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-2);
+  background: var(--surface-2);
+}
+
+.gpu-file-titre {
+  margin: 0 0 var(--esp-1);
+  font-size: var(--t-m);
+}
+
+.gpu-file-detenteur {
+  margin: 0 0 var(--esp-1);
+  color: var(--texte-1);
+}
+
+.gpu-file-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gpu-file-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-2);
+}
+
+.gpu-file-courante {
+  border-color: var(--accent-dim);
+  background: var(--surface-active);
+}
+
+.gpu-file-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+/* ── Écrans étroits ──────────────────────────────────────────────── */
+
+@media (max-width: 720px) {
+  .exec-zone .composition-execution .mcp-badge {
+    order: 2;
+  }
+
+  .execution-actions {
+    width: 100%;
+  }
+
+  .execution-actions .btn-sm {
+    flex: 1 1 8rem;
+  }
+
+  .pause-actions .btn-sm {
+    flex: 1 1 100%;
+  }
+
+  .exec-zone .execution-chrono-liste li {
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .exec-zone .execution-chrono-heure {
+    min-width: 0;
+  }
+
+  .exec-zone .agent-kv li {
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .exec-zone .agent-kv-k {
+    flex: none;
+  }
+}

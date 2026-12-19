@@ -141,6 +141,19 @@ def test_une_etape_sans_identifiant_en_recoit_un_unique(banc) -> None:
     assert len(set(ids)) == 2 and all(ids)
 
 
+def test_deux_etapes_de_meme_identifiant_sont_refusees(banc) -> None:
+    client, service, _, entetes = banc
+    definition = {"steps": [
+        {"step_id": "a", "type": "tool", "tool": "x__a", "parameters": {}},
+        {"step_id": "a", "type": "tool", "tool": "x__b", "parameters": {}},
+    ]}
+
+    r = client.post("/v1/compositions", headers=entetes, json={"name": "Double", "definition": definition})
+
+    assert r.status_code == 400
+    assert "Deux étapes portent l'identifiant « a »" in r.text
+
+
 def test_une_definition_incoherente_est_refusee_avec_le_message_du_moteur(banc) -> None:
     client, service, _, entetes = banc
     definition = {"steps": [{"step_id": "a", "type": "tool", "tool": "x__a", "parameters": {"q": "${absente.texte}"}}]}
@@ -433,3 +446,19 @@ def test_le_detail_d_un_run_porte_sa_progression(banc) -> None:
     assert corps["progression"]["etape_courante"] == "accord"
     assert corps["progression"]["etapes_total"] == 2
     assert "ecoule_s" in corps["progression"]
+
+
+def test_le_detail_d_un_run_masque_les_champs_secrets(banc) -> None:
+    """L'écran n'affiche pas un jeton qu'un outil aurait rendu : le détail le masque comme la chronologie."""
+    client, service, outils, entetes = banc
+    outils.reponse = {"content": [{"type": "text", "text": json.dumps({"url": "https://x", "api_key": "sk-123456"})}]}
+    cree = service.create_composition(
+        {"name": "secret", "input_schema": {"type": "object", "properties": {}},
+         "steps": [{"step_id": "a", "type": "tool", "tool": "x__a", "parameters": {}}]}
+    )
+    run = asyncio.run(service.execute(cree["id"], {}))
+
+    corps = client.get(f"/v1/composition-runs/{run['run_id']}", headers=entetes).json()
+
+    assert "sk-123456" not in json.dumps(corps)
+    assert corps["state"]["step_results"]["a"]["structured"]["url"] == "https://x"

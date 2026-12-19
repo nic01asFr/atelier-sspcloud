@@ -13,8 +13,17 @@ js/
   ui/
     context-menu.js
     modal.js
+    executions.js        # libellés, liste et chronologie des exécutions de compositions
+    cartes-de-pause.js   # une carte par type de pause (question, approbation, attente, pod, agent, fille)
+    file-du-gpu.js       # la file d'attente du GPU
+    engagements.js       # la fenêtre des engagements à confirmer
+    zone-executions.js   # la zone « Exécutions » : bandeau, filtres, état de la veille, focus
+    empreinte-lecture.js # signature d'une lecture, sans les champs qui bougent seuls (évite de redessiner)
+    compositeur/         # le compositeur : définition, références, conditions, formulaires par type d'étape,
+                         # vérification en direct, essai d'une étape (voir views/composition-builder.js)
   services/
     catalog.js           # refresh projects/sessions/mcp
+    veille-executions.js # relecture des exécutions affichées (4 s / 15 s), minuterie injectable
     vscode.js            # handoff VS Code
   views/
     shell.js             # login/hub, onglets, dispatch

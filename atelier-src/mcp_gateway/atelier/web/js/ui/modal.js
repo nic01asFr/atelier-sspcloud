@@ -129,6 +129,16 @@ export function openModal(
       continue;
     }
 
+    if (field.type === "note") {
+      // Une phrase à lire : ni champ, ni titre de section (qui s'écrit en
+      // capitales et ne convient qu'à un mot ou deux).
+      const note = document.createElement("p");
+      note.className = "modal-note";
+      note.textContent = field.label || "";
+      container.appendChild(note);
+      continue;
+    }
+
     if (field.type === "checklist") {
       // Une liste de cases n'est pas un champ de saisie : elle a son propre
       // conteneur, et sa valeur se relit dans le DOM au moment d'envoyer.

@@ -5,7 +5,7 @@ import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
-import { renderExecutions } from "../ui/executions.js";
+import { construireZoneExecutions } from "../ui/zone-executions.js";
 
 // Les états que le moteur de compositions écrit, dits dans la langue de
 // l'écran. Affichés tels quels, « production » ou « failed » côtoyaient
@@ -204,7 +204,7 @@ function renderOutilsDuService(state, cle, body) {
  * aucun moyen de savoir ce qui était sorti ni quelle étape avait cédé. Or
  * c'est précisément ce qu'on veut voir après avoir essayé un enchaînement.
  */
-function renderDerniereExecution(state, comp, body) {
+function renderDerniereExecution(state, comp, body, actions) {
   const run = state.compositionRun;
   if (!run || run.composition_id !== comp.id) return;
 
@@ -244,6 +244,16 @@ function renderDerniereExecution(state, comp, body) {
       ul.appendChild(li);
     }
     sec.appendChild(ul);
+  }
+
+  if (run.run_id && actions?.ouvrirExecution) {
+    // Une exécution en attente se répond depuis sa carte : on y mène, au lieu de laisser chercher.
+    const voir = document.createElement("button");
+    voir.type = "button";
+    voir.className = "ghost btn-sm";
+    voir.textContent = "Ouvrir l'exécution";
+    voir.addEventListener("click", () => actions.ouvrirExecution(run.run_id, { basculer: false }));
+    sec.appendChild(voir);
   }
 
   const sortie = String(run.error || run.output || "").trim();
@@ -329,10 +339,8 @@ function renderCompositionDetail(comp, state, actions) {
   head.appendChild(actionsRow);
   body.appendChild(head);
 
-  renderDerniereExecution(state, comp, body);
-  body.appendChild(
-    renderExecutions({ runs: state.compositionRuns, ouvert: state.compositionRunOuvert }, actions)
-  );
+  renderDerniereExecution(state, comp, body, actions);
+  body.appendChild(construireZoneExecutions(state, actions));
 
   const def = comp.definition || comp;
   const entrees = Object.keys(def.input_schema?.properties || {});
@@ -775,6 +783,9 @@ function renderCompositionsService(state, actions) {
       "Aucune composition. Figez les paramètres d’un outil pour en créer une, ou enchaînez plusieurs appels.";
     body.appendChild(p);
   }
+
+  // Les exécutions de toutes les compositions : ce qui attend la personne, la file du GPU, l'historique filtrable.
+  body.appendChild(construireZoneExecutions(state, actions));
 }
 
 function renderDetail(entry, kind, state, actions) {

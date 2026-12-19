@@ -1145,7 +1145,11 @@ export async function getComposition(token, id) {
   return res.json();
 }
 
-/** action : promote | demote | validate | execute */
+/**
+ * action : promote | demote | validate | execute.
+ * `execute` et `promote` peuvent rendre `{status: "confirmation_requise", ...}` au lieu d'agir :
+ * le corps de l'appel suivant porte alors `confirmation` = le jeton rendu.
+ */
 export async function actOnComposition(token, id, action, body) {
   const res = await fetch(
     `/v1/compositions/${encodeURIComponent(id)}/${action}`,
@@ -1191,12 +1195,18 @@ export async function cancelCompositionRun(token, runId, raison) {
   return res.json();
 }
 
-/** Relance une exécution interrompue ou en échec ; `confirmer` rejoue une étape incertaine. */
-export async function retryCompositionRun(token, runId, { depuis, confirmer } = {}) {
+/**
+ * Relance une exécution interrompue ou en échec ; `confirmer` rejoue une étape incertaine.
+ * Une relance qui engage le quota rend `{status: "confirmation_requise", jeton, engagements}` :
+ * on la rappelle alors avec `confirmation` = ce jeton.
+ */
+export async function retryCompositionRun(token, runId, { depuis, confirmer, confirmation } = {}) {
+  const corps = { depuis: depuis || "etape", confirmer: !!confirmer };
+  if (confirmation) corps.confirmation = confirmation;
   const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/retry`, {
     method: "POST",
     headers: jsonHeaders(token),
-    body: JSON.stringify({ depuis: depuis || "etape", confirmer: !!confirmer }),
+    body: JSON.stringify(corps),
   });
   if (!res.ok) await parseError(res);
   return res.json();

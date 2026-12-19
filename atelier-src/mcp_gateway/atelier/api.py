@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import queue
@@ -2656,7 +2657,23 @@ def build_app(
         run = svc.get_run(run_id)
         if not run:
             raise HTTPException(404, "exécution introuvable")
-        return {**run, "events": svc.evenements(run_id), "progression": svc.progression(run)}
+        # Les résultats d'étape peuvent porter un jeton que l'outil a rendu : la
+        # chronologie les masque déjà, le détail ne les montre pas davantage.
+        from mcp_gateway.compositions.executor import sans_secrets
+
+        masque = sans_secrets(run)
+        resultats = ((masque.get("state") or {}).get("step_results")) or {}
+        for resultat in resultats.values():
+            # `text` et `content` répètent le JSON tel que l'outil l'a écrit : le
+            # masque par nom de champ ne les voit pas. On les refait du structuré masqué.
+            if isinstance(resultat, dict) and isinstance(resultat.get("structured"), (dict, list)):
+                resultat["text"] = json.dumps(resultat["structured"], ensure_ascii=False)
+                resultat.pop("content", None)
+        return {
+            **masque,
+            "events": svc.evenements(run_id),
+            "progression": svc.progression(run),
+        }
 
     @router.post("/composition-runs/{run_id}/resume")
     async def composition_run_resume(

@@ -657,7 +657,15 @@ l'ordre, jusqu'à 50 éléments (au-delà, elle refuse sans rien appeler) ; `${_
 lisent dans son `do`, et son résultat garde la place de chaque élément. Une étape `subcomposition` lance une autre
 composition (cinq niveaux au plus, sans cycle) : le parent attend sa fin, l'échec ou l'annulation du fils fait échouer
 l'étape, et annuler le parent annule le fils. Ce que le fils engage (le GPU, par exemple) figure dans l'aperçu du
-parent. Ces blocs se déclarent par un assistant ; l'écran Compositions ne sait pas encore les modifier.
+parent. Ces blocs se déclarent par un assistant **ou à l'écran** : le compositeur connaît tous les types d'étapes et
+leurs blocs, vérifie la composition pendant qu'on l'écrit et permet d'essayer une étape seule.
+
+**L'écran des exécutions.** La zone « Exécutions » réunit celles de toutes les compositions, avec un filtre par statut
+et par composition. Un bandeau « À vous de répondre » rassemble ce qui attend une personne : une question (formulaire
+tiré du schéma), une approbation (réservée à une personne si la composition le demande), une attente de GPU, un
+service à réveiller, un agent, une sous-composition. La file du GPU montre le détenteur et l'ordre d'attente, et laisse
+libérer le détenteur sur décision de la personne. Lancer, activer ou relancer ce qui prend le GPU ouvre d'abord la
+fenêtre des engagements. L'écran se relit seul (veille de 4 s ou 15 s) et dit quand il a lu pour la dernière fois.
 
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
@@ -676,7 +684,7 @@ le pool (J9). Les plugins Claude Code et leurs serveurs MCP sont écartés par
 
 **Code** : `mcp_gateway/` (`registry.py`, `upstream/`, `mcp/gateway.py`, `tool_search.py`,
 `compositions/`, `schema_migrations.py`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
-`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/executions.js`.
+`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
 **Doc** : [`atelier-mcp-unified.md`](archives/mcp/atelier-mcp-unified.md),
 [`atelier-mcp-distant.md`](atelier-mcp-distant.md).
 

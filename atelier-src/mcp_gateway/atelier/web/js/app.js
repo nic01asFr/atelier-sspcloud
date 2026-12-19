@@ -39,6 +39,7 @@ import { createTheme } from "./controllers/theme.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
 import { surveillerLaVersion, afficherLaBanniere } from "./services/version-interface.js";
+import { veillerLesExecutions } from "./services/veille-executions.js";
 
 function createApp() {
   const state = S.createState();
@@ -50,6 +51,8 @@ function createApp() {
   // Le contrôleur de chat naît plus bas, mais le rendu doit pouvoir lui
   // demander de suivre la conversation ouverte. On le laisse s'installer.
   let chat = null;
+  // La veille des exécutions naît après les contrôleurs qu'elle relit.
+  let veilleDesExecutions = null;
   const render = () => {
     shell.renderApp();
     // Hors du fil : le panneau et les échanges ne se redessinent que dans
@@ -61,6 +64,8 @@ function createApp() {
     // c'est le rendu qui suit le changement de fil. L'appel est sans effet
     // si l'on écoute déjà le bon.
     chat?.observer?.(state.view === "code" ? state.sessionId : null);
+    // La veille suit l'écran : elle démarre là où l'on regarde des exécutions, et s'arrête ailleurs.
+    veilleDesExecutions?.synchroniser();
   };
 
   let logout = (msg) => {
@@ -128,6 +133,11 @@ function createApp() {
     render,
     renderMcp: () => connectors.renderMcp(),
     logout: (msg) => logout(msg),
+    // Une attente d'agent mène à la conversation de son lancement.
+    ouvrirConversation: (id) => {
+      navigateView("code");
+      sessionActions.selectSession(id);
+    },
   });
   Object.assign(connectorActionsHolder, connectorActions);
   connectorActionsHolder.accorderSecret = (entry) => accords.accorderSecret(entry);
@@ -300,6 +310,7 @@ function createApp() {
       chargerLaVue(state.view);
       veillerLesGardiens();
       veillerLaVersion();
+      veillerLesExecutionsAffichees();
     },
   });
   logout = auth.logout;
@@ -481,6 +492,24 @@ function createApp() {
         notifications.fermer({ rendreLeFocus: true });
       },
     });
+  }
+
+  /**
+   * Les exécutions affichées se relisent toutes les 4 s tant que l'une d'elles travaille ou attend, toutes les
+   * 15 s sinon, et seulement là où on les regarde (voir `services/veille-executions.js`).
+   */
+  function veillerLesExecutionsAffichees() {
+    if (veilleDesExecutions) return;
+    veilleDesExecutions = veillerLesExecutions({
+      state,
+      lire: () => connectorActions.lireLesExecutions(),
+      actif: () => !!state.token && connectorActions.porteeDesExecutions() !== null,
+      quandChange: () => connectorActions.majVeille(),
+      battement: () => connectorActions.majCompteursARebours(),
+    });
+    // Un onglet qu'on quitte ne relit plus ; celui qu'on retrouve relit aussitôt.
+    document.addEventListener("visibilitychange", () => veilleDesExecutions.synchroniser());
+    veilleDesExecutions.synchroniser();
   }
 
   let versionSurveillee = false;

@@ -166,6 +166,13 @@ export function createState() {
     executionsFiltre: { status: "", composition_id: "" },
     fileDuGpu: null,
     veilleExecutions: { lue_a: null, erreur: "", active: false },
+    // Ce que la personne a saisi dans une carte de pause sans l'envoyer, par exécution : une relecture de
+    // l'écran ne doit jamais l'effacer. Les erreurs rendues par le serveur, les envois en cours et les
+    // attentes acceptées (« continuer d'attendre ») se rangent de la même façon.
+    pauseSaisies: {},
+    pauseErreurs: {},
+    pauseEnvoi: {},
+    pauseAcquittees: {},
     // Composition ouverte dans l'onglet Connecteurs.
     compositions: [],
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
@@ -462,6 +469,37 @@ export function setFileDuGpu(state, file) {
 /** La veille de l'écran : quand la dernière lecture a réussi, et la dernière erreur. */
 export function setVeilleExecutions(state, veille) {
   state.veilleExecutions = { lue_a: null, erreur: "", active: false, ...(veille || {}) };
+}
+
+/** Retient la saisie d'un champ d'une carte de pause, pour qu'un redessin la restitue. */
+export function setPauseSaisie(state, runId, champ, valeur) {
+  state.pauseSaisies = { ...state.pauseSaisies, [runId]: { ...(state.pauseSaisies[runId] || {}), [champ]: valeur } };
+}
+
+/** Oublie la saisie d'une exécution : elle est partie, ou n'a plus lieu d'être. */
+export function viderPauseSaisies(state, runId) {
+  const { [runId]: _oubliee, ...reste } = state.pauseSaisies;
+  state.pauseSaisies = reste;
+}
+
+/** Le message que le serveur a rendu en refusant une réponse ; vide pour l'effacer. */
+export function setPauseErreur(state, runId, message) {
+  const reste = { ...state.pauseErreurs };
+  if (message) reste[runId] = message;
+  else delete reste[runId];
+  state.pauseErreurs = reste;
+}
+
+export function setPauseEnvoi(state, runId, enCours) {
+  const reste = { ...state.pauseEnvoi };
+  if (enCours) reste[runId] = true;
+  else delete reste[runId];
+  state.pauseEnvoi = reste;
+}
+
+/** « Continuer d'attendre » : la personne a vu l'attente et la laisse courir. */
+export function acquitterPause(state, runId) {
+  state.pauseAcquittees = { ...state.pauseAcquittees, [runId]: true };
 }
 
 export function setConnectorPanel(state, panel) {

@@ -1146,6 +1146,13 @@ button:disabled {
   border-top: none;
 }
 
+.modal-note {
+  margin: 0 0 0.6rem;
+  font-size: var(--t-base);
+  line-height: 1.45;
+  color: var(--text);
+}
+
 .modal-field {
   margin-bottom: 0.9rem;
 }

@@ -1,10 +1,11 @@
 /** Connecteurs MCP — sélection, toggle, import, suppression. */
 
-import * as api from "../api.js";
+import * as apiReel from "../api.js";
 import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { refreshMcpOverview } from "../services/catalog.js";
 import { openModal } from "../ui/modal.js";
+import { estConfirmationRequise } from "../ui/engagements.js";
 import { createExecutionsActions } from "./executions.js";
 import { createBrouillonActions } from "./composition-brouillon.js";
 
@@ -13,11 +14,22 @@ import { createBrouillonActions } from "./composition-brouillon.js";
  */
 export function createConnectorActions(ctx) {
   const { state, render, renderMcp, logout } = ctx;
+  // L'API et les fenêtres sont injectables : une épreuve les remplace sans réseau ni page.
+  const api = ctx.api || apiReel;
 
   // Deux familles d'actions ont leur fichier : ce que l'on fait d'une exécution,
   // et la fabrique d'une composition. Elles rappellent ce fichier-ci pour
   // relire la liste ou rouvrir une composition.
-  const executions = createExecutionsActions({ state, render, logout });
+  const executions = createExecutionsActions({
+    state,
+    render,
+    logout,
+    api,
+    openModal: ctx.openModal,
+    confirm: ctx.confirm,
+    apresLaFenetre: ctx.apresLaFenetre,
+    ouvrirConversation: ctx.ouvrirConversation,
+  });
   const brouillon = createBrouillonActions({
     state,
     render,
@@ -89,7 +101,11 @@ export function createConnectorActions(ctx) {
     await executions.chargerExecutions(id);
   }
 
-  /** Activer une composition la rend appelable ; la désactiver la retire. */
+  /**
+   * Activer une composition la rend appelable ; la désactiver la retire.
+   * Activer une composition qui engage le quota demande d'abord l'accord de la personne : le serveur ne
+   * promeut rien tant qu'elle n'a pas confirmé, et le dit au lieu d'échouer.
+   */
   async function toggleComposition(comp) {
     await withErreur(async () => {
       if (comp.status === "production") {
@@ -101,13 +117,27 @@ export function createConnectorActions(ctx) {
             "validation échouée : " + (verdict.errors || []).join(", ")
           );
         }
-        await api.actOnComposition(state.token, comp.id, "promote");
+        const reponse = await api.actOnComposition(state.token, comp.id, "promote");
+        if (estConfirmationRequise(reponse)) {
+          executions.confirmerLesEngagements(reponse, {
+            rappeler: (jeton) => api.actOnComposition(state.token, comp.id, "promote", { confirmation: jeton }),
+            apres: async () => {
+              await apresActivation(comp);
+              render();
+            },
+          });
+          return;
+        }
       }
-      await chargerCompositions();
-      if (state.selectedCompositionId === comp.id) {
-        state.compositionDetail = await api.getComposition(state.token, comp.id);
-      }
+      await apresActivation(comp);
     });
+  }
+
+  async function apresActivation(comp) {
+    await chargerCompositions();
+    if (state.selectedCompositionId === comp.id) {
+      state.compositionDetail = await api.getComposition(state.token, comp.id);
+    }
   }
 
   async function deleteComposition(comp) {
@@ -141,6 +171,8 @@ export function createConnectorActions(ctx) {
     S.setConnectorPanel(state, "detail");
     S.setShellMode(state, "connecteurs", "detail");
     render();
+    // La fiche du service Compositions montre les exécutions de toutes les compositions.
+    if (kind === "atelier" && id === "compositions") executions.chargerVueDEnsemble();
   }
 
 
