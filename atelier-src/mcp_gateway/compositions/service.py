@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, Iterable
 
 from mcp_gateway.compositions.executor import (
     CompositionDefinition,
+    CompositionStep,
     DurableCompositionExecutor,
     PROFONDEUR_MAX,
     RunState,
@@ -35,6 +36,7 @@ from mcp_gateway.compositions.ressources import (
     Mobilisation,
     MobilisationImpossible,
     Registre,
+    mobilise,
 )
 from mcp_gateway.compositions.stockage import StockageDesResultats
 from mcp_gateway.compositions.refs import ReferenceInvalide, analyser, expressions_de, resolve_value
@@ -1457,6 +1459,56 @@ class CompositionService:
             log_audit(self.db, "composition.validate", {"id": comp_id})
         return {"ok": ok, "errors": errors, "status": "validated" if ok and mark else None}
 
+    async def essayer_une_etape(
+        self,
+        etape: dict[str, Any],
+        entrees: dict[str, Any] | None = None,
+        etapes_connues: dict[str, Any] | None = None,
+        confirmer: bool = False,
+    ) -> dict[str, Any]:
+        """Appelle l'outil d'une étape seule, avec les valeurs qu'on lui donne, pour voir ce qu'il rend.
+
+        L'essai sert à écrire la suite : il rend les champs réellement produits,
+        que le compositeur propose ensuite comme références. Trois garde-fous :
+        une étape qui agit sur le monde demande d'abord la confirmation de la
+        personne ; une étape qui prend le GPU ne s'essaie pas seule, car l'appel
+        direct contournerait la file d'attente (on essaie la composition
+        entière, qui passe par l'aperçu des engagements) ; la ligne du journal
+        ne garde pas les valeurs envoyées, qui peuvent porter des secrets.
+        """
+        from mcp_gateway.tool_hints import infer_tool_hints
+
+        pas = CompositionStep.from_dict(etape)
+        if pas.type != "tool" or not pas.tool:
+            raise ValueError("Seule une étape « outil » s'essaie seule : les pauses et les boucles s'essaient avec la composition entière.")
+        if mobilise(pas._raw):
+            raise ValueError(
+                f"Étape « {pas.step_id} » : elle mobilise un pod ou prend le GPU, ce qu'un essai seul contournerait. "
+                "Essayez la composition entière : elle passe par l'aperçu des engagements et la file d'attente du GPU."
+            )
+        lecture_seule = bool((infer_tool_hints(pas.tool).get("annotations") or {}).get("readOnlyHint"))
+        if not lecture_seule and not confirmer:
+            return {
+                "status": "confirmation_requise",
+                "raison": f"« {pas.tool} » peut modifier quelque chose : il sera appelé pour de vrai avec les valeurs saisies.",
+            }
+        params = resolve_value(pas.parameters, entrees or {}, etapes_connues or {})
+        debut = self._horloge()
+        try:
+            brut = await self._appelant(None)(pas.tool, params if isinstance(params, dict) else {})
+        except Exception as exc:  # noqa: BLE001 — l'essai dit l'erreur, il ne la propage pas
+            brut = {"isError": True, "content": [{"type": "text", "text": str(exc) or exc.__class__.__name__}]}
+        duree_ms = int((self._horloge() - debut).total_seconds() * 1000)
+        resultat = _normalize_tool_result(brut)
+        log_audit(
+            self.db,
+            "composition.essai_etape",
+            {"tool": pas.tool, "step_id": pas.step_id, "statut": "echec" if resultat["isError"] else "ok", "duree_ms": duree_ms},
+        )
+        if resultat["isError"]:
+            return {"status": "echec", "erreur": resultat["text"], "duree_ms": duree_ms}
+        return {"status": "ok", "resultat": sans_secrets(resultat), "duree_ms": duree_ms}
+
     def verifier(
         self,
         comp_id: str | None = None,
@@ -1821,6 +1873,8 @@ class CompositionService:
                 "Prévenez-la : elle répond depuis l'Atelier."
             )
 
+        # Avant de passer en cours : une réponse refusée laisse le run en attente.
+        DurableCompositionExecutor.verifier_la_reponse(definition, state, response)
         if not self._update_run(run_id, "running", state, attendu="suspended"):
             raise RuntimeError(f"Run {run_id} n'est plus suspendu : un autre l'a repris ou abandonné")
         outcome = await DurableCompositionExecutor(

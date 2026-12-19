@@ -467,19 +467,35 @@ class DurableCompositionExecutor:
         definition.validate_durable()
         return await self._run_from_index(definition, state, 0)
 
-    async def resume(
-        self, definition: CompositionDefinition, state: RunState, response: Any
-    ) -> ExecutionOutcome:
-        definition.validate_durable()
+    @staticmethod
+    def verifier_la_reponse(definition: CompositionDefinition, state: RunState, response: Any) -> None:
+        """Refuse une réponse mal formée avant qu'elle ne change quoi que ce soit.
+
+        Le service l'appelle avant de faire passer le run en cours : sans cela,
+        une réponse refusée laissait l'exécution à « en cours », sans plus
+        personne pour la reprendre.
+        """
         if not state.suspension:
             raise ValueError("Run non suspendu")
         step_id = state.suspension.get("step_id") or state.current_step_id
         if not step_id:
             raise ValueError("step_id suspension manquant")
         step = _find_step(definition, step_id)
-        self._noter("step_resumed", step_id, {"type": step.type})
         if step.type == "elicit":
             _validate_elicit_response(step.elicit or {}, response)
+        elif step.type == "approval":
+            if not isinstance(response, dict) or "approved" not in response:
+                raise ValueError("Réponse approval doit contenir approved (bool)")
+
+    async def resume(
+        self, definition: CompositionDefinition, state: RunState, response: Any
+    ) -> ExecutionOutcome:
+        definition.validate_durable()
+        self.verifier_la_reponse(definition, state, response)
+        step_id = state.suspension.get("step_id") or state.current_step_id
+        step = _find_step(definition, step_id)
+        self._noter("step_resumed", step_id, {"type": step.type})
+        if step.type == "elicit":
             state.step_results[step_id] = _wrap_structured(response)
             state.step_status[step_id] = "succeeded"
         elif step.type == "wait_until":
@@ -501,8 +517,6 @@ class DurableCompositionExecutor:
                 state.step_results[step_id] = _wrap_structured(response or {"resumed_at": _utcnow_iso()})
                 state.step_status[step_id] = "succeeded"
         elif step.type == "approval":
-            if not isinstance(response, dict) or "approved" not in response:
-                raise ValueError("Réponse approval doit contenir approved (bool)")
             if response.get("approved") is False and not step.optional:
                 state.step_status[step_id] = "failed"
                 state.error = str(response.get("reason") or "Rejeté")

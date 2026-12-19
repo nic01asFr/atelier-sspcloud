@@ -1243,6 +1243,62 @@ export async function updateComposition(token, compId, body) {
   return res.json();
 }
 
+/**
+ * Vérifie un brouillon sans rien écrire : `{ok, errors}`, avec les messages
+ * que l'enregistrement donnerait. Appelée pendant la saisie.
+ */
+export async function verifierComposition(token, corps) {
+  const res = await fetch("/v1/compositions/verifier", {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(corps),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/**
+ * Appelle l'outil d'une étape seule, pour voir ce qu'il rend.
+ * `{etape, entrees, etapes, confirmer}` -> `{status: ok|echec|confirmation_requise, ...}`.
+ */
+export async function essayerEtape(token, corps) {
+  const res = await fetch("/v1/compositions/essayer-etape", {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(corps),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Répond à une pause : `{approved, reason}` pour une approbation, la valeur saisie pour une question. */
+export async function reprendreExecution(token, runId, reponse) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/resume`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ response: reponse }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** La file d'attente du GPU et ce que les exécutions tiennent : `{file, ressources}`. */
+export async function fileDuGpu(token) {
+  const res = await fetch("/v1/composition-gpu", { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Libère le slot GPU pour une exécution en file. Décision de la personne seule. */
+export async function libererLeDetenteur(token, runId) {
+  const res = await fetch(`/v1/composition-runs/${encodeURIComponent(runId)}/liberer-le-detenteur`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** Enregistre une variante d'outil aux parametres figes. */
 export async function createToolVariant(token, body) {
   const res = await fetch("/v1/mcp/tool-variants", {

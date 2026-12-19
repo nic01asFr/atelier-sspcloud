@@ -159,6 +159,13 @@ export function createState() {
     // Les exécutions de la composition ouverte (null tant qu'on les lit), et celle dont on lit la chronologie.
     compositionRuns: null,
     compositionRunOuvert: null,
+    // Lot 5 : vérification du brouillon, résultats d'essai par étape, vue d'ensemble des exécutions.
+    compositionVerification: null,
+    compositionEchantillons: {},
+    executionsGlobales: null,
+    executionsFiltre: { status: "", composition_id: "" },
+    fileDuGpu: null,
+    veilleExecutions: { lue_a: null, erreur: "", active: false },
     // Composition ouverte dans l'onglet Connecteurs.
     compositions: [],
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
@@ -428,6 +435,33 @@ export function setCompositionRunOuvert(state, run) {
 
 export function setCompositionDraft(state, draft) {
   state.compositionDraft = draft;
+}
+
+/** Le verdict du serveur sur le brouillon : `{ok, errors}`, ou null tant qu'il n'a pas répondu. */
+export function setCompositionVerification(state, verdict) {
+  state.compositionVerification = verdict || null;
+}
+
+/** Ce que chaque étape a réellement rendu à l'essai, par identifiant d'étape. */
+export function setCompositionEchantillons(state, echantillons) {
+  state.compositionEchantillons = echantillons && typeof echantillons === "object" ? echantillons : {};
+}
+
+export function setExecutionsGlobales(state, runs) {
+  state.executionsGlobales = Array.isArray(runs) ? runs : null;
+}
+
+export function setExecutionsFiltre(state, filtre) {
+  state.executionsFiltre = { status: "", composition_id: "", ...(filtre || {}) };
+}
+
+export function setFileDuGpu(state, file) {
+  state.fileDuGpu = file || null;
+}
+
+/** La veille de l'écran : quand la dernière lecture a réussi, et la dernière erreur. */
+export function setVeilleExecutions(state, veille) {
+  state.veilleExecutions = { lue_a: null, erreur: "", active: false, ...(veille || {}) };
 }
 
 export function setConnectorPanel(state, panel) {

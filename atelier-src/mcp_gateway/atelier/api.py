@@ -409,9 +409,19 @@ class CompositionStepBody(BaseModel):
 
 
 class CompositionBody(BaseModel):
+    """Ce que l'écran envoie pour écrire une composition.
+
+    Deux formes. `steps` : la forme plate des quatre types d'étape, gardée pour
+    les clients qui la connaissent. `definition` : la définition complète
+    (`steps` tels que le moteur les lit, `input_schema` déclaré), que le
+    compositeur de l'écran envoie pour ne rien perdre des blocs qu'il ne
+    sait pas dessiner. Quand `definition` est présente, elle seule compte.
+    """
+
     name: str = Field(min_length=1)
     description: str = ""
     steps: list[CompositionStepBody] = Field(default_factory=list)
+    definition: dict[str, Any] | None = None
 
 
 class ToolVariantBody(BaseModel):
@@ -508,6 +518,59 @@ def _slug_composition(nom: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", sans_accent.lower()).strip("_")
 
 
+def _definition_complete(slug: str, body: Any) -> dict[str, Any]:
+    """Une définition venue de l'écran, gardée telle quelle : seuls manquants et doublons sont comblés.
+
+    Un identifiant d'étape ne se refait jamais à partir du libellé : les
+    étapes suivantes le citent, et renommer une étape ne doit pas casser leurs
+    références. Les entrées déclarées (type, description, obligatoire) sont
+    conservées ; une entrée que les étapes citent sans l'avoir déclarée est
+    ajoutée en texte, comme le faisait la forme plate.
+    """
+    import copy
+
+    from mcp_gateway.compositions.service import _entrees_referencees, _slug
+
+    brut = copy.deepcopy(body.definition or {})
+    etapes = brut.get("steps")
+    if not isinstance(etapes, list) or not etapes:
+        raise ValueError("Au moins une étape est nécessaire.")
+    vus: set[str] = set()
+    for i, etape in enumerate(etapes, start=1):
+        if not isinstance(etape, dict):
+            raise ValueError(f"Étape {i} : une étape est un objet.")
+        identifiant = str(etape.get("step_id") or "").strip()
+        if not identifiant:
+            outil = str(etape.get("tool") or "").split("__")[-1]
+            base = _slug(str(etape.get("label") or "") or outil or str(etape.get("type") or "")) or f"etape{i}"
+            identifiant, n = base, 2
+            while identifiant in vus:
+                identifiant = f"{base}{n}"
+                n += 1
+        elif identifiant in vus:
+            raise ValueError(f"Deux étapes portent l'identifiant « {identifiant} ».")
+        vus.add(identifiant)
+        etape["step_id"] = identifiant
+
+    declare = brut.get("input_schema") if isinstance(brut.get("input_schema"), dict) else {}
+    schema = {"type": "object", **declare}
+    proprietes = dict(schema.get("properties") or {})
+    requis = [r for r in (schema.get("required") or []) if r in proprietes]
+    for nom in _entrees_referencees(etapes):
+        if nom not in proprietes:
+            proprietes[nom] = {"type": "string", "title": nom}
+            requis.append(nom)
+    schema["properties"] = proprietes
+    schema["required"] = sorted(set(requis))
+    return {
+        "name": slug,
+        "description": (body.description or body.name).strip(),
+        "status": "temporary",
+        "input_schema": schema,
+        "steps": etapes,
+    }
+
+
 def _definition_composition(slug: str, body: Any) -> dict[str, Any]:
     """Traduit ce que l'écran a saisi en définition pour le moteur.
 
@@ -516,6 +579,9 @@ def _definition_composition(slug: str, body: Any) -> dict[str, Any]:
     diverger de ce que ces étapes réclament réellement.
     """
     from mcp_gateway.compositions.service import _entrees_referencees, _slug
+
+    if getattr(body, "definition", None) is not None:
+        return _definition_complete(slug, body)
 
     steps: list[dict[str, Any]] = []
     vus: set[str] = set()
@@ -2476,6 +2542,53 @@ def build_app(
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @router.post("/compositions/verifier")
+    def composition_verifier(
+        request: Request,
+        body: CompositionBody,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Vérifie un brouillon sans rien écrire : les messages sont ceux que l'enregistrement donnerait.
+
+        Le compositeur l'appelle pendant la saisie. Le résultat est toujours
+        200 : un brouillon faux est une réponse, pas une panne.
+        """
+        from mcp_gateway.compositions.executor import CompositionDefinition
+        from mcp_gateway.compositions.validate import problemes_d_ecriture
+
+        svc = _compositions(request)
+        try:
+            definition = _definition_composition(_slug_composition(body.name) or "brouillon", body)
+        except ValueError as exc:
+            return {"ok": False, "errors": [str(exc)]}
+        verdict = svc.verifier(definition=definition)
+        erreurs = list(verdict["errors"])
+        try:
+            erreurs = list(dict.fromkeys(problemes_d_ecriture(CompositionDefinition.from_dict(definition)) + erreurs))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass  # `verifier` a déjà dit que la définition est illisible
+        return {"ok": not erreurs, "errors": erreurs}
+
+    @router.post("/compositions/essayer-etape")
+    async def composition_essayer_une_etape(
+        request: Request,
+        body: dict[str, Any],
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Appelle l'outil d'une étape seule, pour voir ce qu'il rend et écrire la suite."""
+        etape = body.get("etape")
+        if not isinstance(etape, dict):
+            raise HTTPException(400, "« etape » est nécessaire : l'étape à essayer.")
+        try:
+            return await _compositions(request).essayer_une_etape(
+                etape,
+                entrees=body.get("entrees") if isinstance(body.get("entrees"), dict) else {},
+                etapes_connues=body.get("etapes") if isinstance(body.get("etapes"), dict) else {},
+                confirmer=bool(body.get("confirmer")),
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     @router.delete("/compositions/{comp_id}")
     def composition_delete(
         request: Request,
@@ -2543,7 +2656,30 @@ def build_app(
         run = svc.get_run(run_id)
         if not run:
             raise HTTPException(404, "exécution introuvable")
-        return {**run, "events": svc.evenements(run_id)}
+        return {**run, "events": svc.evenements(run_id), "progression": svc.progression(run)}
+
+    @router.post("/composition-runs/{run_id}/resume")
+    async def composition_run_resume(
+        request: Request,
+        run_id: str,
+        body: dict[str, Any] | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Répond à une pause : l'accord d'une approbation, la valeur d'une question.
+
+        L'écran répond « en personne » : c'est ce qui l'autorise à répondre à
+        une approbation que le moteur réserve à la personne.
+        """
+        try:
+            return await _compositions(request).resume(
+                run_id, (body or {}).get("response"), par="personne"
+            )
+        except KeyError:
+            raise HTTPException(404, "exécution introuvable") from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.post("/composition-runs/{run_id}/cancel")
     def composition_run_cancel(
