@@ -6695,3 +6695,210 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     padding: var(--esp-1);
   }
 }
+
+/* ── Le compositeur : une rangée, puis deux sur téléphone ────────────────
+   Pièce jointe et connecteurs à gauche, modèle et mode ensuite, « Envoyer »
+   à droite. Les sélecteurs se partagent la place et coupent leur texte d'une
+   ellipse au lieu de pousser « Envoyer » à la ligne. Sur téléphone : pièce
+   jointe, connecteurs et « Envoyer » sur la première rangée, modèle et mode
+   côte à côte sur la seconde. */
+
+.composer .composer-input-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.composer .composer-input-footer .composer-mode {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(18rem, 100%);
+  margin-left: 0;
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font-size: var(--t-m);
+  text-overflow: ellipsis;
+}
+
+.composer .composer-input-footer .composer-mode.composer-mode-danger {
+  border-color: var(--erreur);
+  color: var(--erreur);
+}
+
+.composer .composer-input-footer .composer-actions {
+  margin-left: auto;
+}
+
+.composer-mcp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  padding: 0 var(--esp-3);
+}
+
+.composer-mcp-btn-texte {
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.composer-mode-projet {
+  margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .composer .composer-input-footer {
+    padding: var(--esp-2);
+  }
+
+  .composer-mcp-btn-texte {
+    display: none;
+  }
+
+  .composer-mcp-btn {
+    padding: 0;
+    width: var(--cible);
+  }
+
+  /* Pièce jointe, connecteurs et « Envoyer » ; puis la rupture ; puis les réglages. */
+  .composer .composer-input-footer .composer-actions {
+    order: 1;
+  }
+
+  .composer .composer-input-footer::after {
+    content: "";
+    order: 2;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .composer .composer-input-footer .composer-mode {
+    order: 3;
+    flex: 1 1 0;
+    max-width: none;
+    font-size: var(--t-s);
+  }
+
+  .composer .composer-input-footer .composer-mode-projet {
+    order: 4;
+    flex: 1 0 100%;
+  }
+}
+
+/* ── La barre de la conversation ─────────────────────────────────────────
+   Une rangée de 56 px, comme la barre de l'Atelier : le titre, et sous lui le
+   projet ; à droite les gestes (Échanges, Panneau, VS Code, détails), sans
+   cadre au repos. Sur téléphone, le retour aux conversations s'y loge au lieu
+   d'occuper une rangée à lui seul. Sur l'accueil (pas encore de projet), le
+   choix du projet se met à côté du titre. */
+
+.session-bar {
+  flex-wrap: nowrap;
+  min-height: 56px;
+  padding: 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+  gap: var(--esp-3);
+}
+
+.session-bar-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.session-bar-main:has(.session-project-select:not([hidden])) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--esp-3);
+}
+
+.session-bar .session-display-title {
+  max-width: 100%;
+  font: 700 var(--t-l) / 1.25 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.session-bar .session-project {
+  display: block;
+  max-width: 100%;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  line-height: 1.25;
+}
+
+.session-bar .session-project[hidden] {
+  display: none;
+}
+
+.session-bar .session-bar-actions {
+  gap: var(--esp-1);
+}
+
+.session-bar .session-face-link,
+.session-bar button.session-face-link {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.session-bar .session-face-link:hover,
+.session-bar button.session-face-link:hover {
+  background: var(--kit-surface-2);
+  color: var(--kit-texte);
+}
+
+.session-bar button.session-face-link[aria-expanded="true"] {
+  background: var(--kit-accent-fond);
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .session-bar {
+    padding: 0 var(--esp-2) 0 0;
+    gap: var(--esp-1);
+  }
+
+  /* Le retour est un bouton-icône : le libellé reste pour le lecteur d'écran. */
+  .session-bar .shell-back {
+    flex: none;
+    justify-content: center;
+    width: var(--cible);
+    min-width: var(--cible);
+    margin: 0;
+    padding: 0;
+  }
+
+  .session-bar .shell-back span:not(.icone) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .session-bar .session-project {
+    display: block;
+  }
+
+  .session-bar .session-face-link,
+  .session-bar button.session-face-link {
+    padding: 0 var(--esp-2);
+    font-size: var(--t-s);
+  }
+}

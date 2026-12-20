@@ -146,6 +146,22 @@ apparaîtra là, en texte courant, alignée à gauche. Chargement de plus de
 en français, jamais un code brut (`causeLisible`) ; bandeau pour ce qui
 bloque, message dans le fil pour ce qui concerne un tour.
 
+## La conversation : barre, compositeur, modèles
+
+- **La barre de la conversation** : une rangée de 56 px. Le titre, et sous lui le projet ;
+  à droite Échanges, Panneau, VS Code, détails techniques, sans cadre au repos. Sur téléphone
+  le retour aux conversations y est un bouton-icône (le libellé reste pour le lecteur d'écran).
+  Sur l'accueil, le choix du projet se met à côté du titre.
+- **Le compositeur** : le champ, puis une rangée : pièce jointe, connecteurs (icône prise,
+  libellé « Connecteurs » et nombre de connecteurs actifs), modèle, mode, « Envoyer » à droite.
+  Sur téléphone : pièce jointe, connecteurs et « Envoyer » d'abord, modèle et mode côte à côte
+  dessous ; les sélecteurs coupent leur texte d'une ellipse. Le champ s'appelle « Message… » :
+  il ne nomme aucun produit.
+- **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
+  Le sélecteur groupe par fournisseur (`optgroup` : « Fournisseur de l'Atelier », « Albert API »,
+  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier suit son nom
+  (« qwen3-6-35b-moe · recommandé »). Le défaut se nomme : « qwen3-6-35b-moe · défaut ».
+
 ## Le fil de conversation
 
 - Un tour : message de la personne (bulle à droite) ; « Voir les étapes (n) »
