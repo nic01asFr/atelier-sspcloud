@@ -202,6 +202,17 @@ def service_du_namespace() -> Starlette:
         except WebSocketDisconnect:
             return
 
+    async def websockify_sourd(websocket: WebSocket) -> None:
+        """Un amont dont la boucle ne répond pas à un ping pendant un moment (nginx devant KasmVNC, un écran immobile)."""
+        await websocket.accept(subprotocol="binary" if "binary" in (websocket.scope.get("subprotocols") or []) else None)
+        time.sleep(PAUSE_SOURDE_S)  # bloque la boucle de l'amont : ni pong, ni lecture
+        await websocket.send_bytes(b"vivant")
+        try:
+            while True:
+                await websocket.receive_bytes()
+        except WebSocketDisconnect:
+            return
+
     async def websockify_libre(websocket: WebSocket) -> None:
         await websocket.accept()
         await websocket.send_bytes(b"RFB 003.008\n")
@@ -220,10 +231,14 @@ def service_du_namespace() -> Starlette:
             Route("/compresse", compresse),
             WebSocketRoute("/websockify", websockify),
             WebSocketRoute("/kasm", websockify_kasm),
+            WebSocketRoute("/sourd", websockify_sourd),
             WebSocketRoute("/libre", websockify_libre),
         ]
     )
 
+
+# Le temps pendant lequel l'amont « sourd » ne répond à rien.
+PAUSE_SOURDE_S = 1.5
 
 # Les `Origin` que l'amont de type KasmVNC a reçus.
 ORIGINES_VUES: list[str] = []
@@ -539,6 +554,45 @@ def test_le_websocket_d_un_bureau_kasmvnc_recoit_un_origin_qui_est_le_sien(monte
     asyncio.run(scenario())
     assert ORIGINES_VUES == [monte.amont.base]  # le sien, jamais celui de l'Atelier
     assert ATELIER not in ORIGINES_VUES
+
+
+def test_un_bureau_n_est_pas_coupe_parce_que_son_amont_ne_repond_pas_aux_pings(
+    monte: Monte, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mesuré sur le bureau Unreal : la liaison tombait toutes les 20 à 40 s, et noVNC la rétablissait seul.
+
+    Le relais envoyait un ping à l'amont toutes les 20 s et le coupait en 1011 faute de pong sous 20 s. KasmVNC
+    derrière nginx n'y répond pas à temps : le bureau ne tient pas sur ce garde-fou, que noVNC double déjà.
+    Les pings sont ici ramenés à 0,3 s, l'amont se tait 1,5 s.
+    """
+    monkeypatch.setattr("mcp_gateway.atelier.apps.proxy.WS_PING_S", 0.3)
+    cookie = entrer_connecteur(monte, "blender")
+
+    async def scenario() -> None:
+        async with _ws(monte, cookie, "/_services/blender/bureau/sourd", subprotocols=["binary"]) as ws:
+            assert await asyncio.wait_for(ws.recv(), 10) == b"vivant"
+
+    asyncio.run(scenario())
+
+
+def test_le_relais_journalise_qui_a_raccroche_et_apres_combien_de_temps(
+    monte: Monte, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="atelier.relais_ws")
+    cookie = entrer_connecteur(monte, "blender")
+
+    async def scenario() -> None:
+        async with _ws(monte, cookie, "/_services/blender/bureau/websockify", subprotocols=["binary"]) as ws:
+            await ws.send(b"\x01")
+            await ws.recv()
+
+    asyncio.run(scenario())
+    fin = time.monotonic() + 5
+    while time.monotonic() < fin and not any("fermé côté" in m for m in caplog.messages):
+        time.sleep(0.05)
+    lignes = [m for m in caplog.messages if "fermé côté" in m]
+    assert lignes, caplog.messages
+    assert lignes[0].startswith("ws /_services/blender/bureau : fermé côté client (code 1000) après "), lignes[0]
 
 
 def test_le_websocket_d_un_bureau_refuse_origine_session_et_autre_connecteur(monte: Monte) -> None:

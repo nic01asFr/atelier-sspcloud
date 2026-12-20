@@ -571,7 +571,10 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             entetes=entetes,
             journal=f"ws {vue.prefixe}",
             taille_max=px.WS_TAILLE_MAX,
-            ping_s=px.WS_PING_S,
+            # Pas de ping vers l'amont : un bureau KasmVNC (nginx devant) n'y répond pas à temps, et le relais le
+            # coupait en 1011 toutes les 20 à 40 s. noVNC reconnecte seul, mais l'écran repartait de zéro. Le côté
+            # navigateur garde le ping du serveur ; un amont mort ferme la connexion TCP et le relais avec.
+            ping_s=None,
             # Un bureau KasmVNC (nginx devant) refuse en 404 une poignée de main sans Origin.
             origine_amont=vue.amont,
         )
