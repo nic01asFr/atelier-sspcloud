@@ -122,38 +122,56 @@ central, et l'interface doit le dire.
 1. **Socle** (PR 143) : correspondance `--kit-*`, polices Figtree et Atkinson servies avec
    la page, `data-pack` et `data-mode`, planchers globaux (14 px, 44 px, focus). Met à jour
    le guide d'interface.
-2. **Coque** : la navigation du § 8 (cinq piliers, « À traiter », menu « Moi »), le panneau
-   de gauche repliable, le mobile, les en-têtes de vue, les états vides avec action, la zone
-   de diagnostic séparée, et les **motifs d'interaction communs** (dialogues, confirmations,
-   formulaires, chargement, vide, erreur, succès, menus, clavier).
-3. **Projet, Code et conversation** : la **fiche de projet** (page résumé, § 8), l'arbre et
-   les titres, l'en-tête, le compositeur (libellés des réglages), les actions de message.
-   Une attention particulière à la **présentation des projets** et à celle des **contenus du
-   fil** (appels d'outils et résultats, liens, pièces jointes, créations). Demande de
-   Nicolas, 20 décembre : ces deux présentations se jugent sur des données réelles, pas sur
-   l'instance vide de cet audit.
-4. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
+2. **Coque** : le gabarit de la **fenêtre commune** de la référence (barre de 56 px, rail de
+   cinq piliers, à droite de la barre « À valider » et le menu « Moi »), le panneau de gauche
+   repliable, le mobile (rail en bas), un menu déroulant commun. Les autres motifs
+   d'interaction (dialogues, confirmations, formulaires, chargement, vide, erreur, succès)
+   se fixent au fil des lots qui les rencontrent.
+3. **La conversation, l'interface principale** (Nicolas, 20 décembre : « hyper importante »).
+   Reprise sur les pièces de conversation de la référence (`coquille/conversation.js` :
+   message avec auteur, appel d'outil replié avec son état, plan, question, accord « une fois »
+   ou « pour cette conversation », suggestions) en gardant la logique de l'Atelier :
+   - **la barre de la conversation** (« bandeau projet en haut pas terrible ») ;
+   - **le compositeur**, « nickel » : choix du modèle, mode, connecteurs et outils, pièces
+     jointes, envoi et arrêt, file de messages, sur bureau comme sur téléphone ;
+   - **les noms** : le nom des modèles, aussi pour les fournisseurs tiers ; le nom des
+     profils ; un seul vocabulaire, simple ;
+   - **le fil** : étapes et appels d'outils, cartes d'autorisation et de question, liens,
+     pièces jointes, créations ; états de chargement, de reprise, d'erreur ;
+   - **la page d'accueil d'une conversation** (nouvelle conversation) et **d'un projet** ;
+   - **le fonctionnement vérifié sur données réelles** : navigation entre conversations et
+     projets, affichages dynamiques (flux en cours, reprise, file, attente d'une décision),
+     défilement, retour mobile.
+   Premiers gestes faits : barre en une rangée, compositeur en une rangée (deux sur téléphone),
+   champ « Message… » (sans nommer Claude Code, qui n'est pas le modèle par défaut), modèles
+   nommés et groupés par fournisseur.
+4. **Projets** : la **fiche de projet** (page résumé, § 8), l'arbre des projets, la
+   présentation des projets (nom, dépôt, état, connecteurs, applications, projets liés, suivi).
+   Les projets nés d'un premier message portent aujourd'hui ce message comme nom : à corriger.
+5. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
    services de l'Atelier à part, groupes d'outils, bureaux déclarés sans JSON brut, Réglages
    en sections avec sommaire (thème, notifications et historique de configuration y
-   rentrent). La **personnalisation et la composition d'outils** y sont soignées et
-   intégrées : gestion des profils d'outils (aujourd'hui sans écran), variantes d'outil
-   (aujourd'hui seulement dans le formulaire d'agent), descripteur de service, au même
-   endroit et sans écart entre ce que l'écran montre et ce que l'API de la passerelle
-   accepte, avec la configuration de l'Atelier et celle du profil.
-5. **Agents, Mémoire, Journal** : Agents en onglets (agents, gardiens, tâches, lancements)
-   avec un geste « Lancer un agent » ; Mémoire comme pilier (ce qui est retenu, fiches de
-   conversation, recherche) ; journal regroupé, avec l'annulation.
-6. **Compositeur, exécutions, panneau, « À traiter »** : après la seconde passe sur données
-   réelles ; les attentes des compositions (« À vous de répondre », file du GPU) rejoignent
-   « À traiter ».
+   rentrent ; une phrase s'y répète sous « SSPCloud »). La **personnalisation et la
+   composition d'outils** y sont soignées et intégrées : gestion des profils d'outils
+   (aujourd'hui sans écran), variantes d'outil (aujourd'hui seulement dans le formulaire
+   d'agent), descripteur de service, au même endroit et sans écart entre ce que l'écran
+   montre et ce que l'API de la passerelle accepte, avec la configuration de l'Atelier et
+   celle du profil.
+6. **Agents, Mémoire, Journal** : Agents en onglets (agents, gardiens, tâches, lancements)
+   avec un geste « Lancer un agent » ; Mémoire comme pilier ; journal regroupé, avec
+   l'annulation.
+7. **Compositeur de compositions, exécutions, panneau, « À traiter »** : après la seconde
+   passe sur données réelles ; les attentes des compositions (« À vous de répondre », file du
+   GPU) rejoignent « À traiter ».
 
 **Exigences transverses (Nicolas, 20 décembre)** : harmoniser et normaliser les
 fonctionnements d'interface et la présentation, et soigner les interactions. Une seule
 façon de faire chaque chose, dans tout l'Atelier : ouvrir et fermer un dialogue, confirmer
 une action risquée, remplir un formulaire, montrer un chargement, un état vide, une erreur
-ou un succès, ouvrir un menu, naviguer au clavier. Le lot 2 fixe ces motifs (composants et
-règles, consignés dans `guide-interface.md`) ; chaque lot suivant les applique, et une
-revue de cohérence clôt le dernier lot.
+ou un succès, ouvrir un menu, naviguer au clavier. Chaque lot fixe les motifs qu'il rencontre (composants et règles, consignés dans
+`guide-interface.md`) et applique ceux des lots précédents ; une revue de cohérence clôt le
+dernier lot. Les composants de la référence se révisent librement : on reprend la pièce de
+la référence ou on la remplace, selon l'usage.
 
 Chaque lot : captures avant et après, mesures du § 1 rejouées, suites JS et Python vertes,
 une PR.
