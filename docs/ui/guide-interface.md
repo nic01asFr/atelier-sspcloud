@@ -252,3 +252,10 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Ce qui compte comme « attend la personne » est dit à un seul endroit : `attendLaPersonne` (une question, une approbation, un pod qui demande une décision, une file de GPU dont l'alerte est partie). Une attente qui se règle seule ne remplit pas la file.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
+
+### Les écrans des compositions
+
+- Les états d'une composition que l'écran dit sont ceux que le moteur écrit : `production` (active), `validated` (validée), `temporary` et `draft` (brouillon). Un état que le moteur n'écrit pas ne doit pas avoir de rang à lui ; un état inconnu s'affiche tel quel plutôt que de se perdre.
+- Le compositeur se règle sur la largeur de sa colonne, pas sur celle de la fenêtre : `.compositeur` est un conteneur (`container-type: inline-size`) et ses rangées de champs se replient par `@container`. Une rangée de trois champs et de deux commandes demande plus de 44 rem.
+- Une zone de texte du compositeur est technique par défaut (police fixe, sans correcteur) ; `prose: true` en fait une zone de phrases.
+- Pour voir ces écrans garnis sans toucher à l'Atelier déployé : instance locale jetable, routes de compositions, d'exécutions, d'outils et du GPU simulées dans la page (la passerelle répond 503 avec `--fake`).
