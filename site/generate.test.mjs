@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PAGES_URL, STATUTS, capturesCitees, chargerVitrine, echapper, generate, localiser, lireControles,
-  lireJetons, lireVersions, lireVues, verifierTraductions,
+  lireVersions, lireVues, verifierTraductions,
 } from "./generate.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -78,10 +78,6 @@ test("ce qui se lit dans le code est lu dans le code", () => {
   const vues = lireVues();
   assert.deepEqual(vues, ["Code", "Assistant", "Connecteurs", "Agents", "À valider", "Journal", "Ma mémoire", "Réglages"]);
   assert.ok(lireControles() > 0);
-  const jetons = lireJetons();
-  assert.match(jetons, /:root\[data-theme="clair"\]/);
-  assert.match(jetons, /prefers-color-scheme: light/);
-  assert.doesNotMatch(jetons, /\/\*/, "les commentaires des jetons ne passent pas dans la page");
 });
 
 test("chaque capture citée existe dans ses deux thèmes", () => {
@@ -96,8 +92,8 @@ test("generate produit les deux pages, leurs sections et les assets", () => {
   const { pages, versions, vues, controles, dist, fr, en } = genererDansUnDossier();
   assert.deepEqual(pages.map((p) => p.langue), ["fr", "en"]);
   assert.ok(fs.existsSync(path.join(dist, "index.yaml")), "generate a effacé un fichier qui n'est pas à lui");
-  assert.match(fr, /<html lang="fr">/);
-  assert.match(en, /<html lang="en">/);
+  assert.match(fr, /<html lang="fr"[ >]/);
+  assert.match(en, /<html lang="en"[ >]/);
 
   for (const html of [fr, en]) {
     assert.ok(Buffer.byteLength(html) > 20000);
@@ -111,9 +107,11 @@ test("generate produit les deux pages, leurs sections et les assets", () => {
     assert.ok(html.includes(`<link rel="alternate" hreflang="fr" href="${PAGES_URL}/" />`), "hreflang fr absent");
     assert.ok(html.includes(`<link rel="alternate" hreflang="en" href="${PAGES_URL}/en/" />`), "hreflang en absent");
     assert.ok(html.includes(`<link rel="alternate" hreflang="x-default" href="${PAGES_URL}/" />`), "x-default absent");
-    // Les couleurs sont celles de l'interface, dans ses deux thèmes.
-    assert.match(html, /--surface-1: #121519;/);
-    assert.match(html, /:root\[data-theme="clair"\]/);
+    // Le thème maison, servi avec la page : jetons --kit-*, aucune police d'un tiers.
+    assert.match(html, /<html lang="[a-z]+" data-pack="maison">/);
+    assert.match(html, /assets\/maison\/maison\.css/);
+    assert.match(html, /--surface-1: var\(--kit-fond\)/);
+    assert.doesNotMatch(html, /fonts\.googleapis/);
     assert.match(html, /\.ecran-sombre/);
     // Chiffres lus dans le code.
     assert.ok(html.includes(versions.chart), "version du chart absente");

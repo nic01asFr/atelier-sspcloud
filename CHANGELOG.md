@@ -13,6 +13,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La vitrine prend le design system maison** (`site/`) : en-tête commun des vitrines du hub (marque nic01asFr vers le hub, puis l'Atelier), polices Atkinson Hyperlegible et Figtree servies avec la page (plus de Google Fonts), couleurs en jetons `--kit-*`. Les captures montrent toujours l'interface telle qu'elle est. Ce que la personne voit : la page publique, aux couleurs et polices des autres vitrines ; rien dans l'Atelier lui-même.
+
 - **La vitrine suit le thème maison et le ton commun des vitrines** (`site/`) : plus aucun texte sous 14 px, formulations impersonnelles en français et en anglais, nombre de vues relu dans le code (8, et non plus « sept » écrit à la main), le cas « lecteur de données » ne promet plus la voix. La vitrine publie aussi `apercu.json`, d'où le hub reprend sa capture principale. Ce que la personne voit : la page publique, plus lisible ; rien dans l'Atelier lui-même.
 
 - **La fusion peut être déléguée à l'agent, dans un cadre étroit** (`CLAUDE.md`) : seulement ses propres PR, sans fichier protégé, CI verte, suite complète exécutée. Tout ce qui touche la zone protégée reste à la personne. Ce que la personne voit : moins de fusions à faire elle-même pour les changements courants ; le redémarrage du pod reste à elle.

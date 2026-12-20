@@ -15,9 +15,10 @@
  *   - la version, dans le chart ;
  *   - les vues de l'interface, dans son index.html ;
  *   - le nombre de contrôles des gardiens, dans leur déclaration ;
- *   - les couleurs des deux thèmes, dans les jetons de l'interface
- *     (web/css/jetons.css), repris tels quels : la vitrine a la même identité
- *     que l'Atelier, et suit son thème clair ou sombre.
+ *
+ * L'apparence est celle du design system maison (site/assets/maison/, copie du
+ * dossier ds/ du hub nic01asfr.github.io), comme les autres vitrines du hub ;
+ * elle suit le thème clair ou sombre du système, ou celui choisi sur la page.
  *
  * Sortie : site/dist par défaut, ou le dossier passé dans SITE_OUT. On
  * n'écrit que nos fichiers, sans vider le dossier : la CI y dépose aussi
@@ -162,13 +163,6 @@ export function lireControles(fichier = GARDIENS) {
   const d = JSON.parse(fs.readFileSync(fichier, "utf8"));
   if (!Array.isArray(d.controles) || !d.controles.length) throw new Error("gardiens.json : aucun contrôle");
   return d.controles.length;
-}
-
-/** Les jetons de couleur de l'interface, tels quels (thème sombre, clair, système). */
-export function lireJetons(webDir = WEB_DIR) {
-  const css = fs.readFileSync(path.join(webDir, "css", "jetons.css"), "utf8");
-  if (!css.includes(':root[data-theme="clair"]')) throw new Error("jetons.css : thème clair introuvable");
-  return css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*\n/g, "\n").trim();
 }
 
 const statut = (ui, cle) => `<span class="statut statut-${cle}">${echapper(ui[STATUTS[cle]])}</span>`;
@@ -386,17 +380,17 @@ function liensAlternatifs() {
  * l'Atelier. Posé avant le premier rendu, sans éclair ; le stockage local
  * peut manquer (navigation privée), la page s'en passe alors.
  */
-const SCRIPT_THEME_INITIAL = `(function(){try{var t=localStorage.getItem("atelier-vitrine-theme");if(t==="clair"||t==="sombre")document.documentElement.setAttribute("data-theme",t);}catch(e){}})();`;
+const SCRIPT_THEME_INITIAL = `(function(){try{var t=localStorage.getItem("atelier-vitrine-theme");if(t==="clair"||t==="sombre")document.documentElement.setAttribute("data-mode",t);}catch(e){}})();`;
 
 function scriptTheme(ui) {
   const libelles = JSON.stringify({ systeme: ui.themeSysteme, clair: ui.themeClair, sombre: ui.themeSombre });
   return `(function(){
   var L=${libelles},ordre=["systeme","clair","sombre"],b=document.getElementById("theme");
-  function courant(){return document.documentElement.getAttribute("data-theme")||"systeme";}
+  function courant(){return document.documentElement.getAttribute("data-mode")||"systeme";}
   function montrer(){var c=courant();b.querySelector("[data-libelle]").textContent=L[c];b.setAttribute("data-choix",c);}
   b.addEventListener("click",function(){
     var s=ordre[(ordre.indexOf(courant())+1)%ordre.length];
-    if(s==="systeme")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",s);
+    if(s==="systeme")document.documentElement.removeAttribute("data-mode");else document.documentElement.setAttribute("data-mode",s);
     try{if(s==="systeme")localStorage.removeItem("atelier-vitrine-theme");else localStorage.setItem("atelier-vitrine-theme",s);}catch(e){}
     montrer();
   });
@@ -404,8 +398,24 @@ function scriptTheme(ui) {
 })();`;
 }
 
+/**
+ * Le design system maison (site/assets/maison/, copie à l'identique du dossier ds/ du hub nic01asfr.github.io) :
+ * l'Atelier est un service à soi, sa vitrine prend le thème maison, comme les autres vitrines du hub. Les noms de
+ * variables de la feuille de la vitrine restent ; ils pointent sur les jetons --kit-* du thème.
+ */
+const ALIAS_MAISON = `  :root { --texte-1: var(--kit-texte); --texte-2: var(--kit-texte-2); --texte-3: var(--kit-texte-2);
+    --surface-0: var(--kit-fond); --surface-1: var(--kit-fond); --surface-2: var(--kit-surface); --surface-3: var(--kit-surface-2);
+    --surface-legere: var(--kit-surface-2); --surface-survol: var(--kit-surface-2); --surface-active: var(--kit-accent-fond); --surface-active-fort: var(--kit-accent-fond);
+    --line: var(--kit-bord); --bordure-champ: var(--kit-bord-champ); --code-fond: var(--kit-surface-2); --ombre-2: var(--kit-ombre); --focus: var(--kit-focus);
+    --accent: var(--kit-accent); --accent-clair: var(--kit-texte); --accent-dim: var(--kit-accent-fond); --sur-accent: var(--kit-action-texte);
+    --ok-texte: var(--kit-ok); --ok-fond: var(--kit-ok-fond); --info-texte: var(--kit-info); --info-fond: var(--kit-info-fond);
+    --attention: var(--kit-attention); --attention-texte: var(--kit-attention); --attention-fond: var(--kit-attention-fond);
+    --marque-principale: #3E5DE7; --marque-coin: #C83F49; }`;
+
+const MARQUE = '<svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="var(--marque-coin)"/><rect x="11" y="1" width="8" height="8" rx="1.5" fill="var(--marque-principale)"/><rect x="1" y="11" width="8" height="8" rx="1.5" fill="var(--marque-principale)"/><rect x="11" y="11" width="8" height="8" rx="1.5" fill="var(--marque-principale)" opacity=".55"/></svg>';
+
 const STYLE = `
-  :root { --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --display: "Fraunces", Georgia, serif; --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace; --largeur: 72rem; }
+  :root { --font: var(--ff-texte); --display: var(--ff-titre); --mono: var(--ff-chiffres, ui-monospace, monospace); --largeur: 72rem; }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
@@ -415,19 +425,21 @@ const STYLE = `
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
   ::selection { background: var(--surface-active-fort); }
   .visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .evitement { position: absolute; left: 1rem; top: -4rem; background: var(--accent); color: var(--sur-accent); padding: 0.5rem 1rem; border-radius: 6px; z-index: 10; }
+  .evitement { position: absolute; left: 1rem; top: -4rem; background: var(--kit-action); color: var(--sur-accent); padding: 0.5rem 1rem; border-radius: 6px; z-index: 10; }
   .evitement:focus { top: 1rem; }
   .enveloppe { width: min(var(--largeur), calc(100% - 2rem)); margin: 0 auto; }
 
   .entete { position: sticky; top: 0; z-index: 5; background: var(--surface-0); border-bottom: 1px solid var(--line); }
   .entete .enveloppe { display: flex; align-items: center; gap: 1rem; min-height: 3.25rem; flex-wrap: wrap; padding: 0.4rem 0; }
-  .marque { display: inline-flex; align-items: center; gap: 0.55rem; color: var(--texte-1); text-decoration: none; font-family: var(--display); font-weight: 700; font-size: 1.3rem; }
+  .marque, .v-marque { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 44px; color: var(--texte-1); text-decoration: none; font-family: var(--display); font-weight: 700; font-size: 1.125rem; }
+  .marque { padding-left: 0.9rem; border-left: 1px solid var(--line); }
   .marque img { width: 24px; height: 24px; }
   .version { font-family: var(--mono); font-size: 0.875rem; color: var(--texte-3); }
   .menu { display: flex; gap: 0.2rem; flex-wrap: wrap; margin-left: auto; }
   .menu a { color: var(--texte-2); text-decoration: none; font-size: 0.875rem; padding: 0.3rem 0.55rem; border-radius: 6px; }
   .menu a:hover { background: var(--surface-survol); color: var(--texte-1); }
-  .outils { display: flex; align-items: center; gap: 0.6rem; }
+  .outils { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; max-width: 100%; }
+  @media (max-width: 40rem) { .version { display: none; } }
   .langues { font-size: 0.875rem; display: flex; gap: 0.4rem; }
   .langues a, .langues span { padding: 0.25rem 0.4rem; border-radius: 6px; text-decoration: none; color: var(--texte-2); }
   .langues [aria-current] { color: var(--texte-1); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
@@ -444,8 +456,8 @@ const STYLE = `
   .pour-qui { color: var(--texte-3); max-width: 48rem; margin: 0 0 1.4rem; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.4rem; }
   .bouton { display: inline-flex; align-items: center; min-height: 2.6rem; padding: 0.5rem 1.1rem; border-radius: 6px; font-weight: 600; text-decoration: none; font-size: 0.95rem; }
-  .bouton.principal { background: var(--accent); color: var(--sur-accent); }
-  .bouton.principal:hover { background: var(--accent-clair); color: var(--sur-accent); }
+  .bouton.principal { background: var(--kit-action); color: var(--kit-action-texte); border-color: var(--kit-action); }
+  .bouton.principal:hover { background: var(--kit-action-survol); color: var(--kit-action-texte); }
   .bouton.secondaire { color: var(--texte-1); border: 1px solid var(--bordure-champ); }
   .bouton.secondaire:hover { background: var(--surface-survol); color: var(--texte-1); }
   .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0 0 2rem; }
@@ -454,9 +466,9 @@ const STYLE = `
   .capture a { display: block; }
   .capture img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); box-shadow: var(--ombre-2); }
   .ecran-sombre { display: none !important; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .ecran-sombre { display: block !important; } :root:not([data-theme="clair"]) .ecran-clair { display: none !important; } }
-  :root[data-theme="sombre"] .ecran-sombre { display: block !important; }
-  :root[data-theme="sombre"] .ecran-clair { display: none !important; }
+  @media (prefers-color-scheme: dark) { :root:not([data-mode="clair"]) .ecran-sombre { display: block !important; } :root:not([data-mode="clair"]) .ecran-clair { display: none !important; } }
+  :root[data-mode="sombre"] .ecran-sombre { display: block !important; }
+  :root[data-mode="sombre"] .ecran-clair { display: none !important; }
   .capture-mobile { max-width: 300px; }
   .capture-mobile img { border-radius: 22px; }
 
@@ -554,7 +566,7 @@ export function rendreHtml(v, langue, contexte) {
   const menu = ["capacites", "visite", "cas", "associations", "architecture", "installer", "limites"];
   const hero = v.visite.captures[0];
   return `<!DOCTYPE html>
-<html lang="${langue.code}">
+<html lang="${langue.code}" data-pack="maison">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -570,11 +582,11 @@ export function rendreHtml(v, langue, contexte) {
   ${liensAlternatifs()}
   <link rel="icon" href="${racine}assets/atelier.svg" type="image/svg+xml" />
   <script>${SCRIPT_THEME_INITIAL}</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="preload" href="${racine}assets/maison/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="${racine}assets/maison/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="${racine}assets/maison/maison.css" />
   <style>
-${contexte.jetons}
+${ALIAS_MAISON}
 ${STYLE}
   </style>
 </head>
@@ -582,6 +594,7 @@ ${STYLE}
   <a class="evitement" href="#contenu">${echapper(ui.evitement)}</a>
   <header class="entete">
     <div class="enveloppe">
+      <a class="v-marque" href="https://nic01asfr.github.io/${langue.code === "en" ? "en/" : ""}">${MARQUE}<span>nic01asFr</span></a>
       <a class="marque" href="${racine}${langue.dossier}" aria-label="${echapper(v.nom)}"><img src="${racine}assets/atelier.svg" alt="" width="24" height="24" />${echapper(v.nom)}</a>
       <span class="version">${echapper(ui.chart)} ${echapper(contexte.versions.chart)}</span>
       <nav class="menu" aria-label="${echapper(ui.navigation)}">
@@ -661,7 +674,6 @@ export function generate({ vitrinePath = VITRINE, chartDir = CHART_DIR, webDir =
   const versions = lireVersions(chartDir);
   const vues = lireVues(webDir);
   const controles = lireControles(gardiens);
-  const jetons = lireJetons(webDir);
   const manquantes = capturesCitees(brute).filter((f) => !fs.existsSync(path.join(ROOT, "assets", "captures", f)));
   if (manquantes.length) throw new Error(`captures absentes de site/assets/captures : ${manquantes.join(", ")}`);
   const gabarits = {
@@ -675,7 +687,7 @@ export function generate({ vitrinePath = VITRINE, chartDir = CHART_DIR, webDir =
   copierDossier(path.join(ROOT, "assets"), path.join(distDir, "assets"));
 
   const pages = LANGUES.map((langue) => {
-    const html = rendreHtml(localiser(brute, langue.code, gabarits), langue, { versions, jetons });
+    const html = rendreHtml(localiser(brute, langue.code, gabarits), langue, { versions });
     const dossier = path.join(distDir, langue.dossier);
     fs.mkdirSync(dossier, { recursive: true });
     const out = path.join(dossier, "index.html");
