@@ -73,7 +73,7 @@ de la personne), **réservée** (la personne seule, jamais la clé d'un agent).
 ### 1.5 Applications
 - **Rôle** : exposer un service d'un projet sur une seconde origine sûre.
 - **Structure** : `A/apps/` (`superviseur.py` seul lanceur et attributeur de ports, `serveur.py` hôte sur 8788, `proxy.py`, `passage.py` code → cookie `__Host-atelier_apps`, `secrets.py`, `verification.py`). Routes `/v1/apps…`. **[lu]**
-- **Réglable** : variables par `.atelier/env.json`, secrets de `artefact.json` (fichiers de `~/work/.secrets/apps/`) ; **pas d'interface des secrets d'application**. **[lu]**
+- **Réglable** : variables par `.atelier/env.json`, secrets de `artefact.json` (fichiers de `~/work/.secrets/apps/`) ; interface : Réglages > Secrets, rangement « Bureaux et applications » (fichiers de `apps/`, ajoutée le 20/12 après un essai où le secret d'un bureau écrit à la racine restait introuvable). **[lu]**
 - **Prévu** : lots 1 à 5 faits au 24/09 ; lot 6 (liens de partage, interface des secrets, hôtes par application) **non fait**. **[lu]**
 - **Défauts** : plafond de mémoire mesuré mais non imposé.
 - **Liens** : appelé par artefacts, panneau, bureaux, navigateur (l'écran est servi sur cet hôte).

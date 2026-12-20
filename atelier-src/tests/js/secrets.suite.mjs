@@ -5,7 +5,9 @@
 //   - la valeur partie n'est plus en mémoire de l'écran (champ vidé dès l'envoi), ni dans un message ;
 //   - changer la valeur d'un secret dit quels connecteurs l'ont reçue ;
 //   - un secret utilisé ne se retire pas ; `github_token` renvoie à la section GitHub ;
-//   - un refus du service se lit, sans la valeur, et le nom reste à l'écran.
+//   - un refus du service se lit, sans la valeur, et le nom reste à l'écran ;
+//   - le secret d'un bureau ou d'une application se range à part (`rangement` « apps ») : les vues le lisent là, pas à la racine ;
+//   - un bureau déclaré dont le secret manque est annoncé, avec un geste pour le créer au bon endroit.
 
 import { berceau, cliquer, saisir, texte } from "./dom-minimal.mjs";
 import { bilan, egal, nePorte, porte, verifier } from "./verifier.mjs";
@@ -18,34 +20,42 @@ async function attendre() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
-function fausseRoute() {
+function fausseRoute({ supplement = [], attendus = [] } = {}) {
   const appels = [];
+  const rangements = [];
+  let attendusEnCours = attendus;
   let liste = [
     { nom: "github_token", protege: true, modifie: "2026-10-23T14:24:00+00:00", utilise_par: ["github"] },
     { nom: "grist_cle", protege: true, modifie: "2026-10-23T10:00:00+00:00", utilise_par: ["grist"] },
     { nom: "provisoire", protege: false, modifie: "", utilise_par: [] },
+    ...supplement,
   ];
+  const memeSecret = (nom, rangement) => (l) => l.nom === nom && (l.rangement || "general") === rangement;
   return {
     appels,
-    listerSecrets: async () => ({ secrets: liste, dossier: "/work/.secrets" }),
-    ecrireSecret: async (nom, valeur) => {
+    rangements,
+    listerSecrets: async () => ({ secrets: liste, dossier: "/work/.secrets", dossier_apps: "/work/.secrets/apps", attendus: attendusEnCours }),
+    ecrireSecret: async (nom, valeur, rangement = "general") => {
       appels.push(["ecrire", nom, valeur]);
+      rangements.push(rangement);
       if (nom === "refuse") throw new Error("« refuse » est réservé à l'Atelier : on n'y écrit pas depuis cet écran.");
-      const existe = liste.some((l) => l.nom === nom);
-      if (!existe) liste = [...liste, { nom, protege: true, modifie: "", utilise_par: [] }];
-      return { nom, protege: true, nouveau: !existe, renouveles: nom === "grist_cle" ? ["grist"] : [] };
+      const existe = liste.some(memeSecret(nom, rangement));
+      if (!existe) liste = [...liste, { nom, protege: true, modifie: "", utilise_par: [], rangement }];
+      if (rangement === "apps") attendusEnCours = attendusEnCours.filter((a) => a.nom !== nom);
+      return { nom, protege: true, nouveau: !existe, renouveles: nom === "grist_cle" ? ["grist"] : [], rangement };
     },
-    retirerSecret: async (nom) => {
+    retirerSecret: async (nom, rangement = "general") => {
       appels.push(["retirer", nom]);
-      liste = liste.filter((l) => l.nom !== nom);
-      return { nom, retire: true };
+      rangements.push(rangement);
+      liste = liste.filter((l) => !memeSecret(nom, rangement)(l));
+      return { nom, retire: true, rangement };
     },
   };
 }
 
-function monter() {
+function monter(options) {
   const state = { reglages: {} };
-  const route = fausseRoute();
+  const route = fausseRoute(options);
   const parent = berceau();
   const rendre = () => {
     parent.innerHTML = "";
@@ -56,7 +66,7 @@ function monter() {
 }
 
 const bouton = (parent, libelle) => parent.querySelectorAll("button").find((b) => texte(b) === libelle);
-const champ = (parent, nom) => parent.querySelectorAll("input").find((i) => i.name === nom);
+const champ = (parent, nom) => [...parent.querySelectorAll("input"), ...parent.querySelectorAll("select")].find((i) => i.name === nom);
 
 // ── La liste : des noms, jamais des valeurs ─────────────────────────────
 {
@@ -152,6 +162,87 @@ const champ = (parent, nom) => parent.querySelectorAll("input").find((i) => i.na
 {
   for (const bon of ["grist_api_key", "n8n.jeton", "A1", "cle-2"]) verifier(nomPlausible(bon), `« ${bon} » est plausible`);
   for (const mauvais of ["", " ", "mon secret", "a/b", "..", "a..b", ".cache", "x".repeat(65)]) verifier(!nomPlausible(mauvais), `« ${mauvais} » ne l'est pas`);
+}
+
+// ── Le secret d'un bureau se range à part ───────────────────────────────
+{
+  const { state, route, parent, actions } = monter({
+    supplement: [{ nom: "unreal-bureau", protege: true, modifie: "2026-12-20T03:00:00+00:00", utilise_par: ["unreal"], rangement: "apps" }],
+  });
+  await actions.charger();
+  const ligne = parent.querySelectorAll("li").find((l) => texte(l).includes("unreal-bureau"));
+  porte(texte(ligne), "bureaux et applications", "un secret de vue dit où il est rangé");
+  porte(texte(ligne), "utilisé par unreal", "et quel connecteur s'en sert");
+  verifier(!texte(parent.querySelectorAll("li").find((l) => texte(l).includes("grist_cle"))).includes("bureaux et applications"), "un secret de connecteur n'a pas ce rangement");
+
+  // Changer sa valeur l'écrit au même endroit.
+  cliquer(ligne.querySelectorAll("button").find((b) => texte(b) === "Changer la valeur"));
+  egal(champ(parent, "rangement").value, "apps", "le rangement du secret est repris");
+  verifier(champ(parent, "rangement").disabled, "et ne se change pas : on change la valeur de CE secret");
+  saisir(champ(parent, "valeur"), VALEUR);
+  await actions.enregistrer();
+  await attendre();
+  egal(route.rangements.at(-1), "apps", "la valeur part vers le rangement « apps »");
+  porte(texte(parent), "Secret « unreal-bureau » mis à jour", "un secret de vue existant est « mis à jour »");
+  nePorte(JSON.stringify(state), VALEUR, "la valeur n'est pas gardée");
+}
+
+// ── Un secret ordinaire part à la racine, un secret de bureau choisi dans le formulaire part dans « apps » ──
+{
+  const { route, parent, actions } = monter();
+  await actions.charger();
+  egal(champ(parent, "rangement").value, "general", "par défaut, le secret est pour un connecteur");
+  saisir(champ(parent, "nom"), "n8n_jeton");
+  saisir(champ(parent, "valeur"), VALEUR);
+  await actions.enregistrer();
+  await attendre();
+  egal(route.rangements.at(-1), "general", "un secret ordinaire part à la racine");
+
+  saisir(champ(parent, "nom"), "bureau-blender");
+  saisir(champ(parent, "rangement"), "apps");
+  porte(texte(parent), "utilisateur:motdepasse", "pour un bureau, le format attendu est dit");
+  saisir(champ(parent, "valeur"), VALEUR);
+  await actions.enregistrer();
+  await attendre();
+  egal(route.rangements.at(-1), "apps", "choisi pour un bureau, il part dans « apps »");
+  const ligne = parent.querySelectorAll("li").find((l) => texte(l).includes("bureau-blender"));
+  porte(texte(ligne), "bureaux et applications", "et il est listé avec son rangement");
+}
+
+// ── Un bureau dont le secret manque est annoncé, avec le geste pour le créer ─
+{
+  const attendu = { nom: "unreal-bureau", pour: ["unreal : bureau"] };
+  const { route, parent, actions } = monter({ attendus: [attendu] });
+  await actions.charger();
+  porte(texte(parent), "unreal : bureau", "la vue qui attend est nommée");
+  porte(texte(parent), "unreal-bureau", "avec le nom du secret attendu");
+  cliquer(bouton(parent, "Créer ce secret"));
+  egal(champ(parent, "nom").value, "unreal-bureau", "le nom attendu est repris dans le formulaire");
+  egal(champ(parent, "rangement").value, "apps", "rangé là où la vue le lit");
+  saisir(champ(parent, "valeur"), VALEUR);
+  await actions.enregistrer();
+  await attendre();
+  egal(route.appels.at(-1), ["ecrire", "unreal-bureau", VALEUR], "le secret part avec le nom attendu");
+  egal(route.rangements.at(-1), "apps", "dans « apps »");
+  nePorte(texte(parent), "Créer ce secret", "une fois créé, plus rien n'est attendu");
+  nePorte(texte(parent), VALEUR, "sans la valeur");
+}
+
+// ── Retirer un secret de vue vise le bon fichier ────────────────────────
+{
+  const { route, parent, actions } = monter({
+    supplement: [
+      { nom: "orphelin", protege: true, modifie: "", utilise_par: [], rangement: "apps" },
+      { nom: "orphelin", protege: true, modifie: "", utilise_par: [], rangement: "general" },
+    ],
+  });
+  await actions.charger();
+  const ligne = () => parent.querySelectorAll("li").find((l) => texte(l).includes("orphelin") && texte(l).includes("bureaux et applications"));
+  cliquer(ligne().querySelectorAll("button").find((b) => texte(b) === "Retirer"));
+  cliquer(ligne().querySelectorAll("button").find((b) => texte(b) === "Confirmer : retirer"));
+  await attendre();
+  egal(route.rangements.at(-1), "apps", "le retrait vise le fichier de « apps », pas celui de la racine");
+  verifier(parent.querySelectorAll("li").some((l) => texte(l).includes("orphelin")), "l'homonyme de la racine reste listé");
 }
 
 bilan("secrets");

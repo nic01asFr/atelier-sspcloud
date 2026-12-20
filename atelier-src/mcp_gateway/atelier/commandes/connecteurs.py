@@ -230,7 +230,9 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         resume = f"{nom} propose d'ouvrir {titres} dans le panneau. Accepter pose la déclaration de ses vues."
         if secrets_a_creer:
             resume += (
-                " Avant d'ouvrir, créez dans ~/work/.secrets/apps/ le secret : " + " ; ".join(secrets_a_creer) + "."
+                " Avant d'ouvrir, créez le secret (Réglages > Secrets, pour « Bureaux et applications ») : "
+                + " ; ".join(secrets_a_creer)
+                + "."
             )
         proposition = file.deposer(
             "creation",

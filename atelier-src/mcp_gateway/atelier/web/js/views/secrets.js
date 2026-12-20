@@ -5,6 +5,10 @@
  * Changer la valeur d'un secret met aussitôt à jour les connecteurs qui l'utilisent. « Accorder un secret » (écran des connecteurs)
  * reste sans valeur : il ne manipule que des noms.
  *
+ * Un secret se range pour des connecteurs (le défaut) ou pour des bureaux et applications (`rangement` « apps ») : les vues
+ * lisent le leur dans un dossier à part. Quand un bureau déclaré attend un secret qu'on n'y trouve pas, l'écran l'annonce et
+ * propose de le créer au bon endroit.
+ *
  * Les mots : « secret », « valeur », « connecteur » ; jamais « token » ni « clé API ».
  */
 
@@ -12,6 +16,11 @@ import { ilYA } from "./github.js";
 
 const NOM_VALIDE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const GERE_AILLEURS = "github_token"; // se change dans la section GitHub
+const RANGEMENTS = [
+  ["general", "Connecteurs"],
+  ["apps", "Bureaux et applications"],
+];
+const rangementDe = (secret) => secret?.rangement || "general";
 
 function el(balise, classe, texte) {
   const e = document.createElement(balise);
@@ -56,8 +65,37 @@ function formulaire(s, actions) {
   nom.value = f.nom || "";
   nom.readOnly = !!f.edition;
   labelNom.appendChild(nom);
-  labelNom.appendChild(el("span", "reglages-aide", "Des lettres, chiffres, point, tiret ou souligné. C’est ce nom qu’on choisit dans « Accorder un secret »."));
+  labelNom.appendChild(el("span", "reglages-aide", "Des lettres, chiffres, point, tiret ou souligné."));
   form.appendChild(labelNom);
+
+  const labelRangement = el("label", "reglages-champ");
+  labelRangement.appendChild(el("span", "reglages-etiquette", "Pour"));
+  const rangement = el("select", "memoire-champ");
+  rangement.name = "rangement";
+  for (const [valeurOption, libelle] of RANGEMENTS) {
+    const option = el("option", "", libelle);
+    option.value = valeurOption;
+    rangement.appendChild(option);
+  }
+  rangement.value = f.rangement || "general";
+  rangement.disabled = !!f.edition;
+  const aideRangement = el("span", "reglages-aide");
+  const dire = () => {
+    aideRangement.textContent =
+      rangement.value === "apps"
+        ? "Un bureau ou une application relayée dans le panneau. Pour un bureau protégé par un mot de passe : utilisateur:motdepasse."
+        : "Un connecteur : c’est ce nom qu’on choisit dans « Accorder un secret ».";
+  };
+  dire();
+  const changerRangement = () => {
+    f.rangement = rangement.value;
+    dire();
+  };
+  rangement.addEventListener("input", changerRangement);
+  rangement.addEventListener("change", changerRangement);
+  labelRangement.appendChild(rangement);
+  labelRangement.appendChild(aideRangement);
+  form.appendChild(labelRangement);
 
   const labelValeur = el("label", "reglages-champ");
   labelValeur.appendChild(el("span", "reglages-etiquette", "Valeur"));
@@ -104,6 +142,7 @@ function ligne(secret, s, actions) {
       secret.protege ? "fermé" : "à protéger : chmod 600"
     )
   );
+  if (rangementDe(secret) === "apps") tete.appendChild(el("span", "mcp-badge", "bureaux et applications"));
   li.appendChild(tete);
   const quand = ilYA(secret.modifie);
   const utilise = secret.utilise_par || [];
@@ -111,19 +150,22 @@ function ligne(secret, s, actions) {
     el(
       "p",
       "reglages-aide",
-      [quand && `modifié ${quand}`, utilise.length ? `utilisé par ${utilise.join(", ")}` : "aucun connecteur ne l’utilise"].filter(Boolean).join(" — ")
+      [quand && `modifié ${quand}`, utilise.length ? `utilisé par ${utilise.join(", ")}` : rangementDe(secret) === "apps" ? "aucune vue déclarée ne l’utilise" : "aucun connecteur ne l’utilise"]
+        .filter(Boolean)
+        .join(" — ")
     )
   );
   const gestes = el("div", "reglages-gestes");
-  if (secret.nom === GERE_AILLEURS) {
+  const cle = `${rangementDe(secret)}/${secret.nom}`;
+  if (secret.nom === GERE_AILLEURS && rangementDe(secret) === "general") {
     gestes.appendChild(el("span", "reglages-aide", "Se change dans la section GitHub (Déconnecter, puis Connecter)."));
-  } else if (s.confirmerRetrait === secret.nom) {
-    gestes.appendChild(bouton("Confirmer : retirer", "danger btn-sm", () => actions.retirer(secret.nom)));
+  } else if (s.confirmerRetrait === cle) {
+    gestes.appendChild(bouton("Confirmer : retirer", "danger btn-sm", () => actions.retirer(secret.nom, rangementDe(secret))));
     gestes.appendChild(bouton("Garder", "ghost btn-sm", () => actions.demanderRetrait(null)));
   } else {
-    gestes.appendChild(bouton("Changer la valeur", "ghost btn-sm", () => actions.changer(secret.nom), { desactive: !!s.travail }));
+    gestes.appendChild(bouton("Changer la valeur", "ghost btn-sm", () => actions.changer(secret.nom, rangementDe(secret)), { desactive: !!s.travail }));
     gestes.appendChild(
-      bouton("Retirer", "ghost btn-sm", () => actions.demanderRetrait(secret.nom), {
+      bouton("Retirer", "ghost btn-sm", () => actions.demanderRetrait(secret.nom, rangementDe(secret)), {
         desactive: !!s.travail || utilise.length > 0,
         titre: utilise.length ? `Utilisé par ${utilise.join(", ")} : changez d’abord leur secret.` : "",
       })
@@ -133,7 +175,7 @@ function ligne(secret, s, actions) {
   return li;
 }
 
-/** L'écran. `actions` : `charger()`, `changer(nom)`, `annuler()`, `enregistrer()`, `demanderRetrait(nom|null)`, `retirer(nom)`. */
+/** L'écran. `actions` : `charger()`, `changer(nom, rangement)`, `creerAttendu(nom)`, `annuler()`, `enregistrer()`, `demanderRetrait(nom|null, rangement)`, `retirer(nom, rangement)`. */
 export function rendreSecrets(corps, state, actions) {
   const s = state.reglages?.secrets || {};
   const section = el("section", "reglages-section");
@@ -164,7 +206,27 @@ export function rendreSecrets(corps, state, actions) {
     return section;
   }
 
-  section.appendChild(formulaire({ ...s, formulaire: s.formulaire || { nom: "", valeur: "", edition: false } }, actions));
+  const attendus = Array.isArray(s.attendus) ? s.attendus : [];
+  if (attendus.length) {
+    const bloc = el("div", "reglages-attendus");
+    bloc.appendChild(el("p", "reglages-aide", "Des bureaux ou applications déclarés attendent un secret qu’on ne trouve pas :"));
+    const ul = el("ul", "github-depots");
+    for (const a of attendus) {
+      const li = el("li", "github-depot");
+      const tete = el("div", "github-depot-tete");
+      tete.appendChild(el("code", "", a.nom));
+      li.appendChild(tete);
+      li.appendChild(el("p", "reglages-aide", `attendu par ${(a.pour || []).join(", ")}`));
+      const gestes = el("div", "reglages-gestes");
+      gestes.appendChild(bouton("Créer ce secret", "primary btn-sm", () => actions.creerAttendu(a.nom), { desactive: !!s.travail }));
+      li.appendChild(gestes);
+      ul.appendChild(li);
+    }
+    bloc.appendChild(ul);
+    section.appendChild(bloc);
+  }
+
+  section.appendChild(formulaire({ ...s, formulaire: s.formulaire || { nom: "", valeur: "", edition: false, rangement: "general" } }, actions));
   const liste = s.liste || [];
   if (!liste.length) section.appendChild(el("p", "empty-hint", "Aucun secret pour l’instant."));
   const ul = el("ul", "github-depots");
@@ -182,7 +244,7 @@ export function createSecretsActions({ state, api, render }) {
   const g = () => {
     if (!state.reglages) state.reglages = {};
     if (!state.reglages.secrets) {
-      state.reglages.secrets = { charge: false, erreur: "", message: "", travail: "", liste: [], dossier: "", formulaire: { nom: "", valeur: "", edition: false }, confirmerRetrait: "" };
+      state.reglages.secrets = { charge: false, erreur: "", message: "", travail: "", liste: [], attendus: [], dossier: "", formulaire: { nom: "", valeur: "", edition: false, rangement: "general" }, confirmerRetrait: "" };
     }
     return state.reglages.secrets;
   };
@@ -192,6 +254,7 @@ export function createSecretsActions({ state, api, render }) {
     try {
       const rendu = await api.listerSecrets();
       x.liste = Array.isArray(rendu?.secrets) ? rendu.secrets : [];
+      x.attendus = Array.isArray(rendu?.attendus) ? rendu.attendus : [];
       x.dossier = rendu?.dossier || "";
       x.erreur = "";
     } catch (err) {
@@ -205,29 +268,39 @@ export function createSecretsActions({ state, api, render }) {
       await lire();
       render();
     },
-    changer(nom) {
+    changer(nom, rangement = "general") {
       const x = g();
-      x.formulaire = { nom, valeur: "", edition: true };
+      x.formulaire = { nom, valeur: "", edition: true, rangement };
+      x.confirmerRetrait = "";
+      x.message = "";
+      x.erreur = "";
+      render();
+    },
+    /** Un bureau déclaré attend ce secret : le formulaire s'ouvre sur son nom, rangé là où les vues le lisent. */
+    creerAttendu(nom) {
+      const x = g();
+      x.formulaire = { nom, valeur: "", edition: false, rangement: "apps" };
       x.confirmerRetrait = "";
       x.message = "";
       x.erreur = "";
       render();
     },
     annuler() {
-      g().formulaire = { nom: "", valeur: "", edition: false };
+      g().formulaire = { nom: "", valeur: "", edition: false, rangement: "general" };
       render();
     },
     async enregistrer() {
       const x = g();
       const nom = String(x.formulaire?.nom || "").trim();
       const valeur = x.formulaire?.valeur || "";
-      x.formulaire = { nom: "", valeur: "", edition: false }; // la valeur ne reste pas en mémoire de l'écran
+      const rangement = x.formulaire?.rangement || "general";
+      x.formulaire = { nom: "", valeur: "", edition: false, rangement: "general" }; // la valeur ne reste pas en mémoire de l'écran
       x.travail = "Enregistrement…";
       x.erreur = "";
       x.message = "";
       render();
       try {
-        const r = await api.ecrireSecret(nom, valeur);
+        const r = await api.ecrireSecret(nom, valeur, rangement);
         const faits = Array.isArray(r?.renouveles) ? r.renouveles : [];
         x.message =
           `Secret « ${nom} » ${r?.nouveau ? "créé" : "mis à jour"}.` +
@@ -235,16 +308,17 @@ export function createSecretsActions({ state, api, render }) {
         await lire();
       } catch (err) {
         x.erreur = err?.message || String(err);
-        x.formulaire = { nom, valeur: "", edition: !!(x.liste || []).some((l) => l.nom === nom) }; // le nom reste ; la valeur est à ressaisir
+        // le nom et le rangement restent ; la valeur est à ressaisir
+        x.formulaire = { nom, valeur: "", edition: !!(x.liste || []).some((l) => l.nom === nom && rangementDe(l) === rangement), rangement };
       }
       x.travail = "";
       render();
     },
-    demanderRetrait(nom) {
-      g().confirmerRetrait = nom || "";
+    demanderRetrait(nom, rangement = "general") {
+      g().confirmerRetrait = nom ? `${rangement}/${nom}` : "";
       render();
     },
-    async retirer(nom) {
+    async retirer(nom, rangement = "general") {
       const x = g();
       x.confirmerRetrait = "";
       x.travail = "Retrait…";
@@ -252,7 +326,7 @@ export function createSecretsActions({ state, api, render }) {
       x.message = "";
       render();
       try {
-        await api.retirerSecret(nom);
+        await api.retirerSecret(nom, rangement);
         x.message = `Secret « ${nom} » retiré.`;
         await lire();
       } catch (err) {
