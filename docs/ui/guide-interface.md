@@ -245,3 +245,10 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - « Annuler » n'apparaît que sur un événement `commande` au résultat `fait`, qui porte `action.inverse` et un identifiant, et qu'aucune ligne `atelier_annuler` n'a déjà défait. Le geste passe par `executerCommande("atelier_annuler", { action })` ; le journal est relu ensuite.
 - Règle commune aux deux écrans : un geste qui échoue puis relit la liste doit **réappliquer** son erreur après la relecture, qui la remet à zéro.
 - « Ma mémoire » : on écrit soi-même dans « Qui vous êtes » et « Vos préférences » (`atelier_memoire_retenir`, 300 signes au plus). Une erreur du service se dit en phrase (`messageDeLaMemoire`), jamais avec le nom du service ni un code seul.
+
+### « À traiter »
+
+- Une seule entrée, dans la barre, pour tout ce qui attend la personne ; son badge est la somme des trois onglets (`comptesATraiter`, `ui/a-traiter.js`). L'identifiant de la vue reste `a-valider` (adresse `?view=a-valider`, tests, liens) : seul le nom affiché a changé.
+- Ce qui compte comme « attend la personne » est dit à un seul endroit : `attendLaPersonne` (une question, une approbation, un pod qui demande une décision, une file de GPU dont l'alerte est partie). Une attente qui se règle seule ne remplit pas la file.
+- On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
+- Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
