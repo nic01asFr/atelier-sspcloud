@@ -240,14 +240,8 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
 ${project.path} (${project.slug})`;
       titleBtn.classList.toggle("project-archived", !!project.archived);
       titleBtn.classList.toggle("project-systeme", !!project.systeme);
-      titleBtn.addEventListener("click", () => {
-        S.ensureExpanded(state, project.slug);
-        S.setSlug(state, project.slug);
-        // Le clic dans la liste l'emporte sur un choix plus ancien du menu.
-        S.setPendingProjectSlug(state, null);
-        writeQuery();
-        render();
-      });
+      // Un clic sur le nom d'un projet ouvre sa fiche : le projet est l'objet central.
+      titleBtn.addEventListener("click", () => actions.ouvrirFiche(project.slug));
       titleBtn.addEventListener("dblclick", (e) => {
         e.preventDefault();
         actions.startRenameProject(project);

@@ -211,3 +211,10 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 Le futur bouton micro (dictée) se place à gauche d'« Envoyer », au gabarit de
 la pièce jointe (`composer-tool-btn`, icône `micro`). L'emplacement est noté
 dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
+
+### L'accueil d'une conversation et la fiche d'un projet
+
+- Sans conversation ouverte ni projet choisi, le fil montre l'accueil (`ui/accueil.js`) : une question, une ligne qui dit où ira la conversation, le choix du projet (libellé « Projet », défaut « Nouveau projet, créé avec votre message »), et des départs qui remplissent le champ sans l'envoyer. Le choix du projet ne se fait plus dans la barre : la barre dit seulement où l'on est.
+- Un clic sur le nom d'un projet dans l'arbre ouvre sa **fiche** (`ui/fiche-projet.js`, lue par `controllers/fiche-projet.js`) : en-tête (nom, marques, dates, dossier, « Nouvelle conversation »), Conversations, Configuration (mode de travail, connecteurs actifs), Créations. Les trois lectures (mode, connecteurs, créations) sont indépendantes ; celle qui échoue se dit « Non lu », les autres s'affichent.
+- La fiche et une conversation ne coexistent pas : ouvrir une conversation (`setSessionId`) efface `state.ficheProjet`. La fiche se relit à chaque ouverture.
+- Pour ajouter une section à la fiche : une donnée de plus dans `construireFiche`, sa lecture dans `lire` du contrôleur, et un cas « vide » et « non lu » dans `fiche-projet.suite.mjs`.
