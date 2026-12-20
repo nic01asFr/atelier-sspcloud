@@ -101,6 +101,8 @@ export function createState() {
     mcpServers: {},
     mcpOverview: null,
     mcpProfiles: null,
+    // La page des profils d'outils : formulaire en cours, travail, erreur, indisponibilité.
+    profilsOutils: { edition: null, erreur: "", travail: "", indisponible: "" },
     piloteOverview: null,
     selectedAgentId: null,
     // Les gardiens, un agent chacun (`GET /v1/gardiens`), et toutes les

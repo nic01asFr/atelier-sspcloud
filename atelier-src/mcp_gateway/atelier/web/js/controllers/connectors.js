@@ -8,6 +8,7 @@ import { openModal } from "../ui/modal.js";
 import { estConfirmationRequise } from "../ui/engagements.js";
 import { createExecutionsActions } from "./executions.js";
 import { createBrouillonActions } from "./composition-brouillon.js";
+import { createProfilsOutils } from "./profils-outils.js";
 
 /**
  * @param {object} ctx
@@ -38,8 +39,11 @@ export function createConnectorActions(ctx) {
     selectComposition: (id) => selectComposition(id),
   });
 
+  const profils = createProfilsOutils({ state, render, logout, api, confirmer: ctx.confirmerProfil });
+
   async function refreshAll() {
     await refreshMcpOverview(state);
+    await profils.charger();
     await chargerCompositions();
     await chargerClientsDistants();
     S.syncShellModeFromSelection(state);
@@ -194,6 +198,7 @@ export function createConnectorActions(ctx) {
   }
 
   function select(kind, id) {
+    profils.abandonnerLaSaisie();
     S.setSelectedCompositionId(state, null);
     S.setSelectedConnectorId(state, `${kind}:${id}`);
     S.setConnectorPanel(state, "detail");
@@ -205,6 +210,7 @@ export function createConnectorActions(ctx) {
 
 
   function clearSelection() {
+    profils.abandonnerLaSaisie();
     S.setSelectedConnectorId(state, null);
     S.setConnectorPanel(state, "home");
     S.setShellMode(state, "connecteurs", "list");
@@ -212,6 +218,7 @@ export function createConnectorActions(ctx) {
   }
 
   function showHome() {
+    profils.abandonnerLaSaisie();
     S.setSelectedCompositionId(state, null);
     S.setSelectedConnectorId(state, null);
     S.setConnectorPanel(state, "home");
@@ -220,6 +227,7 @@ export function createConnectorActions(ctx) {
   }
 
   function openNew() {
+    profils.abandonnerLaSaisie();
     S.setSelectedConnectorId(state, null);
     S.setConnectorPanel(state, "new");
     S.setShellMode(state, "connecteurs", "detail");
@@ -319,6 +327,7 @@ export function createConnectorActions(ctx) {
   return {
     ...executions,
     ...brouillon,
+    profils,
     select,
     chargerCompositions,
     chargerClientsDistants,

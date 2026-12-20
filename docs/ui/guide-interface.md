@@ -225,3 +225,10 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Chaque rangée de projet a quatre colonnes : repli, nom (ouvre la fiche), nouvelle conversation, « … » (menu du projet). Le « … » n'apparaît qu'au survol ou au focus, toujours au toucher.
 - Tout geste de l'arbre a un équivalent clavier : le menu contextuel (`ui/context-menu.js`) prend le focus, se parcourt aux flèches, Début et Fin, se ferme à Échap (le focus revient au « … » qui l'avait ouvert) ou à Tab. Un nouveau menu passe par `showContextMenu` et n'a rien d'autre à faire pour être conforme.
 - Les créations de la fiche reprennent les libellés d'état du panneau des créations (`LIBELLES_D_ETAT` de `views/applications.js`) : un état se dit de la même façon partout.
+
+### Les profils d'outils
+
+- Un profil choisit les connecteurs que la passerelle propose à ses clients ; un seul est actif (`state.mcpProfiles.active`). Ceux de l'organisation (`kind: "org"`) se lisent et s'activent ; les perso (`kind: "custom"`) se créent, se modifient, se suppriment.
+- La page vit dans Connecteurs : le bloc de la liste (`ligneDeProfil`, `ligneNouveauProfil`), la fiche (`ficheDeProfil`) et le formulaire (`formulaireDeProfil`) sont des constructeurs purs de `ui/profils-outils.js` ; `controllers/profils-outils.js` parle à la passerelle. La sélection réutilise `state.selectedConnectorId` avec la clé `profil:<kind>:<id>` (`profil:nouveau` pour la création).
+- Un geste qui parle à la passerelle dit son travail (« Activation… ») et son erreur, dans une zone `aria-live` ; le formulaire n'est pas reconstruit par un rendu qui ne change rien (signature), pour ne pas perdre le focus pendant la saisie.
+- Les profils se chargent à l'arrivée sur la vue (`navigateView`, entrée directe) et après chaque geste : la passerelle fait foi. L'harnais factice répond 503 : le bloc le dit au lieu de rester vide.

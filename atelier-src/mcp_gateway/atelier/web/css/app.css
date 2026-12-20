@@ -7185,3 +7185,83 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   font-weight: 600;
 }
 
+/* ── Les profils d'outils (Connecteurs) ───────────────────────────────── */
+.profil-fiche,
+.profil-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.profil-connecteurs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profil-connecteurs li {
+  padding: var(--esp-1) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: 999px;
+  background: var(--kit-surface-2, var(--kit-surface));
+  font-size: var(--t-m);
+}
+
+.profil-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.profil-champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.profil-champ label {
+  font-weight: 600;
+}
+
+.profil-champ input,
+.profil-champ textarea {
+  width: 100%;
+  max-width: 36rem;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+}
+
+.profil-choix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.profil-case {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  cursor: pointer;
+}
+
+.profil-case input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.profil-choix .empty-hint,
+.profil-fiche .empty-hint {
+  text-align: left;
+}
+

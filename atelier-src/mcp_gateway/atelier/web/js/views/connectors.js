@@ -3,6 +3,15 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
+import {
+  CLE_NOUVEAU_PROFIL,
+  cleDeProfil,
+  connecteursDisponibles,
+  ficheDeProfil,
+  formulaireDeProfil,
+  ligneDeProfil,
+  ligneNouveauProfil,
+} from "../ui/profils-outils.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
 import { construireZoneExecutions } from "../ui/zone-executions.js";
@@ -451,6 +460,59 @@ function renderCompositionDetail(comp, state, actions) {
   }
   etapes.appendChild(liste);
   body.appendChild(etapes);
+}
+
+/** La page d'un profil d'outils : sa fiche, ou son formulaire. */
+function renderPageProfil(state, actions) {
+  const body = $("connectors-detail-body");
+  if (!body) return;
+  const ctl = actions.profils;
+  const page = state.profilsOutils;
+  const disponibles = connecteursDisponibles(state.mcpOverview?.catalog);
+  const profil = ctl.profilSelectionne();
+
+  // Une page en saisie n'est pas reconstruite par un rendu qui ne change rien :
+  // le focus et le curseur du champ resteraient sinon sur un élément disparu.
+  const signature = [state.selectedConnectorId, page.edition ? "edition" : "fiche", page.erreur, page.travail, ctl.estActif(profil) ? 1 : 0].join("|");
+  if (page.edition && body.dataset.profilSig === signature && body.querySelector(".profil-form")) return;
+  body.dataset.profilSig = signature;
+  body.innerHTML = "";
+
+  if (page.edition) {
+    body.appendChild(
+      formulaireDeProfil({
+        nouveau: !page.edition.id,
+        valeurs: page.edition,
+        disponibles,
+        erreur: page.erreur,
+        travail: page.travail,
+        actions: {
+          changer: ctl.changer,
+          basculer: ctl.basculer,
+          enregistrer: ctl.enregistrer,
+          annuler: ctl.annuler,
+        },
+      }),
+    );
+    return;
+  }
+  if (!profil) {
+    const p = document.createElement("p");
+    p.className = "empty-hint";
+    p.textContent = "Ce profil n'existe plus.";
+    body.appendChild(p);
+    return;
+  }
+  body.appendChild(
+    ficheDeProfil({
+      profil,
+      actif: ctl.estActif(profil),
+      disponibles,
+      erreur: page.erreur,
+      travail: page.travail,
+      actions: { activer: ctl.activer, modifier: ctl.modifier, supprimer: ctl.supprimer },
+    }),
+  );
 }
 
 function renderHome(state, actions) {
@@ -1236,6 +1298,34 @@ export function createConnectorsView(ctx) {
       ul.appendChild(renderServiceCompositions());
     });
 
+    // Les profils d'outils : ce que la passerelle propose à ses clients.
+    bloc("Profils d’outils", (ul) => {
+      const p = state.mcpProfiles;
+      if (!p) {
+        const li = document.createElement("li");
+        li.className = "mcp-empty";
+        li.textContent = state.profilsOutils?.indisponible || "Lecture des profils…";
+        ul.appendChild(li);
+        return;
+      }
+      for (const profil of [...(p.org || []), ...(p.custom || [])]) {
+        ul.appendChild(
+          ligneDeProfil({
+            profil,
+            actif: actions.profils.estActif(profil),
+            selectionne: state.selectedConnectorId === cleDeProfil(profil.kind, profil.id),
+            onSelect: () => actions.profils.selectionner(profil),
+          }),
+        );
+      }
+      ul.appendChild(
+        ligneNouveauProfil({
+          selectionne: state.selectedConnectorId === CLE_NOUVEAU_PROFIL,
+          onSelect: () => actions.profils.nouveau(),
+        }),
+      );
+    });
+
     for (const groupe of ["Mes connecteurs", "Plateforme"]) {
       const dedans = entrees.filter((x) => x.groupe === groupe);
       if (!dedans.length) {
@@ -1293,6 +1383,11 @@ export function createConnectorsView(ctx) {
 
     if (state.connectorPanel === "composer") {
       renderCompositionBuilder(state, actions);
+      return;
+    }
+
+    if (String(state.selectedConnectorId || "").startsWith("profil:")) {
+      renderPageProfil(state, actions);
       return;
     }
 

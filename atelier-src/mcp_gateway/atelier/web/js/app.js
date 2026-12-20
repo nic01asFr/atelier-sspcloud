@@ -377,6 +377,7 @@ function createApp() {
     if (state.token) chargerLaVue(state.view);
     if (state.view === "connecteurs" && state.token) {
       connectorActions.chargerCompositions().then(render);
+      connectorActions.profils.charger().then(render);
       refreshMcpOverview(state).then(() => {
         if (!state.selectedConnectorId) {
           S.setShellMode(state, "connecteurs", "detail");
