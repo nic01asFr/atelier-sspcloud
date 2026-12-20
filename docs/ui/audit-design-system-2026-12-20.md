@@ -130,9 +130,21 @@ reconstruit que ce qui change, le clair d'abord).
 4. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
    services de l'Atelier à part, groupes d'outils et bureaux du service, Réglages en
    sections avec sommaire.
+   La **personnalisation et la composition d'outils** y sont soignées et intégrées : elles se
+   règlent depuis l'interface comme par l'API de la passerelle, avec la configuration de
+   l'Atelier et celle du profil (profils de la passerelle, groupes d'outils, descripteur de
+   service) au même endroit, sans écart entre ce que l'écran montre et ce que l'API accepte.
 5. **Agents, À valider, Journal, Mémoire** : onglets Agents, Gardiens, Tâches (déjà
    proposés en septembre), journal regroupé.
 6. **Compositeur, exécutions, panneau** : après la seconde passe sur données réelles.
+
+**Exigences transverses (Nicolas, 20 décembre)** : harmoniser et normaliser les
+fonctionnements d'interface et la présentation, et soigner les interactions. Une seule
+façon de faire chaque chose, dans tout l'Atelier : ouvrir et fermer un dialogue, confirmer
+une action risquée, remplir un formulaire, montrer un chargement, un état vide, une erreur
+ou un succès, ouvrir un menu, naviguer au clavier. Le lot 2 fixe ces motifs (composants et
+règles, consignés dans `guide-interface.md`) ; chaque lot suivant les applique, et une
+revue de cohérence clôt le dernier lot.
 
 Chaque lot : captures avant et après, mesures du § 1 rejouées, suites JS et Python vertes,
 une PR.
