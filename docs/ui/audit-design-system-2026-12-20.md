@@ -115,20 +115,24 @@ reconstruit que ce qui change, le clair d'abord).
 
 ## 5. Proposition de lots
 
-0. **Socle** : correspondance `--kit-*`, polices Figtree et Atkinson servies avec la page,
+1. **Socle** : correspondance `--kit-*`, polices Figtree et Atkinson servies avec la page,
    `data-pack` et `data-mode`, planchers globaux (14 px, 44 px, focus), thème de la personne
    par-dessus. Met à jour le guide d'interface (plancher 14 px).
-1. **Coque** : navigation (regroupement des huit onglets, place de « À valider »,
+2. **Coque** : navigation (regroupement des huit onglets, place de « À valider »,
    mobile), en-têtes de vue, états vides avec action, zone de diagnostic séparée,
    dialogues et formulaires conformes.
-2. **Code et conversation** : arbre et titres, en-tête, compositeur (libellés des
-   réglages), actions de message.
-3. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
+3. **Code et conversation** : arbre et titres, en-tête, compositeur (libellés des
+   réglages), actions de message. Une attention particulière à la **présentation des
+   projets** (carte de projet : nom, dépôt, état, connecteurs, applications et projets liés,
+   suivi de l'Atelier) et à celle des **contenus du fil** (appels d'outils et leurs
+   résultats, liens, pièces jointes, créations). Demande de Nicolas, 20 décembre : ces deux
+   présentations se jugent sur des données réelles, pas sur l'instance vide de cet audit.
+4. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
    services de l'Atelier à part, groupes d'outils et bureaux du service, Réglages en
    sections avec sommaire.
-4. **Agents, À valider, Journal, Mémoire** : onglets Agents, Gardiens, Tâches (déjà
+5. **Agents, À valider, Journal, Mémoire** : onglets Agents, Gardiens, Tâches (déjà
    proposés en septembre), journal regroupé.
-5. **Compositeur, exécutions, panneau** : après la seconde passe sur données réelles.
+6. **Compositeur, exécutions, panneau** : après la seconde passe sur données réelles.
 
 Chaque lot : captures avant et après, mesures du § 1 rejouées, suites JS et Python vertes,
 une PR.
