@@ -572,6 +572,8 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             journal=f"ws {vue.prefixe}",
             taille_max=px.WS_TAILLE_MAX,
             ping_s=px.WS_PING_S,
+            # Un bureau KasmVNC (nginx devant) refuse en 404 une poignée de main sans Origin.
+            origine_amont=vue.amont,
         )
 
     # ── L'écran du navigateur d'une conversation (voir `ecran`) ─────────
