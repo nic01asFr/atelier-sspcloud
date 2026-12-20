@@ -218,3 +218,10 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Un clic sur le nom d'un projet dans l'arbre ouvre sa **fiche** (`ui/fiche-projet.js`, lue par `controllers/fiche-projet.js`) : en-tête (nom, marques, dates, dossier, « Nouvelle conversation »), Conversations, Configuration (mode de travail, connecteurs actifs), Créations. Les trois lectures (mode, connecteurs, créations) sont indépendantes ; celle qui échoue se dit « Non lu », les autres s'affichent.
 - La fiche et une conversation ne coexistent pas : ouvrir une conversation (`setSessionId`) efface `state.ficheProjet`. La fiche se relit à chaque ouverture.
 - Pour ajouter une section à la fiche : une donnée de plus dans `construireFiche`, sa lecture dans `lire` du contrôleur, et un cas « vide » et « non lu » dans `fiche-projet.suite.mjs`.
+
+### L'arbre des projets et le menu contextuel
+
+- Le projet dont la fiche est ouverte porte `aria-current="page"` et la classe `active` (fond et trait à gauche : le marquage ne repose pas sur la couleur). `state.ficheProjet` fait partie de l'empreinte de l'arbre : sans cela, le marquage resterait sur l'ancien projet.
+- Chaque rangée de projet a quatre colonnes : repli, nom (ouvre la fiche), nouvelle conversation, « … » (menu du projet). Le « … » n'apparaît qu'au survol ou au focus, toujours au toucher.
+- Tout geste de l'arbre a un équivalent clavier : le menu contextuel (`ui/context-menu.js`) prend le focus, se parcourt aux flèches, Début et Fin, se ferme à Échap (le focus revient au « … » qui l'avait ouvert) ou à Tab. Un nouveau menu passe par `showContextMenu` et n'a rien d'autre à faire pour être conforme.
+- Les créations de la fiche reprennent les libellés d'état du panneau des créations (`LIBELLES_D_ETAT` de `views/applications.js`) : un état se dit de la même façon partout.

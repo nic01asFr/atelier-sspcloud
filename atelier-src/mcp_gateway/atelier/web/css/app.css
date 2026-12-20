@@ -7142,3 +7142,46 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   }
 }
 
+/* ── L'arbre des projets (lot 4) ──────────────────────────────────────── */
+/* Quatre colonnes : repli, nom, nouvelle conversation, menu du projet. */
+.project-head {
+  grid-template-columns: 28px minmax(0, 1fr) 28px 28px;
+}
+
+.project-menu-btn.icon-btn {
+  min-width: 28px;
+  min-height: var(--cible);
+  font-size: 1rem;
+  color: var(--texte-3);
+  opacity: 0;
+}
+
+.project-head:hover .project-menu-btn,
+.project-head:focus-within .project-menu-btn,
+.project-menu-btn[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.project-menu-btn.icon-btn:hover {
+  color: var(--accent);
+}
+
+@media (hover: none) {
+  .project-menu-btn.icon-btn {
+    opacity: 1;
+  }
+}
+
+/* Le projet dont la fiche est ouverte se voit, et ne repose pas que sur la couleur : fond et trait. */
+.project-title.active {
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-accent-fond, var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.fiche-ouvrir {
+  margin-left: var(--esp-2);
+  color: var(--kit-accent);
+  font-weight: 600;
+}
+

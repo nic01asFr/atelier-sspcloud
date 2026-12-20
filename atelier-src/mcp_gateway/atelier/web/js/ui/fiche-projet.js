@@ -9,6 +9,7 @@
  */
 
 import { sessionLabel, sessionMetaLine } from "../state.js";
+import { LIBELLES_D_ETAT } from "../views/applications.js";
 
 /** Les modes de permission, comme le compositeur les nomme. */
 export const MODES = Object.freeze({
@@ -55,7 +56,7 @@ function vide(doc, texte) {
  * @param {object[]} p.conversations — les sessions du projet
  * @param {{ mode?: string, effectif?: string, source?: string } | null} p.mode
  * @param {{ connecteurs: object[], heriteDuPool: boolean } | null} p.connecteurs
- * @param {{ nom: string, etat?: string }[] | null} p.creations
+ * @param {{ nom: string, titre?: string, etat?: string, mode?: string, ouvrir?: string }[] | null} p.creations
  * @param {{ nouvelle: () => void, ouvrir: (id: string) => void, services: () => void }} p.actions
  * @param {Document} [p.doc]
  */
@@ -148,8 +149,18 @@ export function construireFiche({ projet, conversations, mode, connecteurs, crea
     const liste = el(doc, "ul", "fiche-liste");
     for (const c of creations) {
       const li = el(doc, "li", "fiche-creation");
-      li.appendChild(el(doc, "span", "fiche-ligne-titre", c.nom));
-      if (c.etat) li.appendChild(el(doc, "span", "fiche-ligne-meta", c.etat));
+      li.appendChild(el(doc, "span", "fiche-ligne-titre", c.titre || c.nom));
+      const etat = LIBELLES_D_ETAT[c.etat] || c.etat || "";
+      const detail = [c.mode === "serveur" ? "serveur" : "", etat].filter(Boolean).join(" · ");
+      if (detail) li.appendChild(el(doc, "span", "fiche-ligne-meta", detail));
+      if (c.ouvrir && c.etat !== "invalide") {
+        const lien = el(doc, "a", "fiche-ouvrir", "Ouvrir");
+        lien.setAttribute("href", c.ouvrir);
+        lien.setAttribute("target", "_blank");
+        lien.setAttribute("rel", "noopener");
+        lien.setAttribute("aria-label", `Ouvrir ${c.titre || c.nom}`);
+        li.appendChild(lien);
+      }
       liste.appendChild(li);
     }
     crea.appendChild(liste);
