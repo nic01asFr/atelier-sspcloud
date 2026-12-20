@@ -115,28 +115,37 @@ reconstruit que ce qui change, le clair d'abord).
 
 ## 5. Proposition de lots
 
-1. **Socle** : correspondance `--kit-*`, polices Figtree et Atkinson servies avec la page,
-   `data-pack` et `data-mode`, planchers globaux (14 px, 44 px, focus), thème de la personne
-   par-dessus. Met à jour le guide d'interface (plancher 14 px).
-2. **Coque** : navigation (regroupement des huit onglets, place de « À valider »,
-   mobile), en-têtes de vue, états vides avec action, zone de diagnostic séparée,
-   dialogues et formulaires conformes.
-3. **Code et conversation** : arbre et titres, en-tête, compositeur (libellés des
-   réglages), actions de message. Une attention particulière à la **présentation des
-   projets** (carte de projet : nom, dépôt, état, connecteurs, applications et projets liés,
-   suivi de l'Atelier) et à celle des **contenus du fil** (appels d'outils et leurs
-   résultats, liens, pièces jointes, créations). Demande de Nicolas, 20 décembre : ces deux
-   présentations se jugent sur des données réelles, pas sur l'instance vide de cet audit.
+Plan révisé le 20 décembre après l'inventaire des fonctions (§ 8) et les consignes de
+Nicolas : l'Atelier est une plateforme d'IA personnelle dont le **projet** est l'objet
+central, et l'interface doit le dire.
+
+1. **Socle** (PR 143) : correspondance `--kit-*`, polices Figtree et Atkinson servies avec
+   la page, `data-pack` et `data-mode`, planchers globaux (14 px, 44 px, focus). Met à jour
+   le guide d'interface.
+2. **Coque** : la navigation du § 8 (cinq piliers, « À traiter », menu « Moi »), le panneau
+   de gauche repliable, le mobile, les en-têtes de vue, les états vides avec action, la zone
+   de diagnostic séparée, et les **motifs d'interaction communs** (dialogues, confirmations,
+   formulaires, chargement, vide, erreur, succès, menus, clavier).
+3. **Projet, Code et conversation** : la **fiche de projet** (page résumé, § 8), l'arbre et
+   les titres, l'en-tête, le compositeur (libellés des réglages), les actions de message.
+   Une attention particulière à la **présentation des projets** et à celle des **contenus du
+   fil** (appels d'outils et résultats, liens, pièces jointes, créations). Demande de
+   Nicolas, 20 décembre : ces deux présentations se jugent sur des données réelles, pas sur
+   l'instance vide de cet audit.
 4. **Connecteurs et Réglages** : ajout guidé (catalogue, adresse et secret avant le JSON),
-   services de l'Atelier à part, groupes d'outils et bureaux du service, Réglages en
-   sections avec sommaire.
-   La **personnalisation et la composition d'outils** y sont soignées et intégrées : elles se
-   règlent depuis l'interface comme par l'API de la passerelle, avec la configuration de
-   l'Atelier et celle du profil (profils de la passerelle, groupes d'outils, descripteur de
-   service) au même endroit, sans écart entre ce que l'écran montre et ce que l'API accepte.
-5. **Agents, À valider, Journal, Mémoire** : onglets Agents, Gardiens, Tâches (déjà
-   proposés en septembre), journal regroupé.
-6. **Compositeur, exécutions, panneau** : après la seconde passe sur données réelles.
+   services de l'Atelier à part, groupes d'outils, bureaux déclarés sans JSON brut, Réglages
+   en sections avec sommaire (thème, notifications et historique de configuration y
+   rentrent). La **personnalisation et la composition d'outils** y sont soignées et
+   intégrées : gestion des profils d'outils (aujourd'hui sans écran), variantes d'outil
+   (aujourd'hui seulement dans le formulaire d'agent), descripteur de service, au même
+   endroit et sans écart entre ce que l'écran montre et ce que l'API de la passerelle
+   accepte, avec la configuration de l'Atelier et celle du profil.
+5. **Agents, Mémoire, Journal** : Agents en onglets (agents, gardiens, tâches, lancements)
+   avec un geste « Lancer un agent » ; Mémoire comme pilier (ce qui est retenu, fiches de
+   conversation, recherche) ; journal regroupé, avec l'annulation.
+6. **Compositeur, exécutions, panneau, « À traiter »** : après la seconde passe sur données
+   réelles ; les attentes des compositions (« À vous de répondre », file du GPU) rejoignent
+   « À traiter ».
 
 **Exigences transverses (Nicolas, 20 décembre)** : harmoniser et normaliser les
 fonctionnements d'interface et la présentation, et soigner les interactions. Une seule
@@ -158,11 +167,75 @@ plus gros fichier de vue), cartes de pause et d'autorisation, mémoire garnie. L
 plus volumineuses (`connectors.js`, `agent.js` 1 083 lignes, `message-render.js` 1 097
 lignes) sont aussi celles où l'écart aux composants `m-*` sera le plus coûteux.
 
-## 7. Décisions à prendre
+## 7. Décisions
 
-1. L'accent passe-t-il au bleu maison, ou l'Atelier garde-t-il le brun doré comme
-   couleur de marque secondaire ? (Le contrat prévoit une couleur secondaire.)
-2. Les composants `m-*` sont-ils adoptés tels quels (copie de la référence, sans
-   modification, comme le fait GristCoder), ou l'Atelier garde-t-il son propre balisage et
-   n'en reprend que les variables et les planchers ?
-3. La navigation à huit onglets est-elle remise en cause (lot 1) ?
+Prises par Nicolas le 20 décembre :
+
+1. **Accent** : le bleu maison.
+2. **Composants** : on prend ce qui existe dans le design system maison, on adapte ou crée
+   ce qui manque pour l'Atelier, bien intégré et conforme. Mise en œuvre : le paquet est
+   copié tel quel (lot 1) ; les composants `m-*` de la référence sont copiés au premier
+   usage (lot 2) ; les ajouts propres à l'Atelier vivent dans un dossier à part, pour être
+   proposés à la référence ensuite.
+3. **Navigation** : Assistant, Code, Agents, Connecteurs sont un minimum ; le reste est
+   organisé selon l'usage et l'ensemble des fonctions existantes (§ 8).
+4. **Notifications et « À valider »** sont deux choses : la cloche règle les notifications
+   poussées ; « À valider » est la file des propositions à accepter. « À traiter » (§ 8)
+   rassemble les attentes de la personne, « À valider » en est une partie.
+
+À trancher plus tard : faut-il proposer les composants nouveaux à la référence (modifier
+l'artefact « Atelier de style » est à Nicolas) ?
+
+## 8. Inventaire des fonctions et organisation proposée
+
+Inventaire fait le 20 décembre dans le code (commandes `atelier_*`, routes `/v1`, vues
+web) et les documents de vision. Les « aucun écran » reposent sur des recherches dans le
+code web : à revérifier au lot concerné.
+
+**Le projet n'a pas de fiche.** Son mode de permission est dans le compositeur, ses
+connecteurs dans une modale (« Services du projet »), ses vues épinglées dans le panneau,
+son suivi seulement s'il est désigné « Atelier », son déploiement sur le pod nulle part.
+
+**Quatre files d'attente pour la personne, sans vue commune** : « À valider » (propositions),
+autorisations et questions dans le fil, « À vous de répondre » des compositions (cachées
+dans Connecteurs, avec la file du GPU), « en attente de vous » des agents. La cloche n'en
+liste aucune : c'est un réglage.
+
+**Fonctions sans aucun écran** : déploiement Onyxia d'un projet, état de ses services et du
+GPU ; gestion des profils d'outils (quatre fonctions d'API exportées, appelées nulle
+part) ; profils d'accès `code` et `assistant` ; carte de l'Atelier, liens entre projets,
+structuration d'un projet ; création d'une création ; lancement d'un agent ; publication
+GitHub ; liste et retrait des règles « toujours pour ce fil » ; dépôt de fichiers entre
+projet et bureau ; fiches de conversation et rappel.
+
+**Éléments sans foyer évident** : les préférences de la personne sont réparties en cinq
+endroits (thème, cloche, engrenage du fil, colonne de l'Assistant, Réglages) ; l'historique
+de configuration est greffé après coup dans Réglages ; les secrets sont à trois endroits ;
+les bureaux se déclarent dans un JSON brut, loin de leur catalogue ; Agents mêle agents
+planifiés, mécanismes, gardiens, tâches et lancements ; l'Assistant et Code partagent un
+écran mais font deux entrées ; les boutons « Panneau » et « Échanges » se cachent quand ils
+n'ont rien à montrer, ce qui les rend introuvables.
+
+**Vocabulaire à unifier** : « Services du projet » désigne des connecteurs alors qu'un vrai
+service du pod n'a aucun nom à l'écran ; artefact, création et application désignent la même
+chose ; « profil » a quatre sens ; « mode » a deux listes. Règle proposée : *connecteur* =
+un outil du pool ; *service* = ce qui tourne sur le pod ; *création* = un artefact ;
+*bureau* = une application de bureau (QGIS, Blender, Unreal) ; *profil d'outils* = le
+profil de la passerelle.
+
+**Organisation proposée**
+
+- **Piliers** : Assistant (l'idée de Claude Desktop), Code (Claude Code), Agents (tâches
+  planifiées et agents qui tournent seuls), Connecteurs (gestion complète des connexions, des
+  outils, des profils et des compositions), Mémoire (wikichat : ce que l'Atelier retient de
+  la personne, le support mémoire).
+- **À traiter** : une entrée et un badge pour toutes les attentes (propositions à valider,
+  autorisations, réponses à des compositions, agents en attente). « À valider » en est un
+  onglet.
+- **Menu « Moi »** : Journal, Réglages (thème, notifications, comptes, secrets, historique de
+  configuration), Quitter.
+- **Panneau de gauche** : repliable ; il devient le navigateur de projets.
+- **Fiche de projet** (page résumé) : conversations ; configuration (mode, connecteurs,
+  profil d'outils) ; services du pod avec leur état et le GPU ; créations ; bureaux ; suivi ;
+  projets liés ; dépôt GitHub. Tout ce qui s'attache à un projet se règle d'ici.
+- **Mobile** : barre du bas avec les cinq piliers, « À traiter » et « Moi » en haut.
