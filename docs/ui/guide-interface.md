@@ -232,3 +232,9 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - La page vit dans Connecteurs : le bloc de la liste (`ligneDeProfil`, `ligneNouveauProfil`), la fiche (`ficheDeProfil`) et le formulaire (`formulaireDeProfil`) sont des constructeurs purs de `ui/profils-outils.js` ; `controllers/profils-outils.js` parle à la passerelle. La sélection réutilise `state.selectedConnectorId` avec la clé `profil:<kind>:<id>` (`profil:nouveau` pour la création).
 - Un geste qui parle à la passerelle dit son travail (« Activation… ») et son erreur, dans une zone `aria-live` ; le formulaire n'est pas reconstruit par un rendu qui ne change rien (signature), pour ne pas perdre le focus pendant la saisie.
 - Les profils se chargent à l'arrivée sur la vue (`navigateView`, entrée directe) et après chaque geste : la passerelle fait foi. L'harnais factice répond 503 : le bloc le dit au lieu de rester vide.
+
+### L'ajout d'un connecteur
+
+- Trois façons, la plus courante d'abord (`MODES` de `ui/ajout-connecteur.js`) : une adresse, un programme local, une déclaration collée. Les deux premières construisent le bloc `mcpServers` (`blocDepuisAdresse`, `blocDepuisProgramme`) avec l'identifiant tiré du nom ; la troisième le prend tel que collé. Toutes passent ensuite par le même enregistrement (`importerBloc` : import, puis sondage des outils).
+- Une validation qui échoue (nom, adresse, commande) ne part pas à la passerelle : elle se dit dans le formulaire. Le jeton d'accès est un champ masqué, jamais recopié dans un message, et effacé après l'ajout ou l'annulation.
+- Le formulaire n'est pas reconstruit par un rendu qui ne change rien (signature mode, erreur, travail) : la saisie en cours garde son focus.

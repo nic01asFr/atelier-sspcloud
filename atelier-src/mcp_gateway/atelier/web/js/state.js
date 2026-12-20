@@ -101,6 +101,8 @@ export function createState() {
     mcpServers: {},
     mcpOverview: null,
     mcpProfiles: null,
+    // L'ajout guidé d'un connecteur : la façon choisie et ce qui est saisi.
+    ajoutConnecteur: { mode: "adresse", erreur: "", valeurs: { nom: "", url: "", jeton: "", description: "", commande: "", args: "", json: "" } },
     // La page des profils d'outils : formulaire en cours, travail, erreur, indisponibilité.
     profilsOutils: { edition: null, erreur: "", travail: "", indisponible: "" },
     piloteOverview: null,

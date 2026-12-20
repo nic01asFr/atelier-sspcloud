@@ -9,6 +9,7 @@ import { estConfirmationRequise } from "../ui/engagements.js";
 import { createExecutionsActions } from "./executions.js";
 import { createBrouillonActions } from "./composition-brouillon.js";
 import { createProfilsOutils } from "./profils-outils.js";
+import { blocDepuisAdresse, blocDepuisProgramme } from "../ui/ajout-connecteur.js";
 
 /**
  * @param {object} ctx
@@ -236,6 +237,9 @@ export function createConnectorActions(ctx) {
   }
 
   function cancelNew() {
+    // Quitter le formulaire efface la saisie, jeton compris.
+    ajout().erreur = "";
+    ajout().valeurs = { nom: "", url: "", jeton: "", description: "", commande: "", args: "", json: "" };
     S.setConnectorPanel(state, "home");
     S.setError(state, "");
     render();
@@ -265,23 +269,61 @@ export function createConnectorActions(ctx) {
     }
   }
 
+  const ajout = () => state.ajoutConnecteur;
+
+  function ajoutMode(mode) {
+    ajout().mode = mode;
+    ajout().erreur = "";
+    render();
+  }
+
+  function ajoutChanger(champ, valeur) {
+    if (champ in ajout().valeurs) ajout().valeurs[champ] = valeur;
+  }
+
+  /** « Ajouter » : construit le bloc selon la façon choisie, puis l'enregistre comme une déclaration collée. */
+  async function ajouterGuide() {
+    const { mode, valeurs } = ajout();
+    if (mode === "json") return importMcp();
+    const r = mode === "programme" ? blocDepuisProgramme(valeurs) : blocDepuisAdresse(valeurs);
+    if (r.erreur) {
+      ajout().erreur = r.erreur;
+      render();
+      return;
+    }
+    ajout().erreur = "";
+    const ok = await importerBloc(r.bloc);
+    // Le jeton ne reste pas en mémoire de la page une fois envoyé.
+    if (ok) ajout().valeurs = { nom: "", url: "", jeton: "", description: "", commande: "", args: "", json: "" };
+  }
+
   async function importMcp() {
-    const raw = $("mcp-import")?.value.trim();
-    if (!raw) return;
+    const raw = (ajout().valeurs.json || $("mcp-import")?.value || "").trim();
+    if (!raw) {
+      ajout().erreur = "Collez une déclaration.";
+      render();
+      return;
+    }
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      S.setError(state, "JSON invalide");
+      ajout().erreur = "JSON invalide";
       render();
       return;
     }
     const block = parsed.mcpServers || parsed;
     if (!block || typeof block !== "object" || Array.isArray(block)) {
-      S.setError(state, "Attendu { mcpServers: { … } }");
+      ajout().erreur = "Attendu { mcpServers: { … } }";
       render();
       return;
     }
+    ajout().erreur = "";
+    await importerBloc(block);
+  }
+
+  /** @returns {Promise<boolean>} vrai si le connecteur est enregistré. */
+  async function importerBloc(block) {
     try {
       // Enregistrer ne suffit pas : tant qu'on ne l'a pas joint, on ignore ce
       // qu'il apporte et s'il répond. On enchaîne donc le sondage, et on dit
@@ -301,11 +343,17 @@ export function createConnectorActions(ctx) {
       S.setMcpTravail(state, "");
       S.setConnectorPanel(state, "home");
       await refreshAll();
+      return true;
     } catch (err) {
       S.setMcpTravail(state, "");
-      if (err.status === 401) return logout("Clé invalide");
-      S.setError(state, err.message || String(err));
+      if (err.status === 401) {
+        logout("Clé invalide");
+        return false;
+      }
+      // Le refus se dit dans le formulaire, à côté de ce qui l'a causé.
+      ajout().erreur = err.message || String(err);
       render();
+      return false;
     }
   }
 
@@ -343,6 +391,9 @@ export function createConnectorActions(ctx) {
     toggleMcp,
     deleteMcp,
     importMcp,
+    ajouterGuide,
+    ajoutMode,
+    ajoutChanger,
     reprobePool,
   };
 }

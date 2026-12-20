@@ -3,6 +3,7 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
+import { formulaireAjout } from "../ui/ajout-connecteur.js";
 import {
   CLE_NOUVEAU_PROFIL,
   cleDeProfil,
@@ -659,49 +660,27 @@ export function renderClientsDistants(state, actions, body) {
 function renderNew(state, actions) {
   const body = $("connectors-detail-body");
   if (!body) return;
+  const a = state.ajoutConnecteur;
+  // Un rendu qui ne change rien ne reconstruit pas le formulaire : le focus et le curseur
+  // du champ en cours de saisie resteraient sinon sur un élément disparu.
+  const signature = ["ajout", a.mode, a.erreur, state.mcpTravail || ""].join("|");
+  if (body.dataset.ajoutSig === signature && body.querySelector(".ajout-connecteur")) return;
+  body.dataset.ajoutSig = signature;
   body.innerHTML = "";
-
-  const head = document.createElement("header");
-  head.className = "agent-detail-head";
-  head.innerHTML = `
-    <h2 class="connectors-title">Nouveau connecteur</h2>
-    <p class="connectors-lead">Collez la déclaration du service à brancher. Ses outils deviendront disponibles pour vos sessions et vos agents.</p>
-  `;
-  body.appendChild(head);
-
-  const sec = document.createElement("section");
-  sec.className = "agent-section";
-  const label = document.createElement("label");
-  label.className = "field";
-  const span = document.createElement("span");
-  span.textContent = "Déclaration du service (JSON)";
-  const ta = document.createElement("textarea");
-  ta.id = "mcp-import";
-  ta.rows = 6;
-  ta.placeholder = '{"mcpServers":{"nom":{"command":"…"}}}';
-  ta.spellcheck = false;
-  label.appendChild(span);
-  label.appendChild(ta);
-  sec.appendChild(label);
-
-  const acts = document.createElement("div");
-  acts.className = "agent-form-actions";
-  const annuler = document.createElement("button");
-  annuler.type = "button";
-  annuler.className = "ghost btn-sm";
-  annuler.textContent = "Annuler";
-  annuler.addEventListener("click", () => actions.cancelNew());
-  const valider = document.createElement("button");
-  valider.type = "button";
-  valider.id = "btn-mcp-import";
-  valider.className = "primary btn-sm";
-  valider.textContent = state.mcpTravail ? "Analyse en cours…" : "Ajouter";
-  valider.disabled = !!state.mcpTravail;
-  valider.addEventListener("click", () => actions.importMcp());
-  acts.appendChild(annuler);
-  acts.appendChild(valider);
-  sec.appendChild(acts);
-  body.appendChild(sec);
+  body.appendChild(
+    formulaireAjout({
+      mode: a.mode,
+      valeurs: a.valeurs,
+      erreur: a.erreur,
+      travail: state.mcpTravail || "",
+      actions: {
+        mode: (m) => actions.ajoutMode(m),
+        changer: (c, v) => actions.ajoutChanger(c, v),
+        ajouter: () => actions.ajouterGuide(),
+        annuler: () => actions.cancelNew(),
+      },
+    }),
+  );
 }
 
 /**
