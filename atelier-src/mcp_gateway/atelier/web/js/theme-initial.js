@@ -12,6 +12,8 @@
     var choix = window.localStorage.getItem("atelier.theme");
     if (choix === "clair" || choix === "sombre") {
       document.documentElement.setAttribute("data-theme", choix);
+      // Le paquet maison lit le mode sous un autre nom : on pose les deux.
+      document.documentElement.setAttribute("data-mode", choix);
     }
   } catch (e) {
     /* stockage indisponible : le thème du système */

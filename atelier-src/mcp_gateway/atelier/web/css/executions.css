@@ -14,7 +14,7 @@
 .exec-zone .btn-sm,
 .exec-zone .ghost.btn-sm,
 .exec-zone .primary.btn-sm {
-  min-height: 40px;
+  min-height: var(--cible);
   padding-inline: 0.9rem;
 }
 
@@ -95,7 +95,7 @@
 }
 
 .exec-filtre select {
-  min-height: 40px;
+  min-height: var(--cible);
   width: 100%;
   max-width: 100%;
 }
@@ -234,7 +234,7 @@
 .pause-champ input[type="number"],
 .pause-champ select,
 .pause-champ textarea {
-  min-height: 40px;
+  min-height: var(--cible);
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;

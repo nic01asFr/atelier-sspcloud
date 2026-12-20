@@ -35,8 +35,16 @@ export function appliquerTheme(choix, doc = globalThis.document, stockage = glob
   const theme = themeValable(choix);
   const racine = doc?.documentElement;
   if (racine) {
-    if (theme === "systeme") racine.removeAttribute("data-theme");
-    else racine.setAttribute("data-theme", theme);
+    // `data-theme` est le réglage de l'Atelier, `data-mode` celui du paquet
+    // maison (variables --kit-*) : ils disent la même chose. Sans choix, aucun
+    // des deux, et `prefers-color-scheme` décide pour l'un comme pour l'autre.
+    if (theme === "systeme") {
+      racine.removeAttribute("data-theme");
+      racine.removeAttribute("data-mode");
+    } else {
+      racine.setAttribute("data-theme", theme);
+      racine.setAttribute("data-mode", theme);
+    }
   }
   try {
     if (theme === "systeme") stockage?.removeItem(CLE_LOCALE);

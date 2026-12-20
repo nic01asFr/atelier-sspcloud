@@ -22,12 +22,22 @@ suivantes restent cohérentes. L'audit qui les motive est dans
 
 ## Jetons
 
-**Couleurs : `css/jetons.css`, et nulle part ailleurs.** Ce fichier est
-généré depuis une table (nom, valeur sombre, valeur claire) : les deux thèmes
-ont exactement les mêmes jetons. `app.css` n'écrit aucune couleur —
-`tests/js/jetons.suite.mjs` échoue sinon, et vérifie que chaque jeton sombre a
-son pendant clair. Pour une couleur neuve : l'ajouter aux deux thèmes, en
-mesurer le contraste, le consigner dans l'audit.
+**Le design system maison est le socle.** L'interface charge le paquet « maison »
+(`css/maison/`, copie de la référence, à ne pas modifier à la main : refaire la copie
+depuis `site/assets/maison/`) : les 26 variables `--kit-*` du contrat kit-theme/0.1, en
+clair et en sombre, les polices Atkinson Hyperlegible (texte) et Figtree (titres) servies
+avec la page, les rayons, les traits et l'anneau de focus. `<html>` porte
+`data-pack="maison"` et `data-mode` (`clair` ou `sombre`, absent pour suivre le système) ;
+`data-theme` reste le réglage de l'Atelier et les deux se posent ensemble.
+
+**Couleurs : `css/jetons.css`, et nulle part ailleurs.** Les jetons de l'Atelier
+(`--surface-*`, `--texte-*`, `--accent`, `--ok`…) renvoient aux variables du kit une fois
+pour toutes (`var(--kit-…)` ou `color-mix(…)` entre elles) : ils n'ont pas de valeur par
+thème. Seules restent écrites en dur, par thème, la coloration du code, les voiles et les
+ombres. `app.css` n'écrit aucune couleur — `tests/js/jetons.suite.mjs` échoue sinon, et
+vérifie que chaque jeton écrit en dur a son pendant clair. Une couleur qui manque au kit
+s'ajoute au kit (la référence), pas ici ; en attendant, un jeton dérivé par `color-mix` à
+partir des variables du kit. Le socle est gardé par `tests/js/maison.suite.mjs`.
 
 **Le reste (`css/app.css`, `:root`)** : espacements, rayons, tailles de
 texte, polices, durées. Les anciens noms de couleur (`--bg`, `--text`,
@@ -41,9 +51,10 @@ les emploient.
 | États | `--ok`, `--attention`, `--erreur`, `--info`, `--focus` ; `--accent` pour l'action principale ; `--x-fond` / `--x-texte` pour les badges | pastilles, badges, bordures |
 | Divers couleurs | `--line`, `--bordure-champ` (3:1), `--code-fond`, `--hl-*` (coloration), `--voile`, `--bandeau-fond` / `-texte`, `--ombre-1`, `--ombre-2` | |
 | Espacements | `--esp-1` à `--esp-6` (4, 8, 12, 16, 24, 32 px) | marges, écarts |
-| Rayons | `--rayon-1` (4), `--rayon-2` (6, boutons et champs), `--rayon-3` (10, cartes), `--rayon-4` (14, bulles), `--rayon-rond` | |
-| Tailles | `--t-xs` 12 px, `--t-s` 13 px, `--t-m` 14 px, `--t-base` 15 px, `--t-l`, `--t-xl` | pas d'autre taille, rien sous 12 px |
-| Polices | `--font` (IBM Plex Sans), `--display` (Fraunces, titres de page seulement), `--mono` (code, noms techniques) | |
+| Rayons | `--rayon-1` à `--rayon-4` (2, 3, 4, 4 px : ceux du kit), `--rayon-rond` | formes nettes, pas de bulle arrondie |
+| Tailles | `--t-xs` et `--t-s` 14 px, `--t-m` 15 px, `--t-base` 16 px, `--t-l` 18 px, `--t-xl` 22 px | pas d'autre taille, rien sous 14 px |
+| Cibles | `--cible` 44 px, `--cible-dense` 32 px | 44 px partout ; 32 px seulement pour une ligne dense (en-tête de pli, tour de la conversation) |
+| Polices | `--font` (Atkinson Hyperlegible), `--display` (Figtree, titres), `--mono` (code, noms techniques) | |
 | Divers | `--duree` (120 ms), `--colonne-fil` (52 rem) | |
 
 **Thèmes.** Trois choix, retenus par personne (« Affichage » dans
@@ -56,7 +67,9 @@ avant les feuilles de style, pose l'attribut depuis la copie locale : aucun
 **Contrastes visés.** Texte courant du fil : AAA (7:1). Tout autre texte :
 AA (4,5:1). Bordures de champ, focus, icônes porteuses de sens : 3:1. Le
 retrait d'un texte passe par `--texte-2` ou `--texte-3`, jamais par
-l'opacité. Rien sous 12 px.
+l'opacité. Rien sous 14 px ; aucune cible sous 44 px (32 px pour une ligne dense, nommée
+dans `tests/js/maison.suite.mjs`). Un contrôle sans hauteur déclarée prend le plancher
+général de `app.css`.
 
 ## Composants
 
@@ -125,7 +138,8 @@ bloque, message dans le fil pour ce qui concerne un tour.
 | `Entrée` / `Maj+Entrée` | envoyer / aller à la ligne, dans le composeur |
 | `Entrée` / `Espace` | activer une ligne ou une carte ayant le focus |
 
-Focus visible au clavier (`:focus-visible`, `--focus`), jamais à la souris.
+Focus visible au clavier (`:focus-visible`, anneau de 3 px en `--focus` avec un liseré
+de la couleur du fond, comme le kit), jamais à la souris.
 Cibles de 28 px au moins, 40 px au doigt. Contraste AA : n'employer que les
 jetons de texte. `prefers-reduced-motion` coupe les animations. Qui parle
 dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant »).

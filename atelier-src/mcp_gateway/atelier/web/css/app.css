@@ -3,9 +3,9 @@
 :root {
   /* Les couleurs vivent dans css/jetons.css, pour les deux thèmes. Ici, ce
      qui ne change pas d'un thème à l'autre (docs/ui/guide-interface.md). */
-  --radius: 6px;
-  --font: "IBM Plex Sans", "Segoe UI", sans-serif;
-  --display: "Fraunces", Georgia, serif;
+  --radius: var(--rayon-grand);
+  --font: var(--ff-texte);
+  --display: var(--ff-titre);
   --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 
   /* Espacements : une échelle de 4 px. */
@@ -17,19 +17,23 @@
   --esp-6: 2rem;
 
   /* Rayons. */
-  --rayon-1: 4px;
-  --rayon-2: 6px;
-  --rayon-3: 10px;
-  --rayon-4: 14px;
-  --rayon-rond: 999px;
+  --rayon-1: var(--rayon-petit);
+  --rayon-2: var(--rayon-moyen);
+  --rayon-3: var(--rayon-grand);
+  --rayon-4: var(--rayon-grand);
+  --rayon-rond: var(--rayon-pastille);
 
-  /* Tailles de texte (la racine vaut 15 px) : rien sous 12 px. */
-  --t-xs: 0.8rem;
-  --t-s: 0.8667rem;
-  --t-m: 0.9333rem;
+  /* Tailles de texte (la racine vaut 16 px) : rien sous 14 px. */
+  --t-xs: 0.875rem;
+  --t-s: 0.875rem;
+  --t-m: 0.9375rem;
   --t-base: 1rem;
   --t-l: 1.125rem;
   --t-xl: 1.375rem;
+
+  /* Cibles : 44 px au bureau ; 32 px seulement pour une ligne de liste dense. */
+  --cible: 44px;
+  --cible-dense: 32px;
 
   --duree: 120ms;
 
@@ -82,7 +86,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: var(--t-base);
   line-height: 1.45;
 }
 
@@ -241,7 +245,7 @@ button:disabled {
   border: 1px solid transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 500;
   padding: 0.35rem 0.75rem;
   border-radius: var(--radius);
@@ -320,7 +324,7 @@ button:disabled {
   gap: 0.35rem;
   margin: 0 0 0.5rem;
   padding: 0.35rem 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .shell-forward {
@@ -329,7 +333,7 @@ button:disabled {
   gap: 0.35rem;
   margin: 0 0 0.5rem 0;
   padding: 0.35rem 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .shell-nav-row {
@@ -380,7 +384,7 @@ button:disabled {
 
 .placeholder-note {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .connectors-panel {
@@ -594,7 +598,7 @@ button:disabled {
 
 .agent-form-label {
   padding-top: 0.45rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -624,7 +628,7 @@ button:disabled {
 
 .agent-form-cron {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-form-actions {
@@ -638,7 +642,7 @@ button:disabled {
 .agent-form-error {
   margin: 0;
   color: var(--erreur);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-daemon-info {
@@ -677,7 +681,7 @@ button:disabled {
 
 .agent-card-desc {
   margin: 0.25rem 0 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -725,7 +729,7 @@ button:disabled {
 }
 
 .agent-daemon-info {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -748,7 +752,7 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-kv li {
@@ -809,7 +813,7 @@ button:disabled {
 }
 
 .agent-queue-sub {
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -823,7 +827,7 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -847,7 +851,7 @@ button:disabled {
   padding: 0.4rem 0.75rem;
   border-radius: var(--radius);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-tab.active {
@@ -936,13 +940,13 @@ button:disabled {
 
 .agent-active-kind {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .agent-active-desc {
   margin: 0.35rem 0 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-head-actions {
@@ -986,7 +990,7 @@ button:disabled {
 
 .agent-profile-desc {
   margin: 0.25rem 0 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -1254,7 +1258,7 @@ button:disabled {
   border-radius: var(--radius);
   cursor: pointer;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .session-row .session-btn:hover,
@@ -1424,7 +1428,7 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -1449,7 +1453,7 @@ button:disabled {
   border-radius: var(--radius);
   color: var(--text);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   padding: 0.4rem 0.6rem;
 }
 
@@ -1500,7 +1504,7 @@ button:disabled {
 .tool-service-name {
   flex: 1;
   min-width: 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1684,7 +1688,7 @@ button:disabled {
 
 .composition-entrees {
   margin: 0 0 0.9rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1791,7 +1795,7 @@ button:disabled {
   color: var(--text);
   padding: 0.55rem 0.7rem;
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   resize: vertical;
 }
 
@@ -1825,7 +1829,7 @@ button:disabled {
   padding: 0.3rem 0.5rem;
   border-radius: var(--radius);
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .composition-item:hover {
@@ -1925,11 +1929,11 @@ button:disabled {
 .agent-note {
   margin-top: 1.25rem;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .session-title-edit {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 400;
   width: 100%;
 }
@@ -1940,7 +1944,7 @@ button:disabled {
   border-radius: var(--radius);
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   padding: 0.2rem 0.45rem;
   cursor: pointer;
   max-width: 16rem;
@@ -1967,7 +1971,7 @@ button:disabled {
 
 .session-list .session-title {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2013,7 +2017,7 @@ button:disabled {
   padding: 0.45rem 0.6rem;
   border-radius: 4px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -2045,7 +2049,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -2083,7 +2087,7 @@ button:disabled {
   border-radius: var(--radius);
   cursor: pointer;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 /* session-row overrides session-list li button when both apply */
@@ -2137,7 +2141,7 @@ button:disabled {
 
 .mcp-empty {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .mcp-del {
@@ -2170,10 +2174,16 @@ button:disabled {
 }
 
 .connectors-sub {
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
   margin: 1rem 0 0.35rem;
   color: var(--texte-3);
+}
+
+/* Un sommaire fait 44 px : son texte se centre au lieu de coller en haut. */
+summary.connectors-sub {
+  display: flex;
+  align-items: center;
 }
 
 .mcp-pool-summary {
@@ -2200,14 +2210,15 @@ button:disabled {
 .btn-sm {
   font-size: var(--t-xs);
   padding: 0.35rem 0.6rem;
-  min-height: 30px;
+  min-width: var(--cible);
+  min-height: var(--cible);
 }
 
 /* Le + ouvre la creation : il doit rester facile a viser. */
 #btn-agent-new,
 #btn-connector-new {
   min-width: 30px;
-  min-height: 30px;
+  min-height: var(--cible);
   font-size: 1rem;
   line-height: 1;
 }
@@ -2278,7 +2289,7 @@ button:disabled {
   padding: 0.45rem 1rem;
   border-bottom: 1px solid var(--line);
   background: var(--bg-sidebar);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .session-bar-label {
@@ -2424,7 +2435,7 @@ button:disabled {
 .msg.tool,
 .msg.error-msg {
   align-self: flex-start;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--muted);
   padding: 0.35rem 0.6rem;
   background: transparent;
@@ -2453,7 +2464,7 @@ button:disabled {
 
 .msg-thinking {
   margin: 0.35rem 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -2479,7 +2490,7 @@ button:disabled {
   background: var(--surface-survol);
   border: 1px solid var(--line);
   border-radius: 6px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .msg-tool-label {
@@ -2531,7 +2542,7 @@ button:disabled {
 
 .md-code-inline {
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.85em;
+  font-size: var(--t-s);
   background: var(--code-fond);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
@@ -2850,12 +2861,12 @@ button:disabled {
   position: absolute;
   top: -0.28rem;
   right: -0.32rem;
-  min-width: 0.95rem;
-  height: 0.95rem;
-  padding: 0 0.22rem;
-  font-size: 0.58rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  font-size: var(--t-s);
   font-weight: 700;
-  line-height: 0.95rem;
+  line-height: 1.25rem;
   text-align: center;
   border-radius: 999px;
   border: 1px solid var(--bg-elev);
@@ -2930,7 +2941,7 @@ button:disabled {
 
 .composer-mcp-empty {
   padding: 0.5rem 0.75rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -3121,7 +3132,7 @@ button:disabled {
 .msg-attente {
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-style: italic;
 }
 
@@ -3194,7 +3205,7 @@ button:disabled {
 .md-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   line-height: 1.4;
 }
 
@@ -3278,7 +3289,7 @@ button:disabled {
 
 .md-image-hote {
   margin-left: 0.4rem;
-  font-size: 0.85em;
+  font-size: var(--t-s);
   opacity: 0.6;
 }
 
@@ -3348,7 +3359,7 @@ button:disabled {
   border: 1px solid var(--accent-dim);
   border-left-width: 3px;
   border-radius: var(--radius);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 /* Une fois tranchée, la carte cesse d'appeler : elle devient une trace. */
@@ -3482,7 +3493,7 @@ button:disabled {
 .msg-question-texte {
   margin: 0.35rem 0 0.5rem;
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-question-options {
@@ -3515,7 +3526,7 @@ button:disabled {
 }
 
 .msg-question-label {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -3615,7 +3626,7 @@ button:disabled {
 .composer-input-footer .composer-actions button {
   padding: 0.34rem 0.9rem;
   min-width: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   border-radius: 5px;
 }
 
@@ -3685,7 +3696,7 @@ button.session-face-link {
   border-bottom: 1px solid var(--line);
   background: var(--bg-elev);
   padding: 0.6rem 1rem 0.8rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .apps-titre {
@@ -3876,7 +3887,7 @@ button.session-face-link {
   border-radius: var(--radius);
   color: var(--muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   padding: 0.3rem 0.6rem;
   cursor: pointer;
 }
@@ -3907,7 +3918,7 @@ button.session-face-link {
   border: 0;
   border-radius: 4px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -3927,7 +3938,7 @@ button.session-face-link {
   align-items: center;
   gap: 0.35rem;
   min-height: 2rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .panneau-btn-actif {
@@ -3971,13 +3982,13 @@ button.session-face-link {
   margin: 0;
   padding: 0.4rem 0.75rem;
   color: var(--erreur-texte);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .panneau-catalogue {
   padding: 0.6rem 0.9rem;
   overflow: auto;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .panneau-corps {
@@ -4066,7 +4077,7 @@ button.session-face-link {
   padding: 0.3rem 0.6rem;
   border-left: 2px solid var(--accent-dim);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   white-space: pre-wrap;
 }
 
@@ -4074,7 +4085,7 @@ button.session-face-link {
 .msg-perimees,
 .msg-decision-pliee {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .msg-perimees > summary,
@@ -4101,9 +4112,10 @@ button.session-face-link {
   grid-template-columns: 1.4rem 1fr 2.25rem;
 }
 
+/* Dans une ligne dense de l'arbre : 32 px, en attendant la refonte de l'arbre. */
 .project-new {
-  min-width: 2.25rem;
-  min-height: 2.25rem;
+  min-width: var(--cible-dense);
+  min-height: var(--cible-dense);
   font-size: 1.15rem;
 }
 
@@ -4129,7 +4141,7 @@ button.session-face-link {
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--accent-dim);
   border-radius: var(--radius);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte p {
@@ -4249,7 +4261,7 @@ button.session-face-link {
   border-left: 3px solid var(--attention);
   border-radius: var(--radius);
   background: var(--bg-elev);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .gardien-alerte-alerte {
@@ -4264,7 +4276,7 @@ button.session-face-link {
 }
 
 .gardien-constats li {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
   padding: 0.2rem 0;
   border-bottom: 1px solid var(--line);
@@ -4280,7 +4292,7 @@ button.session-face-link {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elev);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .gardien-controle-texte,
@@ -4414,7 +4426,7 @@ button.session-face-link {
 .proposition-decision,
 .proposition-resume {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -4430,14 +4442,14 @@ button.session-face-link {
 
 .proposition-effet {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .proposition-detail select,
 .proposition-detail input,
 .proposition-motif {
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -4467,7 +4479,7 @@ button.session-face-link {
 
 .journal-filtre {
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: inherit;
   background: var(--bg-elev);
   border: 1px solid var(--line);
@@ -4482,7 +4494,7 @@ button.session-face-link {
   gap: 0.6rem;
   padding: 0.35rem 0.1rem;
   border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .journal-ligne-marquee .journal-texte {
@@ -4569,7 +4581,7 @@ button.session-face-link {
   gap: 0.5rem;
   align-items: flex-start;
   margin: 1rem 0.75rem 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
   cursor: pointer;
 }
@@ -4593,7 +4605,7 @@ button.session-face-link {
 .msg-carte-note,
 .msg-carte-issue {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte-issue-refus,
@@ -4606,7 +4618,7 @@ button.session-face-link {
   grid-template-columns: max-content 1fr;
   gap: 0.15rem 0.75rem;
   margin: 0.4rem 0 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte-champs dt {
@@ -4652,7 +4664,7 @@ button.session-face-link {
   gap: 0.4rem 0.6rem;
   padding: 0.35rem 0.1rem;
   border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .memoire-texte {
@@ -4677,7 +4689,7 @@ button.session-face-link {
 }
 
 .memoire-attente {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -4701,10 +4713,12 @@ textarea {
   letter-spacing: inherit;
 }
 
-/* Le focus se voit au clavier, jamais à la souris. */
+/* Le focus se voit au clavier, jamais à la souris. Anneau du kit : 3 px, et un liseré
+   de la couleur du fond pour qu'il se lise sur tout fond. */
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--trait-focus) solid var(--focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 var(--trait-epais) var(--kit-fond);
 }
 
 :focus:not(:focus-visible) {
@@ -4730,8 +4744,8 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: var(--cible);
+  min-height: var(--cible);
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--rayon-2);
@@ -4763,7 +4777,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: var(--esp-1);
-  min-height: 30px;
+  min-height: var(--cible);
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--line);
   color: var(--texte-1);
@@ -4778,7 +4792,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: var(--esp-1);
-  min-height: 30px;
+  min-height: var(--cible);
   margin-top: 0;
   padding: 0.3rem 0.8rem;
   font-size: var(--t-s);
@@ -4878,11 +4892,12 @@ button:disabled {
 .project-head {
   grid-template-columns: 28px minmax(0, 1fr) 28px;
   gap: 2px;
-  min-height: 32px;
+  min-height: var(--cible-dense);
 }
 
 .chevron.icon-btn {
-  min-width: 28px;
+  min-width: var(--cible-dense);
+  min-height: var(--cible-dense);
   color: var(--texte-3);
 }
 
@@ -4922,7 +4937,7 @@ button:disabled {
 
 .project-new.icon-btn {
   min-width: 28px;
-  min-height: 28px;
+  min-height: var(--cible);
   font-size: 1rem;
   color: var(--texte-3);
 }
@@ -5310,7 +5325,7 @@ button.session-face-link[aria-expanded="true"] {
   align-items: center;
   gap: var(--esp-2);
   max-width: 100%;
-  min-height: 30px;
+  min-height: var(--cible-dense);
   padding: 0.25rem 0.6rem 0.25rem 0.45rem;
   border: 1px solid var(--line);
   border-radius: var(--rayon-rond);
@@ -5400,7 +5415,7 @@ button.session-face-link[aria-expanded="true"] {
   display: flex;
   align-items: center;
   gap: var(--esp-2);
-  min-height: 28px;
+  min-height: var(--cible-dense);
   padding: 0.2rem 0.45rem;
   border-radius: var(--rayon-2);
   color: var(--texte-2);
@@ -5558,12 +5573,13 @@ button.session-face-link[aria-expanded="true"] {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   margin-top: 0.2rem;
   border: 1px solid var(--texte-3);
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: var(--rayon-petit);
+  font-size: var(--t-s);
+  line-height: 1;
 }
 
 .plan-tache-faite .plan-case {
@@ -5768,7 +5784,7 @@ button.session-face-link[aria-expanded="true"] {
 }
 
 .journal-filtre {
-  min-height: 32px;
+  min-height: var(--cible);
 }
 
 /* ── Moyens écrans : le panneau ouvert ──────────────────────────────── */
@@ -5838,7 +5854,7 @@ button.session-face-link[aria-expanded="true"] {
   .project-new.icon-btn,
   .session-menu-btn.icon-btn {
     min-width: 40px;
-    min-height: 40px;
+    min-height: var(--cible);
   }
 
   .project-head {
@@ -5872,7 +5888,7 @@ button.session-face-link[aria-expanded="true"] {
 .field input[type="search"],
 .journal-filtre,
 .composer-mode {
-  min-height: 34px;
+  min-height: var(--cible);
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: var(--rayon-2);
@@ -6031,7 +6047,7 @@ li[role="button"]:focus-visible {
 
   .composition-step-btn.icon-btn {
     min-width: 40px;
-    min-height: 40px;
+    min-height: var(--cible);
   }
 
   .agent-head-actions {
@@ -6255,12 +6271,12 @@ li[role="button"]:focus-visible {
 
 .reglages-aide {
   color: var(--texte-3);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .reglages-ok {
   color: var(--ok-texte);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   margin: 0.3rem 0;
 }
 
@@ -6295,14 +6311,14 @@ li[role="button"]:focus-visible {
 
 .reglages-adresse {
   margin: 0.25rem 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
 .reglages-modeles summary {
   cursor: pointer;
   color: var(--texte-2);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .reglages-liste-modeles {
@@ -6311,7 +6327,7 @@ li[role="button"]:focus-visible {
   padding: 0;
   display: grid;
   gap: 0.2rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .reglages-tag {
@@ -6320,7 +6336,7 @@ li[role="button"]:focus-visible {
   border: 1px solid var(--accent-dim);
   border-radius: 999px;
   color: var(--accent);
-  font-size: 0.72rem;
+  font-size: var(--t-s);
 }
 
 .reglages-gestes {
@@ -6350,7 +6366,7 @@ li[role="button"]:focus-visible {
 }
 
 .reglages-etiquette {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--texte-2);
 }
 
@@ -6363,7 +6379,7 @@ li[role="button"]:focus-visible {
 .reglages-avance summary {
   cursor: pointer;
   color: var(--texte-3);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 /* ── GitHub dans Réglages : compte, recherche, liste des dépôts ── */
@@ -6416,7 +6432,7 @@ li[role="button"]:focus-visible {
 }
 
 /* Le suivi de l'Atelier, sous son projet (vue Code) */
-.suivi-atelier { margin: 2px 0 6px 22px; font-size: 0.86em; }
+.suivi-atelier { margin: 2px 0 6px 22px; font-size: var(--t-s); }
 .suivi-entete { padding: 2px 6px; color: var(--texte-2); }
 .suivi-corps { padding: 4px 6px 6px; border-left: 2px solid var(--line); }
 .suivi-synthese, .suivi-defauts { list-style: none; margin: 0; padding: 0; }
@@ -6424,17 +6440,17 @@ li[role="button"]:focus-visible {
 .suivi-sous-titre { margin: 8px 0 2px; color: var(--texte-3); }
 .suivi-defaut { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
 .suivi-titre { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.suivi-gravite { font-size: 0.8em; color: var(--texte-3); white-space: nowrap; }
+.suivi-gravite { font-size: var(--t-s); color: var(--texte-3); white-space: nowrap; }
 .suivi-geste { padding: 0 6px; white-space: nowrap; }
 .suivi-note, .suivi-vide, .suivi-erreur { margin: 6px 0 0; color: var(--texte-3); }
 
 /* L'historique de la configuration (Réglages) */
 .historique-liste { list-style: none; margin: 8px 0 0; padding: 0; }
 .historique-ligne { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.historique-date { color: var(--texte-3); white-space: nowrap; font-size: 0.86em; }
+.historique-date { color: var(--texte-3); white-space: nowrap; font-size: var(--t-s); }
 .historique-motif { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .historique-apercu { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.historique-diff { max-height: 220px; overflow: auto; font-size: 0.82em; white-space: pre-wrap; }
+.historique-diff { max-height: 220px; overflow: auto; font-size: var(--t-s); white-space: pre-wrap; }
 
 .banner-version {
   display: flex;
@@ -6495,4 +6511,22 @@ li[role="button"]:focus-visible {
 .execution-chrono-texte {
   min-width: 0;
   word-break: break-word;
+}
+
+/* ── Planchers du design system maison ──────────────────────────────────
+   Cible : 44 px au bureau. Une règle propre à un contrôle peut fixer plus,
+   jamais moins ; les lignes denses (en-têtes de pli, tours) valent 32 px et
+   sont nommées dans tests/js/maison.suite.mjs. Les liens au fil d'un texte
+   n'ont pas de plancher : ce ne sont pas des cibles isolées. */
+button,
+select,
+summary,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+  min-height: var(--cible);
+}
+
+.icon-btn,
+.composer-tool-btn,
+.composer-mcp-btn {
+  min-width: var(--cible);
 }
