@@ -1791,15 +1791,18 @@ export async function listerSecrets() {
   return res.json();
 }
 
+/** Le rangement d'un secret : « general » (connecteurs, le défaut) ou « apps » (bureaux et applications). */
+const requeteRangement = (rangement) => (rangement === "apps" ? "?rangement=apps" : "");
+
 /** Crée ou change un secret : la valeur part une fois et ne revient jamais. */
-export async function ecrireSecret(nom, valeur) {
-  const res = await fetch(`/v1/secrets/${encodeURIComponent(nom)}`, { method: "PUT", headers: jsonHeaders(), body: JSON.stringify({ valeur }) });
+export async function ecrireSecret(nom, valeur, rangement = "general") {
+  const res = await fetch(`/v1/secrets/${encodeURIComponent(nom)}${requeteRangement(rangement)}`, { method: "PUT", headers: jsonHeaders(), body: JSON.stringify({ valeur }) });
   if (!res.ok) await parseError(res);
   return res.json();
 }
 
-export async function retirerSecret(nom) {
-  const res = await fetch(`/v1/secrets/${encodeURIComponent(nom)}`, { method: "DELETE", headers: jsonHeaders() });
+export async function retirerSecret(nom, rangement = "general") {
+  const res = await fetch(`/v1/secrets/${encodeURIComponent(nom)}${requeteRangement(rangement)}`, { method: "DELETE", headers: jsonHeaders() });
   if (!res.ok) await parseError(res);
   return res.json();
 }

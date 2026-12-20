@@ -489,7 +489,10 @@ l'Atelier. Seule la personne ouvre un connecteur ou l'écran d'une conversation.
 
 **Secrets d'une création** : `secrets` de `artefact.json` nomme des fichiers de
 `~/work/.secrets/apps/` ; les variables d'une session se demandent dans `.atelier/env.json` (nom de
-variable vers nom de fichier de `~/work/.secrets/`).
+variable vers nom de fichier de `~/work/.secrets/`). Pour le secret d'une vue de bureau ou
+d'application (`secret:<réf>` d'un connecteur), Réglages > Secrets propose « Pour : Bureaux et
+applications » : la valeur est écrite dans `~/work/.secrets/apps/`, là où les vues la lisent, et
+l'écran annonce les secrets que des vues déclarées attendent encore, avec un geste pour les créer.
 
 **Ce que ça ne fait pas.** Pas de brouillon, d'installation ni de partage à d'autres (J8, pas
 fait) : `acces` vaut `proprietaire` seulement. Sans hôte des applications déclaré, « Ouvrir » est

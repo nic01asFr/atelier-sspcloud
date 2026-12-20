@@ -22,6 +22,8 @@ Et la section « Secrets » de Réglages, pour **écrire** les valeurs (la fenê
 - `PUT /v1/secrets/{nom}` : crée ou change la valeur. Elle part une fois, depuis la session de l'interface, et ne revient jamais : ni dans la réponse, ni au
   journal, ni dans une erreur. Le fichier est écrit en 0600. Les connecteurs qui l'utilisent reçoivent aussitôt la nouvelle valeur ;
 - `DELETE /v1/secrets/{nom}` : retire le fichier, sauf si un connecteur l'utilise ;
+- `?rangement=apps` (sur PUT et DELETE) range le secret là où les vues de bureau et d'application le lisent, `~/work/.secrets/apps/` ; sans lui, le secret va à la racine de `~/work/.secrets/`, où les connecteurs le lisent. Un même nom peut exister dans les deux, ce sont deux fichiers ;
+- `GET /v1/secrets` porte aussi `attendus` : les secrets que des vues de connecteurs en service désignent et qu'on ne trouve pas dans `apps/`, avec les vues qui les attendent (`{nom, pour: ["connecteur : vue"]}`) ;
 - tout est réservé à la personne : la clé du propriétaire (que lisent les agents du pod) reçoit 403 ;
 - le jeton GitHub (`github_token`) et les secrets de l'Atelier ne s'y écrivent pas : le premier se change dans la section GitHub, les autres sont à l'Atelier.
 
@@ -76,6 +78,55 @@ def noms_des_secrets(dossier: Path) -> list[dict[str, Any]]:
 
 
 VALEUR_MAX = 8192
+
+# Où un secret est rangé : à la racine (lu par les connecteurs) ou dans `apps/` (lu par les vues et les applications).
+RANGEMENTS = ("general", "apps")
+SOUS_DOSSIER_APPS = "apps"
+
+
+def dossier_du_rangement(settings: Any, rangement: str) -> Path:
+    racine = Path(settings.secrets_dir)
+    return racine / SOUS_DOSSIER_APPS if rangement == "apps" else racine
+
+
+def _rangement_valide(rangement: str) -> str:
+    if rangement not in RANGEMENTS:
+        raise HTTPException(422, f"Rangement inconnu : « general » (connecteurs) ou « apps » (bureaux et applications).")
+    return rangement
+
+
+def _preparer_le_dossier(dossier: Path) -> None:
+    """Le dossier `apps/` : un dossier ordinaire fermé aux autres (0700), jamais un lien qui mènerait ailleurs."""
+    if dossier.is_symlink() or (dossier.exists() and not dossier.is_dir()):
+        raise HTTPException(409, "Le dossier des secrets de bureau n'est pas un dossier ordinaire : on n'y écrit pas.")
+    if not dossier.exists():
+        dossier.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            dossier.chmod(0o700)
+
+
+def secrets_des_vues(settings: Any) -> dict[str, list[tuple[str, str]]]:
+    """Les secrets que lisent les vues des connecteurs en service : `{référence: [(connecteur, vue)]}`. Jamais une valeur."""
+    from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
+    from mcp_gateway.db import connect
+
+    sortie: dict[str, list[tuple[str, str]]] = {}
+    conn = connect(settings.gateway_db_path)
+    try:
+        pool = IntegratedMcpStore(conn).list_servers(mask=False)
+    finally:
+        conn.close()
+    for connecteur, entree in sorted(pool.items()):
+        if not isinstance(entree, dict) or not entree.get("enabled", True):
+            continue
+        atelier = entree.get("atelier")
+        vues = atelier.get("vues") if isinstance(atelier, dict) else None
+        for vue in vues if isinstance(vues, list) else []:
+            jeton = vue.get("jeton") if isinstance(vue, dict) else None
+            depuis = jeton.get("depuis") if isinstance(jeton, dict) else None
+            if isinstance(depuis, str) and depuis.startswith("secret:"):
+                sortie.setdefault(depuis[len("secret:") :], []).append((connecteur, str(vue.get("nom") or "")))
+    return sortie
 
 
 class ValeurDeSecret(BaseModel):
@@ -152,23 +203,37 @@ def construire_le_routeur(app: Any) -> APIRouter:
     @router.get("/secrets")
     def detail(_: None = Depends(la_personne)) -> dict[str, Any]:
         """Les secrets, avec la date de modification et les connecteurs qui s'en servent. Jamais une valeur."""
-        dossier = Path(app.state.settings.secrets_dir)
-        utilises = usages(app.state.settings)
+        settings = app.state.settings
+        dossier = Path(settings.secrets_dir)
+        dossier_apps = dossier_du_rangement(settings, "apps")
+        utilises = usages(settings)
+        des_vues = secrets_des_vues(settings)
         sortie = []
-        for ligne in noms_des_secrets(dossier):
-            try:
-                modifie = datetime.fromtimestamp((dossier / ligne["nom"]).stat().st_mtime, tz=timezone.utc).isoformat()
-            except OSError:
-                modifie = ""
-            sortie.append({**ligne, "modifie": modifie, "utilise_par": sorted(utilises.get(ligne["nom"], []))})
-        return {"secrets": sortie, "dossier": str(dossier)}
+        for rangement, ou, qui in (
+            ("general", dossier, lambda nom: sorted(utilises.get(nom, []))),
+            ("apps", dossier_apps, lambda nom: sorted({c for c, _ in des_vues.get(nom, [])})),
+        ):
+            for ligne in noms_des_secrets(ou):
+                try:
+                    modifie = datetime.fromtimestamp((ou / ligne["nom"]).stat().st_mtime, tz=timezone.utc).isoformat()
+                except OSError:
+                    modifie = ""
+                sortie.append({**ligne, "rangement": rangement, "modifie": modifie, "utilise_par": qui(ligne["nom"])})
+        presents = {x["nom"] for x in sortie if x["rangement"] == "apps"}
+        attendus = [
+            {"nom": nom, "pour": [f"{c} : {v}" for c, v in vues]}
+            for nom, vues in sorted(des_vues.items())
+            if nom not in presents
+        ]
+        return {"secrets": sortie, "dossier": str(dossier), "dossier_apps": str(dossier_apps), "attendus": attendus}
 
     @router.put("/secrets/{nom}")
-    def ecrire(nom: str, corps: ValeurDeSecret, _: None = Depends(la_personne)) -> dict[str, Any]:
+    def ecrire(nom: str, corps: ValeurDeSecret, rangement: str = "general", _: None = Depends(la_personne)) -> dict[str, Any]:
         """Crée ou change un secret. La valeur ne revient jamais ; les connecteurs qui l'utilisent reçoivent la nouvelle."""
         from mcp_gateway.atelier.fournisseurs_gestion import _ecrire
 
         settings = app.state.settings
+        _rangement_valide(rangement)
         _nom_ecrivable(settings, nom)
         valeur = corps.valeur.strip()
         if not valeur:
@@ -177,38 +242,45 @@ def construire_le_routeur(app: Any) -> APIRouter:
             raise HTTPException(422, f"La valeur est trop longue ({VALEUR_MAX} caractères au plus).")
         if any(ord(c) < 32 or ord(c) == 127 for c in valeur):
             raise HTTPException(422, "La valeur tient sur une seule ligne, sans caractère de contrôle (un jeton ne contient ni retour à la ligne ni tabulation).")
-        chemin = Path(settings.secrets_dir) / nom
+        if rangement == "apps":
+            _preparer_le_dossier(dossier_du_rangement(settings, "apps"))
+        chemin = dossier_du_rangement(settings, rangement) / nom
         if chemin.is_symlink() or (chemin.exists() and not chemin.is_file()):
             raise HTTPException(409, f"« {nom} » existe mais n'est pas un fichier ordinaire : on n'y écrit pas.")
         nouveau = not chemin.exists()
         _ecrire(chemin, valeur)
         renouveles: list[str] = []
+        # Les connecteurs lisent la racine ; une vue lit son secret à chaque requête, elle n'a rien à renouveler.
         renouveler = getattr(app.state, "renouveler_les_secrets", None)
-        if renouveler is not None and not nouveau:
+        if renouveler is not None and not nouveau and rangement == "general":
             try:
                 renouveles = sorted({r["connecteur"] for r in renouveler(secret=nom) if r["etat"] == "renouvele"})
             except Exception as exc:  # noqa: BLE001 — le secret est écrit ; le connecteur se renouvellera à la main
                 import logging
 
                 logging.getLogger("atelier.secrets").warning("renouvellement après l'écriture d'un secret : %s", exc)
-        _noter(app, "secret_ecrire", nom, "fait", nouveau=nouveau, renouveles=len(renouveles))
-        return {"nom": nom, "protege": True, "nouveau": nouveau, "renouveles": renouveles}
+        _noter(app, "secret_ecrire", nom, "fait", nouveau=nouveau, renouveles=len(renouveles), rangement=rangement)
+        return {"nom": nom, "protege": True, "nouveau": nouveau, "renouveles": renouveles, "rangement": rangement}
 
     @router.delete("/secrets/{nom}")
-    def retirer(nom: str, _: None = Depends(la_personne)) -> dict[str, Any]:
-        """Retire un secret, sauf si un connecteur l'utilise : il garderait une copie sans pouvoir la renouveler."""
+    def retirer(nom: str, rangement: str = "general", _: None = Depends(la_personne)) -> dict[str, Any]:
+        """Retire un secret, sauf si un connecteur ou une vue l'utilise : il garderait une copie sans pouvoir la renouveler."""
         settings = app.state.settings
+        _rangement_valide(rangement)
         _nom_ecrivable(settings, nom)
-        chemin = Path(settings.secrets_dir) / nom
+        chemin = dossier_du_rangement(settings, rangement) / nom
         if not chemin.exists() or chemin.is_symlink() or not chemin.is_file():
             raise HTTPException(404, f"« {nom} » n'est pas un secret de ce dossier.")
-        utilisateurs = usages(settings).get(nom, [])
+        if rangement == "apps":
+            utilisateurs = sorted({c for c, _v in secrets_des_vues(settings).get(nom, [])})
+        else:
+            utilisateurs = usages(settings).get(nom, [])
         if utilisateurs:
-            _noter(app, "secret_retirer", nom, "refus", utilise_par=len(utilisateurs))
+            _noter(app, "secret_retirer", nom, "refus", utilise_par=len(utilisateurs), rangement=rangement)
             raise HTTPException(409, f"« {nom} » est utilisé par {', '.join(sorted(utilisateurs))} : changez d'abord leur secret.")
         chemin.unlink()
-        _noter(app, "secret_retirer", nom, "fait")
-        return {"nom": nom, "retire": True}
+        _noter(app, "secret_retirer", nom, "fait", rangement=rangement)
+        return {"nom": nom, "retire": True, "rangement": rangement}
 
     @router.get("/secrets/noms")
     def lister(_: None = Depends(la_personne)) -> dict[str, Any]:
