@@ -2,8 +2,8 @@
   "nom": "Atelier",
   "depot": "https://github.com/nic01asFr/atelier-sspcloud",
   "pitch": {
-    "fr": "L'Atelier fait travailler Claude Code sur votre pod SSPCloud, avec une interface pour le suivre : des conversations rangées par projet, un Assistant qui connaît l'Atelier, des agents planifiés et des gardiens qui surveillent. Ce qu'un agent fabrique s'ouvre à côté du fil, et rien d'engageant ne se fait sans votre accord.",
-    "en": "Atelier puts Claude Code to work on your SSPCloud pod, with an interface to follow it: conversations filed by project, an Assistant that knows the Atelier, scheduled agents and guardians that keep watch. What an agent builds opens next to the thread, and nothing binding happens without your approval."
+    "fr": "L'Atelier fait travailler Claude Code sur un pod SSPCloud personnel, avec une interface pour le suivre : des conversations rangées par projet, un Assistant qui connaît l'Atelier, des agents planifiés et des gardiens qui surveillent. Ce qu'un agent fabrique s'ouvre à côté du fil, et rien d'engageant ne se fait sans l'accord de la personne.",
+    "en": "Atelier puts Claude Code to work on a personal SSPCloud pod, with an interface to follow it: conversations filed by project, an Assistant that knows the Atelier, scheduled agents and guardians that keep watch. What an agent builds opens next to the thread, and nothing binding happens without the person’s approval."
   },
   "pourQui": {
     "fr": "Pour les agents publics et les chercheurs qui ont un compte SSPCloud et veulent confier du vrai travail à un agent (données, cartes, petites applications, veille) sans le perdre de vue.",
@@ -192,8 +192,8 @@
     "points": [
       {
         "titre": {
-          "fr": "Un agent qui travaille, et que vous voyez travailler",
-          "en": "An agent that works, and that you can watch"
+          "fr": "Un agent qui travaille, et qu'on voit travailler",
+          "en": "An agent that works, and can be watched at work"
         },
         "texte": {
           "fr": "Chaque étape d'un tour se lit en français : lecture d'un fichier, ouverture d'une page, création montrée. Le détail technique reste à un clic.",
@@ -202,22 +202,22 @@
       },
       {
         "titre": {
-          "fr": "Rien d'engageant sans vous",
-          "en": "Nothing binding without you"
+          "fr": "Rien d'engageant sans accord",
+          "en": "Nothing binding without approval"
         },
         "texte": {
-          "fr": "Chaque action porte une classe : lecture, réversible (avec « Annuler »), engageante (un aperçu, puis votre « Oui ») ou réservée à vous. Ce qui attend votre accord arrive dans une seule file, « À valider ».",
-          "en": "Every action has a class: read, reversible (with “Undo”), binding (a preview, then your “Yes”) or reserved to you. Whatever awaits your approval lands in one queue, “To approve”."
+          "fr": "Chaque action porte une classe : lecture, réversible (avec « Annuler »), engageante (un aperçu, puis un « Oui ») ou réservée à la personne. Ce qui attend un accord arrive dans une seule file, « À valider ».",
+          "en": "Every action has a class: read, reversible (with “Undo”), binding (a preview, then a “Yes”) or reserved to the person. Whatever awaits approval lands in one queue, “To approve”."
         }
       },
       {
         "titre": {
-          "fr": "Votre pod, vos données",
-          "en": "Your pod, your data"
+          "fr": "Un pod personnel, des données qui y restent",
+          "en": "A personal pod, data that stays there"
         },
         "texte": {
-          "fr": "Projets, conversations, connecteurs et mémoire vivent sur le volume ~/work de votre namespace. L'inférence passe par la passerelle de modèles du SSPCloud avec votre clé, jamais par un compte partagé.",
-          "en": "Projects, conversations, connectors and memory live on the ~/work volume of your namespace. Inference goes through the SSPCloud model gateway with your key, never through a shared account."
+          "fr": "Projets, conversations, connecteurs et mémoire vivent sur le volume ~/work du namespace. L'inférence passe par la passerelle de modèles du SSPCloud avec la clé de la personne, jamais par un compte partagé.",
+          "en": "Projects, conversations, connectors and memory live on the namespace’s ~/work volume. Inference goes through the SSPCloud model gateway with the person’s own key, never through a shared account."
         }
       }
     ]
@@ -228,8 +228,8 @@
       "en": "What Atelier does"
     },
     "intro": {
-      "fr": "Quinze briques, regroupées selon ce que vous en faites. Chacune renvoie à sa section du guide de référence, vérifié contre le code.",
-      "en": "Fifteen building blocks, grouped by what you do with them. Each one links to its section of the reference guide (in French), checked against the code."
+      "fr": "Quinze briques, regroupées selon l'usage. Chacune renvoie à sa section du guide de référence, vérifié contre le code.",
+      "en": "Fifteen building blocks, grouped by use. Each one links to its section of the reference guide (in French), checked against the code."
     },
     "familles": [
       {
@@ -245,8 +245,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Un projet est un dépôt git sur votre volume ; une conversation y fait travailler Claude Code. La même conversation s'ouvre dans l'interface, dans VS Code et au terminal, avec les mêmes outils et le même mode (Plan, Demande, Édite, Sans garde-fou).",
-              "en": "A project is a git repository on your volume; a conversation puts Claude Code to work in it. The same conversation opens in the interface, in VS Code and in the terminal, with the same tools and the same mode (Plan, Ask, Edit, No guard rails)."
+              "fr": "Un projet est un dépôt git sur le volume du pod ; une conversation y fait travailler Claude Code. La même conversation s'ouvre dans l'interface, dans VS Code et au terminal, avec les mêmes outils et le même mode (Plan, Demande, Édite, Sans garde-fou).",
+              "en": "A project is a git repository on the pod’s volume; a conversation puts Claude Code to work in it. The same conversation opens in the interface, in VS Code and in the terminal, with the same tools and the same mode (Plan, Ask, Edit, No guard rails)."
             },
             "ancre": "2-projets-et-conversations"
           },
@@ -257,8 +257,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Ce qu'un agent fabrique (page autonome ou petite application serveur) est servi derrière votre connexion, sur une origine à part, et s'ouvre dans le panneau à côté du fil. Aucun port à ouvrir.",
-              "en": "What an agent builds (a standalone page or a small server application) is served behind your login, on a separate origin, and opens in the panel next to the thread. No port to open."
+              "fr": "Ce qu'un agent fabrique (page autonome ou petite application serveur) est servi derrière la connexion de l'Atelier, sur une origine à part, et s'ouvre dans le panneau à côté du fil. Aucun port à ouvrir.",
+              "en": "What an agent builds (a standalone page or a small server application) is served behind the Atelier’s login, on a separate origin, and opens in the panel next to the thread. No port to open."
             },
             "ancre": "7-créations-panneau-bureaux"
           },
@@ -269,8 +269,8 @@
             },
             "statut": "integre",
             "texte": {
-              "fr": "Chaque conversation a son Chrome, pour chercher sur le web et tester ce que l'agent construit. Vous le regardez en direct et pouvez « Prendre la main », par exemple pour une connexion.",
-              "en": "Each conversation has its own Chrome, to search the web and test what the agent builds. You watch it live and can “Take over”, for instance to log in somewhere."
+              "fr": "Chaque conversation a son Chrome, pour chercher sur le web et tester ce que l'agent construit. Il se regarde en direct, et « Prendre la main » permet par exemple une connexion.",
+              "en": "Each conversation has its own Chrome, to search the web and test what the agent builds. It can be watched live, and “Take over” allows, for instance, logging in somewhere."
             },
             "ancre": "8-le-navigateur-de-lagent"
           },
@@ -281,8 +281,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Les bureaux de votre namespace (QGIS, Blender, n8n) s'ouvrent dans le panneau : vous corrigez à la main, l'agent agit par les outils du connecteur, sur le même objet.",
-              "en": "Desktops from your namespace (QGIS, Blender, n8n) open in the panel: you fix things by hand, the agent acts through the connector's tools, on the same object."
+              "fr": "Les bureaux du namespace (QGIS, Blender, n8n) s'ouvrent dans le panneau : la personne corrige à la main, l'agent agit par les outils du connecteur, sur le même objet.",
+              "en": "Desktops from the namespace (QGIS, Blender, n8n) open in the panel: the person fixes things by hand, the agent acts through the connector's tools, on the same object."
             },
             "ancre": "73-bureaux-relayés-qgis-blender-n8n"
           },
@@ -337,8 +337,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Une seule file pour ce qui attend votre accord (réparations, fins de travail sur branche, souvenirs proposés) ; un seul journal de qui a fait quoi, en phrases, sans aucune valeur secrète.",
-              "en": "One queue for whatever awaits your approval (repairs, work finished on a branch, proposed memories); one log of who did what, in sentences, without any secret value."
+              "fr": "Une seule file pour ce qui attend un accord (réparations, fins de travail sur branche, souvenirs proposés) ; un seul journal de qui a fait quoi, en phrases, sans aucune valeur secrète.",
+              "en": "One queue for whatever awaits approval (repairs, work finished on a branch, proposed memories); one log of who did what, in sentences, without any secret value."
             },
             "ancre": "6--à-valider--journal-annulation"
           },
@@ -349,8 +349,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Un agent planifié naît désactivé, avec un budget obligatoire ; vous seul l'activez. Ses lancements passent par l'Atelier, qui tient les plafonds et en montre l'état.",
-              "en": "A scheduled agent is born disabled, with a mandatory budget; only you turn it on. Its runs go through the Atelier, which enforces the caps and shows their status."
+              "fr": "Un agent planifié naît désactivé, avec un budget obligatoire ; seule la personne l'active. Ses lancements passent par l'Atelier, qui tient les plafonds et en montre l'état.",
+              "en": "A scheduled agent is born disabled, with a mandatory budget; only the person turns it on. Its runs go through the Atelier, which enforces the caps and shows their status."
             },
             "ancre": "10-wikichat"
           },
@@ -361,8 +361,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Des contrôles écrits en code, sans modèle ni jeton : santé des services, ports et secrets, cohérence entre surfaces. Une alerte peut déclencher un réparateur sur une branche, que vous fusionnez.",
-              "en": "Checks written in code, with no model and no tokens: service health, ports and secrets, consistency across surfaces. An alert can trigger a repairer on a branch, which you merge."
+              "fr": "Des contrôles écrits en code, sans modèle ni jeton : santé des services, ports et secrets, cohérence entre surfaces. Une alerte peut déclencher un réparateur sur une branche, fusionnée ensuite par la personne.",
+              "en": "Checks written in code, with no model and no tokens: service health, ports and secrets, consistency across surfaces. An alert can trigger a repairer on a branch, which the person then merges."
             },
             "ancre": "12-gardiens-et-réparateurs"
           }
@@ -381,8 +381,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "Un seul registre de serveurs MCP, choisis projet par projet, secrets par référence. Une composition enchaîne plusieurs outils en un seul, appelable par vos agents.",
-              "en": "One registry of MCP servers, chosen project by project, secrets by reference. A composition chains several tools into one, callable by your agents."
+              "fr": "Un seul registre de serveurs MCP, choisis projet par projet, secrets par référence. Une composition enchaîne plusieurs outils en un seul, appelable par les agents.",
+              "en": "One registry of MCP servers, chosen project by project, secrets by reference. A composition chains several tools into one, callable by the agents."
             },
             "ancre": "9-connecteurs-et-passerelle-mcp"
           },
@@ -393,8 +393,8 @@
             },
             "statut": "service",
             "texte": {
-              "fr": "L'Atelier se branche lui-même comme connecteur MCP dans un client distant comme claude.ai, par OAuth, avec une page de consentement qui demande votre clé.",
-              "en": "The Atelier plugs itself in as an MCP connector in a remote client such as claude.ai, through OAuth, with a consent page that asks for your key."
+              "fr": "L'Atelier se branche lui-même comme connecteur MCP dans un client distant comme claude.ai, par OAuth, avec une page de consentement qui demande la clé du propriétaire.",
+              "en": "The Atelier plugs itself in as an MCP connector in a remote client such as claude.ai, through OAuth, with a consent page that asks for the owner key."
             },
             "ancre": "9-connecteurs-et-passerelle-mcp"
           },
@@ -417,8 +417,8 @@
             },
             "statut": "integre",
             "texte": {
-              "fr": "Une fiche par conversation, retrouvée par le sens ou par mots-clés ; « Ma mémoire » pour ce que l'Atelier retient de vous, qui n'y entre qu'avec votre accord et s'oublie d'un clic.",
-              "en": "One record per conversation, found by meaning or by keywords; “My memory” for what the Atelier retains about you, which only gets in with your approval and is forgotten in one click."
+              "fr": "Une fiche par conversation, retrouvée par le sens ou par mots-clés ; « Ma mémoire » pour ce que l'Atelier retient de la personne, qui n'y entre qu'avec son accord et s'oublie d'un clic.",
+              "en": "One record per conversation, found by meaning or by keywords; “My memory” for what the Atelier retains about the person, which only gets in with their approval and is forgotten in one click."
             },
             "ancre": "11-mémoire"
           },
@@ -444,8 +444,8 @@
       "en": "The interface, view by view"
     },
     "intro": {
-      "fr": "Sept vues, un en-tête commun, un thème clair et un thème sombre qui suivent votre système ou votre choix.",
-      "en": "Seven views, a shared header, a light and a dark theme that follow your system or your choice."
+      "fr": "{{vues}} vues, un en-tête commun, un thème clair et un thème sombre qui suivent le système ou le choix fait dans l'interface.",
+      "en": "{{vues}} views, a shared header, a light and a dark theme that follow the system or the choice made in the interface."
     },
     "captures": [
       {
@@ -485,8 +485,8 @@
           "en": "The Assistant"
         },
         "legende": {
-          "fr": "Une carte « Projet créé » avec « Annuler », et l'aperçu d'un agent à lancer, qui attend votre « Oui ».",
-          "en": "A “Project created” card with “Undo”, and the preview of an agent to launch, waiting for your “Yes”."
+          "fr": "Une carte « Projet créé » avec « Annuler », et l'aperçu d'un agent à lancer, qui attend un « Oui ».",
+          "en": "A “Project created” card with “Undo”, and the preview of an agent to launch, waiting for a “Yes”."
         },
         "alt": {
           "fr": "Vue Assistant : deux cartes d'action dans le fil, « Projet créé » et « Confier ce travail à un agent » avec projet, durée maximale, mode, consigne et un bouton « Oui ».",
@@ -500,8 +500,8 @@
           "en": "To approve"
         },
         "legende": {
-          "fr": "Une préférence à retenir, un export à fusionner, une réparation proposée par un gardien : accepter est réservé à vous.",
-          "en": "A preference to retain, an export to merge, a repair proposed by a guardian: accepting is reserved to you."
+          "fr": "Une préférence à retenir, un export à fusionner, une réparation proposée par un gardien : accepter est réservé à la personne.",
+          "en": "A preference to retain, an export to merge, a repair proposed by a guardian: accepting is reserved to the person."
         },
         "alt": {
           "fr": "Vue À valider : trois propositions en attente, chacune avec sa source (mémoire, agent, gardien), un résumé, « Accepter », un motif facultatif et « Refuser ».",
@@ -546,8 +546,8 @@
         "en": "On a phone"
       },
       "legende": {
-        "fr": "Le tour tourne sur le pod, pas dans le navigateur : vous relisez, répondez à une autorisation et relancez depuis un petit écran.",
-        "en": "The turn runs on the pod, not in the browser: you read, answer a permission request and send the next message from a small screen."
+        "fr": "Le tour tourne sur le pod, pas dans le navigateur : relire, répondre à une autorisation et relancer se font depuis un petit écran.",
+        "en": "The turn runs on the pod, not in the browser: reading, answering a permission request and sending the next message all work from a small screen."
       },
       "alt": {
         "fr": "Une conversation sur un écran de téléphone : la demande d'export CSV et la réponse de l'agent.",
@@ -561,8 +561,8 @@
       "en": "Use cases, step by step"
     },
     "intro": {
-      "fr": "Ce que donnent les briques une fois assemblées. Chaque cas dit ce que vous faites, ce que fait l'agent, et ce qui n'est pas encore là.",
-      "en": "What the building blocks give once combined. Each case says what you do, what the agent does, and what is not there yet."
+      "fr": "Ce que donnent les briques une fois assemblées. Chaque cas dit ce que fait la personne, ce que fait l'agent, et ce qui n'est pas encore là.",
+      "en": "What the building blocks give once combined. Each case says what the person does, what the agent does, and what is not there yet."
     },
     "liste": [
       {
@@ -592,8 +592,8 @@
         ],
         "etapes": [
           {
-            "fr": "Vous demandez : « Fais-moi une carte des parcelles, avec leur usage en 2019 et 2021, et montre-la moi. »",
-            "en": "You ask: “Make me a map of the plots, with their use in 2019 and 2021, and show it to me.”"
+            "fr": "La demande : « Fais-moi une carte des parcelles, avec leur usage en 2019 et 2021, et montre-la moi. »",
+            "en": "The request: “Make me a map of the plots, with their use in 2019 and 2021, and show it to me.”"
           },
           {
             "fr": "L'agent lit les données du projet, pose une création et écrit la page.",
@@ -604,12 +604,12 @@
             "en": "It opens it in its own browser, reads the page and the console, and fixes things if needed."
           },
           {
-            "fr": "Il la montre : elle s'ouvre dans le panneau, sur une origine à part, derrière votre connexion.",
-            "en": "It shows it: it opens in the panel, on a separate origin, behind your login."
+            "fr": "Il la montre : elle s'ouvre dans le panneau, sur une origine à part, derrière la connexion de l'Atelier.",
+            "en": "It shows it: it opens in the panel, on a separate origin, behind the Atelier’s login."
           },
           {
-            "fr": "Vous l'épinglez au projet pour la retrouver dans toutes ses conversations.",
-            "en": "You pin it to the project to find it again in all of its conversations."
+            "fr": "Épinglée au projet, elle se retrouve dans toutes ses conversations.",
+            "en": "Pinned to the project, it can be found again in all of its conversations."
           }
         ],
         "capture": "code-etapes",
@@ -645,20 +645,20 @@
         ],
         "etapes": [
           {
-            "fr": "Vous demandez à l'Assistant d'ajouter l'export de toutes les tables au Lecteur Grist.",
-            "en": "You ask the Assistant to add an export of all tables to the Grist Reader."
+            "fr": "Demande à l'Assistant : ajouter l'export de toutes les tables au Lecteur Grist.",
+            "en": "Request to the Assistant: add an export of all tables to the Grist Reader."
           },
           {
-            "fr": "Il prépare le lancement d'un agent : projet, durée maximale, mode, consigne. Rien ne part avant votre « Oui ».",
-            "en": "It prepares an agent launch: project, maximum duration, mode, instructions. Nothing starts before your “Yes”."
+            "fr": "Il prépare le lancement d'un agent : projet, durée maximale, mode, consigne. Rien ne part avant le « Oui ».",
+            "en": "It prepares an agent launch: project, maximum duration, mode, instructions. Nothing starts before the “Yes”."
           },
           {
             "fr": "L'agent travaille sur une branche, dans une copie du projet, sans pouvoir pousser ni toucher main.",
             "en": "The agent works on a branch, in a copy of the project, unable to push or touch main."
           },
           {
-            "fr": "À la fin, la proposition arrive dans « À valider » avec ses commits et son écart ; vous acceptez, la branche est fusionnée.",
-            "en": "When it is done, the proposal lands in “To approve” with its commits and diff; you accept, the branch is merged."
+            "fr": "À la fin, la proposition arrive dans « À valider » avec ses commits et son écart ; une fois acceptée, la branche est fusionnée.",
+            "en": "When it is done, the proposal lands in “To approve” with its commits and diff; once accepted, the branch is merged."
           }
         ],
         "capture": "assistant",
@@ -706,8 +706,8 @@
             "en": "The proposal lands in “To approve”: finding, commits, diff."
           },
           {
-            "fr": "Vous acceptez : la branche est fusionnée sans être poussée. Le journal garde la chaîne complète, et l'alerte se ferme au passage suivant.",
-            "en": "You accept: the branch is merged without being pushed. The log keeps the whole chain, and the alert closes on the next pass."
+            "fr": "Une fois acceptée, la branche est fusionnée sans être poussée. Le journal garde la chaîne complète, et l'alerte se ferme au passage suivant.",
+            "en": "Once accepted, the branch is merged without being pushed. The log keeps the whole chain, and the alert closes on the next pass."
           }
         ],
         "capture": "a-valider",
@@ -739,20 +739,20 @@
         ],
         "etapes": [
           {
-            "fr": "L'agent arrive sur un site qui demande une connexion ou un CAPTCHA, et vous le dit.",
-            "en": "The agent reaches a site that asks for a login or a CAPTCHA, and tells you."
+            "fr": "L'agent arrive sur un site qui demande une connexion ou un CAPTCHA, et le signale.",
+            "en": "The agent reaches a site that asks for a login or a CAPTCHA, and says so."
           },
           {
-            "fr": "Dans le panneau, l'onglet « Navigateur de l'agent » montre sa page en direct ; vous cliquez « Prendre la main » et vous vous connectez.",
-            "en": "In the panel, the “Agent's browser” tab shows its page live; you click “Take over” and log in."
+            "fr": "Dans le panneau, l'onglet « Navigateur de l'agent » montre sa page en direct ; « Prendre la main » permet de se connecter.",
+            "en": "In the panel, the “Agent's browser” tab shows its page live; “Take over” allows logging in."
           },
           {
             "fr": "Pendant ce temps, ses actions sur le navigateur attendent ; ses autres outils continuent.",
             "en": "Meanwhile its browser actions wait; its other tools keep going."
           },
           {
-            "fr": "Vous rendez la main : l'action en attente repart, l'agent relit la page et continue. La connexion dure le temps de la conversation.",
-            "en": "You hand back control: the pending action resumes, the agent re-reads the page and carries on. The login lasts as long as the conversation."
+            "fr": "La main rendue, l'action en attente repart, l'agent relit la page et continue. La connexion dure le temps de la conversation.",
+            "en": "Once control is handed back, the pending action resumes, the agent re-reads the page and carries on. The login lasts as long as the conversation."
           }
         ],
         "limite": {
@@ -763,8 +763,8 @@
       {
         "id": "grist-voix",
         "titre": {
-          "fr": "Un lecteur de données, testé dans Chrome, bientôt à la voix",
-          "en": "A data reader, tested in Chrome, soon by voice"
+          "fr": "Un lecteur de données, testé dans Chrome",
+          "en": "A data reader, tested in Chrome"
         },
         "statut": "enPartie",
         "briques": [
@@ -791,8 +791,8 @@
             "en": "The Grist Reader is a creation on the pod: it opens a .grist document in the browser, without a Grist server."
           },
           {
-            "fr": "L'agent y ajoute un export CSV, le teste dans son Chrome sur le document d'exemple, puis vous le montre dans le panneau.",
-            "en": "The agent adds a CSV export to it, tests it in its Chrome on the sample document, then shows it to you in the panel."
+            "fr": "L'agent y ajoute un export CSV, le teste dans son Chrome sur le document d'exemple, puis le montre dans le panneau.",
+            "en": "The agent adds a CSV export to it, tests it in its Chrome on the sample document, then shows it in the panel."
           },
           {
             "fr": "Avec un connecteur Grist dans le pool, le même agent lit ou complète les tables d'un vrai document, par ses outils.",
@@ -837,8 +837,8 @@
           }
         ],
         "texte": {
-          "fr": "L'agent fabrique, vérifie lui-même son travail, puis vous le montre à côté du fil.",
-          "en": "The agent builds, checks its own work, then shows it to you next to the thread."
+          "fr": "L'agent fabrique, vérifie lui-même son travail, puis le montre à côté du fil.",
+          "en": "The agent builds, checks its own work, then shows it next to the thread."
         }
       },
       {
@@ -857,8 +857,8 @@
           }
         ],
         "texte": {
-          "fr": "Une veille qui tourne seule, dans un budget fixé, et dont les propositions attendent votre accord.",
-          "en": "A watch that runs on its own, within a set budget, whose proposals wait for your approval."
+          "fr": "Une veille qui tourne seule, dans un budget fixé, et dont les propositions attendent un accord.",
+          "en": "A watch that runs on its own, within a set budget, whose proposals wait for approval."
         }
       },
       {
@@ -881,8 +881,8 @@
           }
         ],
         "texte": {
-          "fr": "Une panne signalée, une réparation proposée, fusionnée par vous, et la trace de chaque geste.",
-          "en": "A failure reported, a repair proposed, merged by you, and a trace of every step."
+          "fr": "Une panne signalée, une réparation proposée puis fusionnée par la personne, et la trace de chaque geste.",
+          "en": "A failure reported, a repair proposed then merged by the person, and a trace of every step."
         }
       },
       {
@@ -901,8 +901,8 @@
           }
         ],
         "texte": {
-          "fr": "Demander où en sont vos projets, puis agir dans la même conversation, avec « Annuler » sur chaque carte.",
-          "en": "Ask where your projects stand, then act in the same conversation, with “Undo” on every card."
+          "fr": "Demander où en sont les projets, puis agir dans la même conversation, avec « Annuler » sur chaque carte.",
+          "en": "Ask where the projects stand, then act in the same conversation, with “Undo” on every card."
         }
       },
       {
@@ -961,8 +961,8 @@
           }
         ],
         "texte": {
-          "fr": "Vous et l'agent sur la même carte : lui par les outils du connecteur, vous à la main dans le bureau relayé.",
-          "en": "You and the agent on the same map: it through the connector's tools, you by hand in the relayed desktop."
+          "fr": "La personne et l'agent sur la même carte : lui par les outils du connecteur, elle à la main dans le bureau relayé.",
+          "en": "The person and the agent on the same map: the agent through the connector's tools, the person by hand in the relayed desktop."
         }
       },
       {
@@ -977,8 +977,8 @@
           }
         ],
         "texte": {
-          "fr": "Retrouver vos projets et vos conversations depuis un client Claude distant, après votre consentement.",
-          "en": "Reach your projects and conversations from a remote Claude client, after your consent."
+          "fr": "Retrouver projets et conversations depuis un client Claude distant, après consentement.",
+          "en": "Reach projects and conversations from a remote Claude client, after consent."
         }
       }
     ]
@@ -998,8 +998,8 @@
         "en": "The processes of an Atelier pod"
       },
       "vous": {
-        "fr": "Vous, dans le navigateur",
-        "en": "You, in the browser"
+        "fr": "La personne, dans le navigateur",
+        "en": "The person, in the browser"
       },
       "distant": {
         "fr": "Client Claude distant",
@@ -1010,8 +1010,8 @@
         "en": "Onyxia ingress"
       },
       "pod": {
-        "fr": "Votre pod SSPCloud · volume ~/work",
-        "en": "Your SSPCloud pod · ~/work volume"
+        "fr": "Le pod SSPCloud · volume ~/work",
+        "en": "The SSPCloud pod · ~/work volume"
       },
       "atelier": {
         "fr": "Atelier · interface, API, /mcp, VS Code",
@@ -1067,8 +1067,8 @@
           "en": "From the Onyxia catalogue"
         },
         "texte": {
-          "fr": "Le chemin normal. Ajoutez une fois ce dépôt de charts à votre Onyxia, lancez « Atelier » : le formulaire se remplit depuis votre profil (adresse, clé du modèle, identité git).",
-          "en": "The usual path. Add this chart repository to your Onyxia once, then launch “Atelier”: the form fills itself from your profile (address, model key, git identity)."
+          "fr": "Le chemin normal. Ce dépôt de charts s'ajoute une fois à Onyxia, puis « Atelier » se lance : le formulaire se remplit depuis le profil (adresse, clé du modèle, identité git).",
+          "en": "The usual path. This chart repository is added to Onyxia once, then “Atelier” is launched: the form fills itself from the profile (address, model key, git identity)."
         },
         "code": "{{pages}}",
         "note": {
@@ -1082,8 +1082,8 @@
           "en": "From a terminal"
         },
         "texte": {
-          "fr": "Depuis un service Onyxia lancé avec l'accès Kubernetes (rôle edit) : le script pose l'adresse, reprend votre identité git et lance helm.",
-          "en": "From an Onyxia service started with Kubernetes access (edit role): the script sets the address, reuses your git identity and runs helm."
+          "fr": "Depuis un service Onyxia lancé avec l'accès Kubernetes (rôle edit) : le script pose l'adresse, reprend l'identité git et lance helm.",
+          "en": "From an Onyxia service started with Kubernetes access (edit role): the script sets the address, reuses the git identity and runs helm."
         },
         "code": "curl -fsSL {{pages}}/install.sh | bash",
         "note": {
@@ -1124,8 +1124,8 @@
           "en": "One pod, one person"
         },
         "texte": {
-          "fr": "Qui ouvre l'Atelier peut exécuter du code sur le pod et lire ses secrets. Il n'a donc qu'une identité, la vôtre, gardée par la clé owner : l'ingress d'Onyxia n'ajoute pas d'authentification. Ne partagez ni la clé ni l'adresse.",
-          "en": "Whoever opens the Atelier can run code on the pod and read its secrets. So it has one identity, yours, guarded by the owner key: Onyxia's ingress adds no authentication. Share neither the key nor the address."
+          "fr": "Qui ouvre l'Atelier peut exécuter du code sur le pod et lire ses secrets. Il n'a donc qu'une identité, celle du propriétaire, gardée par la clé owner : l'ingress d'Onyxia n'ajoute pas d'authentification. Ni la clé ni l'adresse ne se partagent.",
+          "en": "Whoever opens the Atelier can run code on the pod and read its secrets. So it has one identity, the owner’s, guarded by the owner key: Onyxia's ingress adds no authentication. Neither the key nor the address should be shared."
         }
       },
       {
