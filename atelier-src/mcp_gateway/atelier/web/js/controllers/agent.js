@@ -4,6 +4,7 @@ import * as api from "../api.js?v=modal";
 import * as S from "../state.js";
 import { openModal } from "../ui/modal.js";
 import { ouvrirVariante } from "../ui/tool-variant.js";
+import { optionsDesProfils } from "../ui/profils.js";
 import {
   refreshAgentProfiles,
   refreshMcpOverview,
@@ -190,21 +191,7 @@ export function createAgentActions(ctx) {
 
   function profileOptions() {
     const profiles = state.mcpProfiles;
-    const opts = [{ value: "", label: "Outils de base seulement" }];
-    if (!profiles) return opts;
-    for (const p of profiles.org || []) {
-      opts.push({
-        value: `org:${p.id}`,
-        label: p.label || p.id,
-      });
-    }
-    for (const p of profiles.custom || []) {
-      opts.push({
-        value: `custom:${p.id}`,
-        label: p.label || p.id,
-      });
-    }
-    return opts;
+    return [{ value: "", label: "Outils de base seulement" }, ...optionsDesProfils(profiles)];
   }
 
   function projectOptions() {
