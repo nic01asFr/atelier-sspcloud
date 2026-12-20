@@ -143,6 +143,7 @@ async def relayer(
     taille_max: int | None = None,
     ping_s: float | None = PING_S_DEFAUT,
     unix_socket: str | None = None,
+    origine_amont: str | None = None,
     connexion: contextlib.AbstractContextManager[Any] | None = None,
 ) -> None:
     """Joint l'amont, accepte le client, relaie jusqu'à ce qu'un côté raccroche.
@@ -157,6 +158,9 @@ async def relayer(
       amont muet au-delà est coupé en 1011. None : pas de ping.
     - `unix_socket` : joindre l'amont par ce socket Unix ; `url_amont` ne
       fournit alors que le chemin, la requête et l'en-tête `Host`.
+    - `origine_amont` : l'`Origin` que reçoit l'amont (celle du client n'est jamais transmise).
+      `websockets` n'écrit cet en-tête que si on le lui demande ; certains amonts (KasmVNC derrière
+      nginx) refusent en 404 une poignée de main qui n'en porte pas. None : aucun, comme avant.
     - `connexion` : tenu ouvert de la première tentative vers l'amont à la
       fermeture des deux côtés — le compteur de connexions d'un superviseur,
       qui n'arrête pas un service tant qu'un client lui parle.
@@ -170,6 +174,7 @@ async def relayer(
             taille_max=taille_max,
             ping_s=ping_s,
             unix_socket=unix_socket,
+            origine_amont=origine_amont,
         )
 
 
@@ -182,6 +187,7 @@ async def _relayer(
     taille_max: int | None,
     ping_s: float | None,
     unix_socket: str | None,
+    origine_amont: str | None = None,
 ) -> None:
     demandes = sous_protocoles_demandes(client)
     options: dict[str, Any] = dict(
@@ -193,6 +199,8 @@ async def _relayer(
         compression=None,
         open_timeout=OUVERTURE_S,
     )
+    if origine_amont:
+        options["origin"] = websockets.Origin(origine_amont)
     try:
         if unix_socket:
             amont = await unix_connect(unix_socket, url_amont, **options)

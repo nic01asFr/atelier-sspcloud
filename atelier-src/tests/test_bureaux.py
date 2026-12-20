@@ -186,6 +186,22 @@ def service_du_namespace() -> Starlette:
         except WebSocketDisconnect:
             return
 
+    async def websockify_kasm(websocket: WebSocket) -> None:
+        """Comme KasmVNC derrière nginx : sans le sous-protocole `binary` ET sans un en-tête Origin, la poignée de main est refusée."""
+        origine = websocket.headers.get("origin")
+        demandes = websocket.scope.get("subprotocols") or []
+        if not jeton_recu(websocket) or origine is None or "binary" not in demandes:
+            await websocket.close(code=1008)
+            return
+        ORIGINES_VUES.append(origine)
+        await websocket.accept(subprotocol="binary")
+        try:
+            while True:
+                donnees = await websocket.receive_bytes()
+                await websocket.send_bytes(b"kasm:" + donnees)
+        except WebSocketDisconnect:
+            return
+
     async def websockify_libre(websocket: WebSocket) -> None:
         await websocket.accept()
         await websocket.send_bytes(b"RFB 003.008\n")
@@ -203,9 +219,14 @@ def service_du_namespace() -> Starlette:
             Route("/nu", nu),
             Route("/compresse", compresse),
             WebSocketRoute("/websockify", websockify),
+            WebSocketRoute("/kasm", websockify_kasm),
             WebSocketRoute("/libre", websockify_libre),
         ]
     )
+
+
+# Les `Origin` que l'amont de type KasmVNC a reçus.
+ORIGINES_VUES: list[str] = []
 
 
 # ── Montage : pool, hôte, sessions ─────────────────────────────────────
@@ -498,6 +519,26 @@ def test_le_websocket_du_bureau_est_relaye_avec_le_jeton_pose_cote_serveur(monte
             assert await ws.recv() == b"rfb:\x00\x01poignee"
 
     asyncio.run(scenario())
+
+
+def test_le_websocket_d_un_bureau_kasmvnc_recoit_un_origin_qui_est_le_sien(monte: Monte) -> None:
+    """KasmVNC (nginx devant) répond 404 à une poignée de main sans `Origin` : le relais en pose un, celui de l'amont.
+
+    Le navigateur envoie l'origine de l'Atelier ; elle est retirée (l'amont n'a pas à la voir), et rien ne la
+    remplaçait : `websockets` n'écrit `Origin` que si on le lui demande.
+    """
+    cookie = entrer_connecteur(monte, "blender")
+    ORIGINES_VUES.clear()
+
+    async def scenario() -> None:
+        async with _ws(monte, cookie, "/_services/blender/bureau/kasm", subprotocols=["binary"]) as ws:
+            assert ws.subprotocol == "binary"
+            await ws.send(b"\x01")
+            assert await ws.recv() == b"kasm:\x01"
+
+    asyncio.run(scenario())
+    assert ORIGINES_VUES == [monte.amont.base]  # le sien, jamais celui de l'Atelier
+    assert ATELIER not in ORIGINES_VUES
 
 
 def test_le_websocket_d_un_bureau_refuse_origine_session_et_autre_connecteur(monte: Monte) -> None:
