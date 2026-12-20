@@ -2989,23 +2989,6 @@ summary.connectors-sub {
     padding: 0.5rem 0.75rem 0.4rem;
   }
 
-  .app-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .app-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-tab {
-    flex: 0 0 auto;
-    font-size: var(--t-xs);
-    padding: 0.35rem 0.55rem;
-  }
-
   .view-code,
   .view-agent,
   .view-connecteurs,
@@ -4557,23 +4540,6 @@ button.session-face-link {
   display: none;
 }
 
-/* Sur mobile, la navigation défile : « À valider » et son badge restent
-   collés à droite, visibles sans défiler. */
-@media (max-width: 720px) {
-  .nav-tab-a-valider {
-    position: sticky;
-    right: 0;
-    z-index: 1;
-    order: 99;
-    background: var(--bg-sidebar);
-    box-shadow: -0.6rem 0 0.6rem var(--bg-sidebar);
-  }
-
-  .nav-tab-a-valider.active {
-    background: var(--bg-elev);
-  }
-}
-
 /* ── L'Assistant (vague 3, équipe A) ─────────────────────────────────────── */
 
 .assistant-reglage {
@@ -5812,26 +5778,6 @@ button.session-face-link[aria-expanded="true"] {
 /* ── Téléphone ──────────────────────────────────────────────────────── */
 
 @media (max-width: 720px) {
-  /* La navigation passe sous la marque, sur toute la largeur, et défile ;
-     « À valider » reste visible au bout. */
-  .shell-brand-row {
-    flex-wrap: wrap;
-    gap: var(--esp-1) var(--esp-3);
-  }
-
-  .shell-brand-row .app-nav {
-    order: 3;
-    flex: 1 0 100%;
-  }
-
-  #btn-logout {
-    margin-left: auto;
-  }
-
-  .nav-tab-a-valider {
-    box-shadow: -1.5rem 0 1rem var(--bg-sidebar);
-  }
-
   .thread,
   .composer {
     padding-left: var(--esp-3);
@@ -6529,4 +6475,223 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 .composer-tool-btn,
 .composer-mcp-btn {
   min-width: var(--cible);
+}
+
+/* ── La coque : la fenêtre commune du design system maison ───────────────
+   Une barre de 56 px (marque, nom, actions) ; un rail de sections à gauche,
+   icône et libellé ; le contenu. Sous 720 px le rail passe en bas, sous le
+   pouce. Cinq piliers (Code, Assistant, Agents, Connecteurs, Mémoire) ;
+   « À valider » et « Moi » (Journal, Réglages, Quitter) sont dans la barre.
+   Même gabarit que la fenêtre d'app de la référence (rail de 72 px, porté à
+   88 px : « Connecteurs » ne tient pas dans 72 px à 14 px). */
+
+.app-shell-head {
+  flex: 0 0 auto;
+  padding: 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+}
+
+.shell-brand-row {
+  gap: var(--esp-3);
+  height: 56px;
+  margin: 0;
+}
+
+.shell-brand-row .brand-sm {
+  flex: none;
+  margin: 0;
+  font: 700 var(--t-l) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.marque {
+  display: grid;
+  grid-template-columns: repeat(2, 7px);
+  gap: 2px;
+  flex: none;
+}
+
+.marque i {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--kit-accent);
+}
+
+.marque i:nth-child(4) {
+  background: var(--kit-alerte);
+}
+
+.entete-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  margin-left: auto;
+  flex: none;
+}
+
+.entete-affichage {
+  margin-left: 0;
+}
+
+.hub-corps {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.hub-vues {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: var(--esp-1);
+  width: 88px;
+  padding: var(--esp-2) var(--esp-1);
+  border-right: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+}
+
+.app-nav .nav-tab {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: var(--esp-2) 0;
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  font-weight: 500;
+  line-height: 1.2;
+  box-shadow: none;
+}
+
+.app-nav .nav-tab:hover {
+  background: var(--kit-surface-2);
+  color: var(--kit-texte);
+}
+
+.app-nav .nav-tab[aria-current="page"] {
+  background: var(--kit-accent-fond);
+  color: var(--kit-accent);
+  font-weight: 700;
+}
+
+.app-nav .icone {
+  font-size: 22px;
+}
+
+.nav-tab-a-valider,
+.zone-moi {
+  flex: none;
+}
+
+.nav-tab-moi {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+}
+
+.nav-tab-moi[aria-expanded="true"] {
+  background: var(--surface-active);
+  color: var(--texte-1);
+}
+
+.menu-deroulant {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  min-width: 13rem;
+  padding: var(--esp-1);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-2);
+  background: transparent;
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item.active {
+  background: var(--surface-active);
+}
+
+.menu-item.active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.menu-separateur {
+  width: 100%;
+  margin: var(--esp-1) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 721px) {
+  .hub.volet-replie .view-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hub.volet-replie .view-code.panneau-ouvert {
+    grid-template-columns: minmax(22rem, 1fr) minmax(320px, 46%);
+  }
+
+  .hub.volet-replie .shell-sidebar,
+  .hub.volet-replie .sidebar,
+  .hub.volet-replie .agent-sidebar {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Pas de panneau à replier : la colonne est déjà une page (liste, détail). */
+  #btn-volet {
+    display: none;
+  }
+
+  .app-shell-head {
+    padding: 0 var(--esp-3);
+  }
+
+  .shell-brand-row {
+    gap: var(--esp-2);
+  }
+
+  /* Le rail passe sous le contenu : cinq sections, tous les libellés visibles. */
+  .hub-corps {
+    flex-direction: column;
+  }
+
+  .app-nav {
+    flex-direction: row;
+    order: 2;
+    width: auto;
+    padding: 2px var(--esp-1) max(2px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--kit-bord);
+    border-right: 0;
+  }
+
+  .app-nav .nav-tab {
+    flex: 1 1 auto;
+    min-width: var(--cible);
+    min-height: 56px;
+    padding: var(--esp-1);
+  }
 }

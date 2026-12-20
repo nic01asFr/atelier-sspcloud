@@ -124,6 +124,7 @@ const IGNORES = new Set([
   ".panneau-outils .panneau-btn-texte",
   ".variante-table thead",
   ".plan-case", // un indicateur d'état, pas une cible
+  ".marque i", // un carré de la marque, décoratif (aria-hidden), pas une cible
 ]);
 const sousLaCible = [];
 for (const fichier of FEUILLES) {

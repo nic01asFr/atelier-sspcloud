@@ -71,6 +71,32 @@ l'opacité. Rien sous 14 px ; aucune cible sous 44 px (32 px pour une ligne dens
 dans `tests/js/maison.suite.mjs`). Un contrôle sans hauteur déclarée prend le plancher
 général de `app.css`.
 
+## La coque
+
+La coque suit la **fenêtre commune** du design system (fenêtre d'app de la
+référence) : une barre de 56 px, un rail de sections à gauche, le contenu.
+
+- **La barre** : le bouton du panneau de gauche, la marque (quatre carrés) et
+  « Atelier », puis à droite « À valider » avec son badge, Affichage (thème), la
+  cloche (notifications) et le menu « Moi » (Journal, Réglages, Quitter).
+- **Le rail** (`#app-nav`, 88 px au lieu des 72 px de la référence : « Connecteurs »
+  ne tient pas dans 72 px à 14 px) : les **cinq piliers** Code, Assistant, Agents,
+  Connecteurs, Mémoire, icône au-dessus du libellé, `aria-current="page"` sur le
+  pilier ouvert. Avec « Ouvrir l'Atelier sur l'Assistant », Assistant passe devant et
+  Code devient « Projets ».
+- Huit vues, toutes joignables ; `data-view` marque ce qui y mène. Thème et
+  notifications rejoindront Réglages quand celui-ci sera en sections.
+
+**Panneau de gauche.** Code, Assistant, Agents et Connecteurs ont une colonne
+de gauche ; le bouton de l'en-tête la replie et la déplie, et le choix est retenu
+sur l'appareil (`localStorage`, `atelier.volet-replie`) : il tient à la taille
+de l'écran, pas à la personne. Le bouton n'est montré que là où la colonne existe.
+
+**Téléphone (≤ 720 px).** Le rail passe sous le contenu, cinq sections dont tous les
+libellés restent visibles (chacune prend la place du sien, 56 px de haut) ;
+« À valider », la cloche, le thème et « Moi » restent en haut. La colonne de
+gauche est déjà une page (liste, puis détail) : pas de bouton de repli.
+
 ## Composants
 
 **Boutons.** `primary` (action principale, une par zone), `ghost btn-sm`
@@ -107,6 +133,13 @@ personne lui a donné d'un rendu à l'autre.
 `--ombre-2`. Ils se referment par Échap (le focus revient au bouton qui les a
 ouverts), par un clic ailleurs, ou par leur bouton (`aria-expanded`).
 
+**Menu déroulant** (`ui/menu-deroulant.js`, classe `.menu-deroulant`) : un bouton
+`aria-haspopup="menu"` et une liste de gestes `.menu-item` (`role="menuitem"`).
+Ouvert, le focus va au premier geste ; ↑ ↓ Début Fin se déplacent en boucle ; Échap
+referme et rend le focus au bouton ; Tab referme ; un clic sur un geste referme puis
+le laisse agir. Tout menu de gestes se bâtit ainsi, avec ce module : un panneau de
+réglages (cases, choix) reste un `.popover` de type dialogue.
+
 **États vides, chargement, erreur.** Vide : une phrase qui dit ce qui
 apparaîtra là, en texte courant, alignée à gauche. Chargement de plus de
 200 ms : squelette (`.fil-squelette`) ou ligne « Lecture de … ». Erreur : dite
@@ -134,13 +167,14 @@ bloque, message dans le fil pour ce qui concerne un tour.
 |---|---|
 | `/` | aller au composeur (hors d'un champ de saisie) |
 | `Alt+N` | nouvelle conversation (Code ou Assistant) |
-| `Échap` | refermer le panneau ou le menu ouvert (« Affichage », « Détails techniques ») |
+| `Échap` | refermer le panneau ou le menu ouvert (« Affichage », « Détails techniques », « Moi ») |
+| `↓` sur un bouton de menu | ouvrir le menu ; `↑` `↓` `Début` `Fin` s'y déplacent |
 | `Entrée` / `Maj+Entrée` | envoyer / aller à la ligne, dans le composeur |
 | `Entrée` / `Espace` | activer une ligne ou une carte ayant le focus |
 
 Focus visible au clavier (`:focus-visible`, anneau de 3 px en `--focus` avec un liseré
 de la couleur du fond, comme le kit), jamais à la souris.
-Cibles de 28 px au moins, 40 px au doigt. Contraste AA : n'employer que les
+Cibles de 44 px (32 px pour une ligne dense). Contraste AA : n'employer que les
 jetons de texte. `prefers-reduced-motion` coupe les animations. Qui parle
 dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant »).
 
@@ -151,8 +185,10 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 - De 721 à 1280 px avec le panneau ouvert : la liste des conversations se
   retire, fil et panneau se partagent l'écran ; tout niveau accepte de se
   réduire (`min-width: 0`).
-- Téléphone (≤ 720 px) : navigation sur sa propre ligne, défilante ; bascule
-  liste / détail ; le panneau en feuille plein écran.
+- Téléphone (≤ 720 px) : rail en bas ; bascule liste / détail ;
+  le panneau en feuille plein écran.
+- Panneau de gauche replié (≥ 721 px) : la page prend toute la largeur ; avec le
+  panneau d'applications ouvert, le fil et lui se partagent l'écran.
 
 ## Réservé
 

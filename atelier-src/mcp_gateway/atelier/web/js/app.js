@@ -7,7 +7,7 @@ import { readQuery, writeQuery as writeQueryState } from "./core/router.js";
 import { bindContextMenu } from "./ui/context-menu.js";
 import { bindModal } from "./ui/modal.js?v=modal2";
 import { refreshMcpOverview, refreshPiloteOverview } from "./services/catalog.js";
-import { createShellView } from "./views/shell.js?v=vague3";
+import { createShellView } from "./views/shell.js?v=coque";
 import { createCodeTreeView } from "./views/code-tree.js";
 import { createCodeChatView } from "./views/code-chat.js";
 import { createConnectorsView } from "./views/connectors.js?v=modal";
@@ -36,6 +36,8 @@ import { createComposerInputController } from "./controllers/composer-input.js";
 import { createAuthController } from "./controllers/auth.js";
 import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
+import { createVolet } from "./controllers/volet.js";
+import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
 import { surveillerLaVersion, afficherLaBanniere } from "./services/version-interface.js";
@@ -53,8 +55,11 @@ function createApp() {
   let chat = null;
   // La veille des exécutions naît après les contrôleurs qu'elle relit.
   let veilleDesExecutions = null;
+  // Le panneau de gauche naît plus bas ; le rendu le sollicite dès qu'il existe.
+  let volet = null;
   const render = () => {
     shell.renderApp();
+    volet?.appliquer();
     // Hors du fil : le panneau et les échanges ne se redessinent que dans
     // ce qui change, et ne recréent jamais un cadre ouvert.
     ctx.views.panneau?.renderPanneau();
@@ -294,6 +299,10 @@ function createApp() {
     },
   });
 
+  // Le panneau de gauche se replie ; le menu « Moi » porte Journal, Réglages et la sortie.
+  volet = createVolet({ vue: () => S.vueAffichee(state) });
+  const menuMoi = createMenuDeroulant({ idBouton: "btn-moi", idMenu: "moi", idZone: "moi-zone" });
+
   const auth = createAuthController({
     state,
     render,
@@ -471,7 +480,7 @@ function createApp() {
         $("composer").requestSubmit();
       }
     });
-    for (const btn of $("app-nav").querySelectorAll("[data-view]")) {
+    for (const btn of document.querySelectorAll("#hub [data-view]")) {
       btn.addEventListener("click", () =>
         navigateView(btn.getAttribute("data-view"))
       );
@@ -480,6 +489,8 @@ function createApp() {
     bindContextMenu(state);
     reglagesFil.bind();
     theme.bind();
+    volet.bind();
+    menuMoi.bind();
     notifications.bind();
     installerRaccourcis({
       state,
@@ -490,6 +501,7 @@ function createApp() {
         reglagesFil.fermer({ rendreLeFocus: true });
         theme.fermer({ rendreLeFocus: true });
         notifications.fermer({ rendreLeFocus: true });
+        menuMoi.fermer({ rendreLeFocus: true });
       },
     });
   }

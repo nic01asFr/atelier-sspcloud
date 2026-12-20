@@ -159,7 +159,9 @@ ${S.sessionMetaLine(s)}`;
     const accueil = state.meta?.ui?.accueil_assistant === true;
     const code = nav.querySelector('[data-view="code"]');
     const assistant = nav.querySelector('[data-view="assistant"]');
-    if (code) code.textContent = accueil ? "Projets" : "Code";
+    // Le libellé est dans un `.nav-lib` quand le bouton porte une icône.
+    const libelle = code?.querySelector?.(".nav-lib") || code;
+    if (libelle) libelle.textContent = accueil ? "Projets" : "Code";
     if (typeof nav.insertBefore !== "function" || !assistant?.parentNode) return;
     if (accueil && assistant && nav.firstElementChild !== assistant) nav.insertBefore(assistant, nav.firstElementChild);
     if (!accueil && assistant && code && code.nextElementSibling !== assistant) code.after(assistant);

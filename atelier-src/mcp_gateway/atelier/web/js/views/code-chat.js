@@ -610,7 +610,7 @@ const BAS_DU_FIL = 1e9;
       !!input?.value.trim() || (state.composerAttachments?.length > 0);
     if (input) {
       input.disabled = !canSend;
-      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message Claude Code…";
+      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message…";
     }
     if (send) {
       send.disabled = !canSend || !hasContent;

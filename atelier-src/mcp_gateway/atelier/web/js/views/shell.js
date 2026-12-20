@@ -4,6 +4,9 @@ import * as S from "../state.js";
 import { $, showBanner } from "../core/dom.js";
 import { rendreBadge } from "./a-valider.js";
 
+/** Les vues qu'on ouvre depuis le menu « Moi ». */
+const VUES_DE_MOI = ["journal", "reglages"];
+
 const VIEW_IDS = {
   code: "view-code",
   assistant: "view-assistant",
@@ -33,10 +36,17 @@ export function createShellView(ctx) {
     const nav = $("app-nav");
     if (!nav) return;
     const affichee = S.vueAffichee(state);
-    for (const btn of nav.querySelectorAll("[data-view]")) {
+    // Les piliers (le rail), « À valider » et les gestes du menu « Moi » (la
+    // barre) portent tous `data-view` : ils ne sont pas tous dans `#app-nav`.
+    const racine = document.getElementById("hub") || nav;
+    for (const btn of racine.querySelectorAll("[data-view]")) {
       const v = btn.getAttribute("data-view");
       btn.classList.toggle("active", v === affichee);
+      if (v === affichee) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
     }
+    // « Moi » est actif quand on est dans l'un de ses gestes.
+    $("btn-moi")?.classList.toggle("active", VUES_DE_MOI.includes(affichee));
     ctx.views.assistant?.renderNav?.(nav);
     renderBadge();
   }
