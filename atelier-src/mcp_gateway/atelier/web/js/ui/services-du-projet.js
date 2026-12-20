@@ -1,5 +1,5 @@
 /**
- * La liste « Services du projet » : ce que l'agent reçoit, pas seulement ce
+ * La liste « Connecteurs du projet » : ce que l'agent reçoit, pas seulement ce
  * qu'on a coché.
  *
  * Le service distingue le choix (`active`) de la livraison (`distribue`). Un
