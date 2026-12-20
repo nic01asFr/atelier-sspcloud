@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Sequence
 from typing import Any
 
@@ -219,6 +220,7 @@ async def _relayer(
 
     # Qui a raccroché, et avec quel code : c'est ce qu'on rend à l'autre.
     fin: dict[str, Any] = {}
+    debut = time.monotonic()
 
     async def vers_amont() -> None:
         try:
@@ -270,6 +272,15 @@ async def _relayer(
     finally:
         code = _code_transmissible(fin.get("code"))
         raison = str(fin.get("raison") or "")[:120]
+        # Une liaison qui tombe doit dire qui a raccroché, avec quel code et après combien de temps.
+        log.info(
+            "%s : fermé côté %s (code %s%s) après %.0f s",
+            journal,
+            fin.get("cote") or "relais",
+            code,
+            f", {raison}" if raison else "",
+            time.monotonic() - debut,
+        )
         try:
             await amont.close(code=code, reason=raison)
         except Exception:  # noqa: BLE001 — déjà fermé
