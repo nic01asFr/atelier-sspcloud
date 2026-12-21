@@ -42,7 +42,13 @@ export function createFicheProjet(ctx) {
           : null,
       creations:
         apps.status === "fulfilled"
-          ? (apps.value.artefacts || []).map((a) => ({ nom: a.nom || a.name || a.id || "", etat: a.etat || a.state || "" }))
+          ? (apps.value.artefacts || []).map((a) => ({
+              nom: a.nom || "",
+              titre: a.titre || "",
+              etat: a.etat || "",
+              mode: a.mode || "",
+              ouvrir: apps.value.expose ? a.ouvrir || "" : "",
+            }))
           : null,
     };
     if (state.ficheProjet === slug) render();
