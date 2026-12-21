@@ -3690,12 +3690,15 @@ button.session-face-link {
   margin-bottom: 0.4rem;
 }
 
+/* Une fiche : le nom sur toute la largeur, ce qu'on en sait dessous, puis ses
+   gestes. Le panneau est une colonne étroite : nom et gestes côte à côte
+   écrasaient le nom (« Tabl… ») et coupaient l'état. */
 .apps-ligne {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 0.15rem 0.75rem;
-  padding: 0.55rem 0;
+  gap: 0.2rem;
+  padding: var(--esp-3) 0;
   border-top: 1px solid var(--line);
 }
 
@@ -3703,9 +3706,7 @@ button.session-face-link {
   grid-column: 1;
   min-width: 0;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Ce qu'on en sait, sous le nom : état, mode, auteur — séparés, pas alignés en colonnes. */
@@ -3713,23 +3714,19 @@ button.session-face-link {
   grid-column: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.5rem;
+  align-items: center;
+  gap: 0.15rem var(--esp-3);
   color: var(--muted);
   font-size: var(--t-xs);
 }
 
-.apps-meta > * + *::before {
-  content: "·";
-  margin-right: 0.5rem;
-}
-
 .apps-gestes {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-column: 1;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.25rem;
+  justify-content: flex-start;
+  gap: var(--esp-2);
+  margin-top: var(--esp-1);
 }
 
 /* Les gestes d'une fiche sont des boutons, pas du texte : « Montrer » en tête. */
@@ -3748,6 +3745,14 @@ button.session-face-link {
 
 .apps-etat {
   color: var(--muted);
+}
+
+/* L'état d'une création est un mot dans une pastille : jamais la couleur seule. */
+.apps-meta .apps-etat {
+  padding: 0 var(--esp-2);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 600;
 }
 
 .apps-etat-pret {
@@ -3842,6 +3847,8 @@ button.session-face-link {
   gap: 0.25rem;
   flex: 0 1 auto;
   min-width: 0;
+  /* Le défilement coupe tout ce qui dépasse : de la place pour l'anneau du focus. */
+  padding: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -3871,6 +3878,7 @@ button.session-face-link {
   color: var(--muted);
   font: inherit;
   font-size: 0.875rem;
+  min-height: var(--cible);
   padding: 0.3rem 0.6rem;
   cursor: pointer;
 }
@@ -3893,9 +3901,9 @@ button.session-face-link {
 .panneau-onglet-fermer {
   display: inline-grid;
   place-items: center;
-  width: 1.4rem;
-  height: 1.4rem;
-  margin-right: 0.2rem;
+  width: var(--cible);
+  height: var(--cible);
+  margin-right: 0;
   padding: 0;
   background: transparent;
   border: 0;
@@ -3920,7 +3928,7 @@ button.session-face-link {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  min-height: 2rem;
+  min-height: var(--cible);
   font-size: 0.875rem;
 }
 
@@ -3932,9 +3940,9 @@ button.session-face-link {
   display: inline-grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  min-width: 2rem;
+  width: var(--cible);
+  height: var(--cible);
+  min-width: var(--cible);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -3981,6 +3989,19 @@ button.session-face-link {
   background: var(--cadre-app-fond);
 }
 
+/* « Ouverture… » : sous les yeux tant que la page de l'onglet charge. */
+.panneau-chargement {
+  position: absolute;
+  top: var(--esp-4);
+  right: 0;
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+
 .panneau-corps:empty {
   background: transparent;
 }
@@ -4010,7 +4031,7 @@ button.session-face-link {
   }
 
   .panneau-btn {
-    min-height: 2.5rem;
+    min-height: var(--cible);
   }
 
   /* Sur un téléphone, les gestes de la barre d'outils ne gardent que leur
@@ -4024,15 +4045,15 @@ button.session-face-link {
   }
 
   .panneau-outils .panneau-btn {
-    min-width: 2.5rem;
+    min-width: var(--cible);
     justify-content: center;
     font-size: 1.1rem;
   }
 
   .panneau-ajouter,
   .panneau-onglet-fermer {
-    width: 2.5rem;
-    height: 2.5rem;
+    width: var(--cible);
+    height: var(--cible);
   }
 }
 
@@ -4918,7 +4939,7 @@ button:disabled {
 }
 
 .session-row {
-  grid-template-columns: minmax(0, 1fr) 28px;
+  grid-template-columns: minmax(0, 1fr) var(--cible);
   gap: 2px;
 }
 
@@ -5814,7 +5835,7 @@ button.session-face-link[aria-expanded="true"] {
   .composer #btn-send,
   .composer-stop {
     flex: none;
-    min-height: 2.5rem;
+    min-height: var(--cible);
     padding: 0 1.1rem;
   }
 
@@ -6478,12 +6499,14 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 /* ── La coque : la fenêtre commune du design system maison ───────────────
-   Une barre de 56 px (marque, nom, actions) ; un rail de sections à gauche,
-   icône et libellé ; le contenu. Sous 720 px le rail passe en bas, sous le
-   pouce. Cinq piliers (Code, Assistant, Agents, Connecteurs, Mémoire) ;
-   « À valider » et « Moi » (Journal, Réglages, Quitter) sont dans la barre.
-   Même gabarit que la fenêtre d'app de la référence (rail de 72 px, porté à
-   88 px : « Connecteurs » ne tient pas dans 72 px à 14 px). */
+   Une barre de 56 px : la marque, les cinq piliers (Code, Assistant, Agents,
+   Connecteurs, Mémoire), puis « À traiter » et « Moi » (Journal, Réglages,
+   Quitter) ; le contenu prend toute la largeur dessous. Les piliers étaient un
+   rail de 88 px à gauche : la barre libère cette colonne pour le travail.
+   Quand la fenêtre se resserre, les piliers inactifs ne gardent que leur icône
+   (leur nom reste en infobulle et pour les lecteurs d'écran), puis la marque
+   perd son nom. Sous 720 px ils passent en bas, sous le pouce, avec tous leurs
+   libellés. */
 
 .app-shell-head {
   flex: 0 0 auto;
@@ -6551,25 +6574,29 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 .app-nav {
   display: flex;
-  flex: none;
-  flex-direction: column;
+  flex: 1 1 auto;
+  flex-direction: row;
   flex-wrap: nowrap;
+  align-items: center;
   gap: var(--esp-1);
-  width: 88px;
-  padding: var(--esp-2) var(--esp-1);
-  border-right: 1px solid var(--kit-bord);
-  background: var(--kit-surface);
+  min-width: 0;
+  padding: 0;
+  margin-left: var(--esp-2);
+  border: 0;
+  background: transparent;
 }
 
 .app-nav .nav-tab {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  padding: var(--esp-2) 0;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
   border: 0;
   border-radius: var(--rayon-moyen);
   color: var(--texte-2);
-  font-size: var(--t-s);
+  font-size: var(--t-m);
   font-weight: 500;
   line-height: 1.2;
   box-shadow: none;
@@ -6587,7 +6614,30 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 .app-nav .icone {
-  font-size: 22px;
+  font-size: 20px;
+}
+
+/* Fenêtre resserrée : seul le pilier actif garde son nom. */
+@media (max-width: 1100px) and (min-width: 721px) {
+  .app-nav .nav-tab:not([aria-current="page"]) .nav-lib {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app-nav .nav-tab:not([aria-current="page"]) {
+    padding: 0;
+    min-width: var(--cible);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .shell-brand-row .brand-sm {
+    display: none;
+  }
 }
 
 .nav-tab-a-valider,
@@ -6674,25 +6724,34 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     gap: var(--esp-2);
   }
 
-  /* Le rail passe sous le contenu : cinq sections, tous les libellés visibles. */
-  .hub-corps {
-    flex-direction: column;
-  }
-
+  /* Les piliers passent en bas, sous le pouce : cinq sections, tous les
+     libellés visibles. La barre est fixe ; le contenu lui laisse sa hauteur. */
   .app-nav {
-    flex-direction: row;
-    order: 2;
-    width: auto;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    margin: 0;
     padding: 2px var(--esp-1) max(2px, env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--kit-bord);
-    border-right: 0;
+    background: var(--kit-surface);
+  }
+
+  .hub-corps {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   }
 
   .app-nav .nav-tab {
-    flex: 1 1 auto;
+    display: grid;
+    flex: 1 1 0;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
     min-width: var(--cible);
     min-height: 56px;
     padding: var(--esp-1);
+    font-size: var(--t-s);
   }
 }
 
@@ -6765,29 +6824,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     width: var(--cible);
   }
 
-  /* Pièce jointe, connecteurs et « Envoyer » ; puis la rupture ; puis les réglages. */
-  .composer .composer-input-footer .composer-actions {
-    order: 1;
-  }
-
-  .composer .composer-input-footer::after {
-    content: "";
-    order: 2;
-    flex: 0 0 100%;
-    height: 0;
-  }
-
-  .composer .composer-input-footer .composer-mode {
-    order: 3;
-    flex: 1 1 0;
-    max-width: none;
-    font-size: var(--t-s);
-  }
-
-  .composer .composer-input-footer .composer-mode-projet {
-    order: 4;
-    flex: 1 0 100%;
-  }
+  /* Les pastilles du composeur se réduisent à leur icône : voir plus bas. */
 }
 
 /* ── La barre de la conversation ─────────────────────────────────────────
@@ -7380,3 +7417,191 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   gap: var(--esp-2);
 }
 
+
+/* ── Le modèle et le mode : deux pastilles, chacune avec sa fenêtre de choix ──
+   Comme « Connecteurs » : une icône, la valeur, un chevron. Deux sélecteurs
+   permanents répétaient « par défaut » et prenaient une rangée ; la valeur ne
+   se dit plus qu'une fois, et chaque option s'explique dans sa fenêtre. Sur
+   téléphone, la pastille se réduit à son icône (sauf « sans garde-fou »). */
+
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+}
+
+.composer-chip-texte {
+  max-width: 11rem;
+  overflow: hidden;
+  font-size: var(--t-m);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-code.panneau-ouvert .composer-chip-texte {
+  max-width: 7rem;
+}
+
+/* Le fil rétréci par le panneau : une pastille à sa valeur par défaut ne garde
+   que son icône (la valeur est dans l'infobulle) ; un choix fait se lit encore. */
+.view-code.panneau-ouvert .composer-chip-defaut {
+  width: var(--cible);
+  padding: 0;
+}
+
+.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-texte,
+.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-chevron {
+  display: none;
+}
+
+/* « Connecteurs » de même : l'icône et le nombre de connecteurs actifs suffisent. */
+.view-code.panneau-ouvert .composer-mcp-btn-texte {
+  display: none;
+}
+
+.view-code.panneau-ouvert .composer-mcp-btn {
+  width: var(--cible);
+  padding: 0;
+}
+
+.composer-chip-chevron {
+  display: inline-flex;
+  font-size: 0.9rem;
+  opacity: 0.7;
+}
+
+.composer-chip-danger,
+.composer-chip-danger:hover:not(:disabled),
+.composer-chip-danger[aria-expanded="true"] {
+  border-color: var(--erreur);
+  color: var(--erreur-texte);
+}
+
+.composer-choix {
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 18rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  max-height: min(28rem, 60vh);
+  overflow-y: auto;
+  padding: var(--esp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-moyen);
+  background: var(--bg);
+  box-shadow: var(--ombre-2);
+}
+
+.composer-choix[hidden] {
+  display: none;
+}
+
+.choix-tete {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3) 0;
+  font-weight: 700;
+}
+
+.choix-note {
+  margin: 0;
+  padding: 0 var(--esp-3) var(--esp-2);
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-groupe + .choix-groupe {
+  margin-top: var(--esp-1);
+  padding-top: var(--esp-1);
+  border-top: 1px solid var(--line);
+}
+
+.choix-groupe-titre {
+  margin: 0;
+  padding: var(--esp-1) var(--esp-3);
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 600;
+}
+
+.choix-item {
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.choix-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.choix-titre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.choix-aide {
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-coche {
+  flex: none;
+  width: 1.25rem;
+  color: var(--kit-accent);
+}
+
+.choix-item[aria-checked="true"] {
+  background: var(--kit-accent-fond);
+}
+
+.choix-item-danger .choix-titre {
+  color: var(--erreur-texte);
+}
+
+.choix-pied .choix-titre {
+  font-weight: 500;
+}
+
+/* Téléphone : pièce jointe, connecteurs, modèle et mode ne gardent que leur icône
+   (la valeur est dans l'infobulle et le nom du bouton), « Envoyer » à droite ; la
+   fenêtre devient une feuille, au-dessus de la barre des piliers. */
+@media (max-width: 720px) {
+  .composer-chip-texte,
+  .composer-chip-chevron {
+    display: none;
+  }
+
+  .composer-chip {
+    width: var(--cible);
+    padding: 0;
+  }
+
+  /* Sans garde-fou se lit toujours : le mot reste, la couleur ne suffit pas. */
+  .composer-chip-danger {
+    width: auto;
+    padding: 0 var(--esp-3);
+  }
+
+  .composer-chip-danger .composer-chip-texte {
+    display: inline;
+  }
+
+  .composer-choix {
+    position: fixed;
+    right: var(--esp-2);
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--esp-2));
+    left: var(--esp-2);
+    min-width: 0;
+    max-width: none;
+    max-height: 60vh;
+  }
+}

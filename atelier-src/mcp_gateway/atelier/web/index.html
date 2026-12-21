@@ -43,6 +43,13 @@
         <button type="button" id="btn-volet" class="icon-btn" aria-expanded="true" aria-label="Replier le panneau de gauche" title="Replier le panneau de gauche" hidden><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></span></button>
         <span class="marque" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <p class="brand-sm">Atelier</p>
+        <nav id="app-nav" class="app-nav" aria-label="Navigation principale">
+          <button type="button" class="nav-tab" data-view="code"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 8 4 4-4 4"/><path d="M12 17h7"/></svg></span><span class="nav-lib">Code</span></button>
+          <button type="button" class="nav-tab" data-view="assistant"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><span class="nav-lib">Assistant</span></button>
+          <button type="button" class="nav-tab" data-view="agent"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg></span><span class="nav-lib">Agents</span></button>
+          <button type="button" class="nav-tab" data-view="connecteurs"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5"/><path d="M15 3v5"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/></svg></span><span class="nav-lib">Connecteurs</span></button>
+          <button type="button" class="nav-tab" data-view="memoire"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></span><span class="nav-lib">Mémoire</span></button>
+        </nav>
         <div class="entete-actions">
         <button type="button" class="nav-tab nav-tab-a-valider" data-view="a-valider">À traiter <span id="nav-badge-a-valider" class="nav-badge" hidden></span></button>
         <div id="affichage-zone" class="reglages-fil-zone entete-affichage">
@@ -78,13 +85,6 @@
       </div>
     </header>
     <div class="hub-corps">
-      <nav id="app-nav" class="app-nav" aria-label="Navigation principale">
-        <button type="button" class="nav-tab" data-view="code"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 8 4 4-4 4"/><path d="M12 17h7"/></svg></span><span class="nav-lib">Code</span></button>
-        <button type="button" class="nav-tab" data-view="assistant"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><span class="nav-lib">Assistant</span></button>
-        <button type="button" class="nav-tab" data-view="agent"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg></span><span class="nav-lib">Agents</span></button>
-        <button type="button" class="nav-tab" data-view="connecteurs"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5"/><path d="M15 3v5"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/></svg></span><span class="nav-lib">Connecteurs</span></button>
-        <button type="button" class="nav-tab" data-view="memoire"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></span><span class="nav-lib">Mémoire</span></button>
-      </nav>
       <div class="hub-vues">
 
     <div id="view-code" class="view view-shell view-code shell-mode-list">
@@ -136,20 +136,27 @@
                     <span id="composer-mcp-badge" class="composer-mcp-badge" hidden></span>
                   </button>
                 </div>
-                <select id="composer-model" class="composer-mode composer-model" disabled title="Le modèle de cette conversation. S’applique aux tours à venir." aria-label="Modèle">
-                  <option value="">Modèle par défaut</option>
-                </select>
-                <select id="composer-mode" class="composer-mode" disabled title="Comment l’agent travaille dans ce fil — le même mode dans VS Code et au terminal" aria-label="Mode de travail">
-                  <option value="">Défaut du projet</option>
-                  <option value="plan">Plan · ne modifie rien</option>
-                  <option value="default">Demande · chaque geste</option>
-                  <option value="acceptEdits">Édite · demande le reste</option>
-                  <!-- Quatre modes, les mêmes partout (docs/vision/profils-acces.md).
-                       Plus de mode « auto » : il repose sur un classifieur que la
-                       passerelle LLM du pod ne sert pas. -->
-                  <option value="bypassPermissions">Sans garde-fou</option>
-                </select>
-                <button type="button" id="btn-mode-projet" class="composer-mode-projet" hidden title="Faire de ce mode le défaut du projet, pour ses conversations sans choix propre">Retenir pour le projet</button>
+                <!-- Le modèle et le mode de travail : deux pastilles comme « Connecteurs »,
+                     chacune avec sa fenêtre de choix (js/ui/reglages-du-message.js,
+                     js/ui/menu-de-choix.js). Quatre modes, les mêmes partout
+                     (docs/vision/profils-acces.md) ; pas de mode « auto », qui repose sur
+                     un classifieur que la passerelle LLM du pod ne sert pas. -->
+                <div id="composer-modele-zone" class="composer-mcp-anchor composer-reglage-zone">
+                  <button type="button" id="btn-composer-modele" class="composer-mcp-btn composer-chip" hidden aria-expanded="false" aria-haspopup="menu" aria-controls="composer-modele-menu" title="Le modèle de cette conversation. S’applique aux tours à venir." aria-label="Modèle">
+                    <span class="composer-mcp-btn-icon" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></svg></span>
+                    <span id="composer-modele-texte" class="composer-mcp-btn-texte composer-chip-texte">Modèle par défaut</span>
+                    <span class="composer-chip-chevron" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+                  </button>
+                  <div id="composer-modele-menu" class="composer-choix" role="menu" aria-label="Modèle" hidden></div>
+                </div>
+                <div id="composer-mode-zone" class="composer-mcp-anchor composer-reglage-zone">
+                  <button type="button" id="btn-composer-mode" class="composer-mcp-btn composer-chip" hidden aria-expanded="false" aria-haspopup="menu" aria-controls="composer-mode-menu" title="Comment l’agent travaille dans ce fil — le même mode dans VS Code et au terminal" aria-label="Mode de travail">
+                    <span class="composer-mcp-btn-icon" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+                    <span id="composer-mode-texte" class="composer-mcp-btn-texte composer-chip-texte">Défaut du projet</span>
+                    <span class="composer-chip-chevron" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+                  </button>
+                  <div id="composer-mode-menu" class="composer-choix" role="menu" aria-label="Mode de travail" hidden></div>
+                </div>
                 <div class="composer-actions">
                   <!-- Emplacement réservé au futur bouton micro (dictée), à gauche
                        d'« Envoyer » : même gabarit que la pièce jointe

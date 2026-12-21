@@ -8,6 +8,8 @@ import { $ } from "../core/dom.js";
 import { appendMessageBody, replierLesResultats, texteDeLaReponse } from "../ui/message-render.js";
 import { icone } from "../ui/icones.js";
 import { construireAccueil } from "../ui/accueil.js";
+import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
+import { groupesDesModeles, optionsDuMode, pastilleDuMode, pastilleDuModele } from "../ui/reglages-du-message.js";
 import { construireFiche } from "../ui/fiche-projet.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
@@ -673,40 +675,10 @@ const BAS_DU_FIL = 1e9;
     if (attach) attach.disabled = !peutJoindre;
     if (attachInput) attachInput.disabled = !peutJoindre;
 
-    // Le modèle appartient à la conversation, comme `/model` dans Claude Code :
-    // il se choisit avant le premier message (il vaut dès le premier tour) et
-    // se change ensuite, pour les tours à venir.
-    const modele = $("composer-model");
-    if (modele) {
-      const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
-      const valeur = state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
-      composerInput?.remplirLesModeles?.(modele, valeur);
-      modele.disabled = !sessionReady || state.busy;
-      modele.hidden = !sessionReady;
-    }
-
-    // Le mode de travail appartient à la conversation. Il se choisit aussi
-    // avant le premier message (lot H : il n'apparaissait qu'après) ; il est
-    // alors posé sur la conversation dès qu'elle naît. Il ne vaut que pour les
-    // tours à venir, ce que dit l'infobulle.
-    const mode = $("composer-mode");
-    if (mode) {
-      // L'Assistant n'a pas de projet : son défaut ne s'appelle pas ainsi.
-      const premier = mode.options?.[0];
-      const ditDefaut = S.estAssistant(state) ? "Mode par défaut" : "Défaut du projet";
-      if (premier && premier.textContent !== ditDefaut) premier.textContent = ditDefaut;
-      const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
-      mode.disabled = !sessionReady || state.busy;
-      mode.hidden = !sessionReady;
-      const valeur = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
-      if (mode.value !== valeur) mode.value = valeur;
-      mode.title = valeur === "plan"
-        ? "Plan — l’agent réfléchit et propose, sans rien modifier. S’applique aux tours à venir."
-        : valeur === "bypassPermissions"
-          ? "Sans garde-fou — l’agent agit sans rien demander, y compris hors du projet. Vaut aussi dans VS Code et au terminal."
-          : "Comment l’agent travaille dans ce fil — le même mode dans VS Code et au terminal. S’applique aux tours à venir.";
-      mode.classList.toggle("composer-mode-danger", valeur === "bypassPermissions");
-    }
+    // Le modèle et le mode appartiennent à la conversation. Ils se choisissent
+    // avant le premier message (ils valent dès le premier tour, la conversation
+    // naît avec eux) et se changent ensuite, pour les tours à venir.
+    renderReglagesDuMessage(sessionReady);
     // Ce que vaut le changement de mode : n'est dit que pour la conversation
     // où on l'a fait, et tant qu'on y reste.
     const mp = state.modeProcessus;
@@ -714,14 +686,74 @@ const BAS_DU_FIL = 1e9;
       $("composer-mode-note"),
       sessionReady && mp && mp.sessionId === state.sessionId ? mp.note : null
     );
-    const modeProjet = $("btn-mode-projet");
-    if (modeProjet) {
-      const valeurMode = $("composer-mode")?.value || "";
-      modeProjet.hidden = !sessionReady || !valeurMode;
-      modeProjet.disabled = state.busy;
-    }
     composerInput?.syncGrow?.();
     composerInput?.renderAttachments?.();
+  }
+
+  /**
+   * Les deux pastilles du composeur, avec leur fenêtre de choix. Une fenêtre
+   * n'est reconstruite que si ce qu'elle montre a changé : un rendu pendant
+   * qu'elle est ouverte ne doit pas lui faire perdre le focus.
+   */
+  function renderReglagesDuMessage(sessionReady) {
+    const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
+    const modele = state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
+    const mode = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
+    const assistant = S.estAssistant(state);
+    composerInput?.chargerLesModeles?.();
+    const occupe = !!state.busy;
+
+    const pm = pastilleDuModele({ modele, catalogue: state.modelsCatalog });
+    poserUnePastille("modele", { texte: pm.texte, titre: pm.titre, visible: sessionReady, occupe, danger: false, defaut: !modele });
+    const menuModele = $("composer-modele-menu");
+    if (menuModele) {
+      const spec = { titre: "Modèle", note: "S'applique aux tours à venir.", groupes: groupesDesModeles(state.modelsCatalog, modele), valeur: modele, pied: [] };
+      if (menuModele.dataset.empreinte !== empreinteDuMenu(spec)) {
+        rendreMenuDeChoix(menuModele, { ...spec, choisir: (v) => composerInput?.appliquerModele?.(v) });
+        menuModele.dataset.empreinte = empreinteDuMenu(spec);
+      }
+    }
+
+    const pd = pastilleDuMode({ mode, assistant });
+    poserUnePastille("mode", { texte: pd.texte, titre: pd.titre, visible: sessionReady, occupe, danger: pd.danger, defaut: !mode });
+    const menuMode = $("composer-mode-menu");
+    if (menuMode) {
+      const aUnProjet = !assistant && !!mode;
+      const spec = {
+        titre: "Mode de travail",
+        note: "Le même mode dans VS Code et au terminal. S'applique aux tours à venir.",
+        groupes: [{ titre: "", options: optionsDuMode(assistant) }],
+        valeur: mode,
+        pied: aUnProjet ? [{ texte: "Retenir pour le projet", aide: "Les conversations sans choix propre l'auront par défaut." }] : [],
+      };
+      if (menuMode.dataset.empreinte !== empreinteDuMenu(spec)) {
+        rendreMenuDeChoix(menuMode, {
+          ...spec,
+          choisir: (v) => composerInput?.choisirLeMode?.(v),
+          pied: spec.pied.map((p) => ({ ...p, agir: () => composerInput?.retenirLeModeDuProjet?.() })),
+        });
+        menuMode.dataset.empreinte = empreinteDuMenu(spec);
+      }
+    }
+  }
+
+  /** Le texte, l'infobulle et l'état d'une pastille ; sa fenêtre se ferme si elle disparaît. */
+  function poserUnePastille(cle, { texte, titre, visible, occupe, danger, defaut }) {
+    const bouton = $(`btn-composer-${cle}`);
+    if (!bouton) return;
+    bouton.hidden = !visible;
+    bouton.disabled = occupe;
+    const t = $(`composer-${cle}-texte`);
+    if (t && t.textContent !== texte) t.textContent = texte;
+    bouton.title = titre;
+    bouton.setAttribute("aria-label", `${cle === "modele" ? "Modèle" : "Mode de travail"} : ${texte}`);
+    bouton.classList.toggle("composer-chip-danger", danger);
+    bouton.classList.toggle("composer-chip-defaut", defaut);
+    const menu = $(`composer-${cle}-menu`);
+    if (menu && (!visible || occupe) && !menu.hidden) {
+      menu.hidden = true;
+      bouton.setAttribute("aria-expanded", "false");
+    }
   }
 
   /**

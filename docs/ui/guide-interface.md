@@ -74,16 +74,19 @@ général de `app.css`.
 ## La coque
 
 La coque suit la **fenêtre commune** du design system (fenêtre d'app de la
-référence) : une barre de 56 px, un rail de sections à gauche, le contenu.
+référence) : une barre de 56 px qui porte aussi les sections, le contenu dessous
+sur toute la largeur.
 
 - **La barre** : le bouton du panneau de gauche, la marque (quatre carrés) et
-  « Atelier », puis à droite « À valider » avec son badge, Affichage (thème), la
-  cloche (notifications) et le menu « Moi » (Journal, Réglages, Quitter).
-- **Le rail** (`#app-nav`, 88 px au lieu des 72 px de la référence : « Connecteurs »
-  ne tient pas dans 72 px à 14 px) : les **cinq piliers** Code, Assistant, Agents,
-  Connecteurs, Mémoire, icône au-dessus du libellé, `aria-current="page"` sur le
-  pilier ouvert. Avec « Ouvrir l'Atelier sur l'Assistant », Assistant passe devant et
-  Code devient « Projets ».
+  « Atelier », les **cinq piliers**, puis à droite « À traiter » avec son badge,
+  Affichage (thème), la cloche (notifications) et le menu « Moi » (Journal,
+  Réglages, Quitter).
+- **Les piliers** (`#app-nav`, dans la barre ; c'était un rail de 88 px à gauche,
+  rendu au contenu) : Code, Assistant, Agents, Connecteurs, Mémoire, icône à côté du
+  libellé, `aria-current="page"` sur le pilier ouvert. Sous 1 100 px, seul le pilier
+  ouvert garde son nom (les autres : icône, nom en infobulle et pour les lecteurs
+  d'écran) ; sous 900 px, la marque perd aussi son nom. Avec « Ouvrir l'Atelier sur
+  l'Assistant », Assistant passe devant et Code devient « Projets ».
 - Huit vues, toutes joignables ; `data-view` marque ce qui y mène. Thème et
   notifications rejoindront Réglages quand celui-ci sera en sections.
 
@@ -92,9 +95,9 @@ de gauche ; le bouton de l'en-tête la replie et la déplie, et le choix est ret
 sur l'appareil (`localStorage`, `atelier.volet-replie`) : il tient à la taille
 de l'écran, pas à la personne. Le bouton n'est montré que là où la colonne existe.
 
-**Téléphone (≤ 720 px).** Le rail passe sous le contenu, cinq sections dont tous les
-libellés restent visibles (chacune prend la place du sien, 56 px de haut) ;
-« À valider », la cloche, le thème et « Moi » restent en haut. La colonne de
+**Téléphone (≤ 720 px).** Les piliers passent en barre fixe sous le contenu, cinq
+sections dont tous les libellés restent visibles (chacune prend la place du sien,
+56 px de haut) ; « À traiter », la cloche, le thème et « Moi » restent en haut. La colonne de
 gauche est déjà une page (liste, puis détail) : pas de bouton de repli.
 
 ## Composants
@@ -152,15 +155,24 @@ bloque, message dans le fil pour ce qui concerne un tour.
   à droite Échanges, Panneau, VS Code, détails techniques, sans cadre au repos. Sur téléphone
   le retour aux conversations y est un bouton-icône (le libellé reste pour le lecteur d'écran).
   Sur l'accueil, le choix du projet se met à côté du titre.
-- **Le compositeur** : le champ, puis une rangée : pièce jointe, connecteurs (icône prise,
-  libellé « Connecteurs » et nombre de connecteurs actifs), modèle, mode, « Envoyer » à droite.
-  Sur téléphone : pièce jointe, connecteurs et « Envoyer » d'abord, modèle et mode côte à côte
-  dessous ; les sélecteurs coupent leur texte d'une ellipse. Le champ s'appelle « Message… » :
-  il ne nomme aucun produit.
+- **Le compositeur** : le champ, puis une seule rangée de pastilles : pièce jointe, connecteurs
+  (icône prise, libellé « Connecteurs » et nombre de connecteurs actifs), **modèle**, **mode de
+  travail**, « Envoyer » à droite. Le modèle et le mode sont deux pastilles comme « Connecteurs » :
+  une icône, la valeur (« Modèle par défaut », « Défaut du projet » tant que rien n'est choisi, puis
+  le nom du modèle ou du mode), un chevron. Chacune ouvre sa fenêtre de choix. Sur téléphone, les
+  quatre pastilles ne gardent que leur icône (la valeur est dans l'infobulle et le nom du bouton) ;
+  seul « Sans garde-fou » garde son mot. Le champ s'appelle « Message… » : il ne nomme aucun produit.
+- **Les fenêtres de choix** (`ui/menu-de-choix.js`, `ui/reglages-du-message.js`) : un menu commun
+  (flèches, Début, Fin, Échap, clic ailleurs ; le focus va à la valeur courante, et revient à la
+  pastille après un choix). Chaque option a son titre, une ligne qui l'explique, et une coche si c'est
+  la valeur courante. La fenêtre du mode dit ce que fait chaque mode (« Plan : réfléchit et propose, ne
+  modifie rien ») et marque « Sans garde-fou » en rouge ; en pied, « Retenir pour le projet ». Une seule
+  fenêtre est ouverte à la fois ; sur téléphone, c'est une feuille au-dessus de la barre des piliers.
 - **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
-  Le sélecteur groupe par fournisseur (`optgroup` : « Fournisseur de l'Atelier », « Albert API »,
-  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier suit son nom
-  (« qwen3-6-35b-moe · recommandé »). Le défaut se nomme : « qwen3-6-35b-moe · défaut ».
+  La fenêtre du modèle groupe par fournisseur (« Fournisseur de l'Atelier », « Albert API »,
+  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier s'écrit sous son nom
+  (« recommandé »). Le défaut se nomme et dit ce qu'il désigne aujourd'hui : « Modèle par défaut —
+  Aujourd'hui : qwen3-6-35b-moe ».
 
 ## Le fil de conversation
 
@@ -201,7 +213,7 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 - De 721 à 1280 px avec le panneau ouvert : la liste des conversations se
   retire, fil et panneau se partagent l'écran ; tout niveau accepte de se
   réduire (`min-width: 0`).
-- Téléphone (≤ 720 px) : rail en bas ; bascule liste / détail ;
+- Téléphone (≤ 720 px) : piliers en barre fixe en bas ; bascule liste / détail ;
   le panneau en feuille plein écran.
 - Panneau de gauche replié (≥ 721 px) : la page prend toute la largeur ; avec le
   panneau d'applications ouvert, le fil et lui se partagent l'écran.
@@ -252,6 +264,24 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Ce qui compte comme « attend la personne » est dit à un seul endroit : `attendLaPersonne` (une question, une approbation, un pod qui demande une décision, une file de GPU dont l'alerte est partie). Une attente qui se règle seule ne remplit pas la file.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
+
+### Le panneau et les applications
+
+Relevé sur un panneau garni (cinq créations dont une cassée, une qui démarre, des bureaux), sur une
+instance locale jetable dont les routes du panneau et des applications sont simulées.
+
+- **Une fiche** (création ou bureau, le même gabarit dans les deux rayons du catalogue) : le nom sur
+  toute la largeur, dessous ce qu'on en sait (l'état en mot dans une pastille, le mode, l'auteur ; pour un
+  bureau : « un par projet », « commun à tous les projets », « commun, ouvre la scène du projet »), puis
+  les gestes. Nom et gestes côte à côte écrasaient le nom dans la colonne étroite.
+- **Un geste qui échoue le dit** : « Démarrage impossible : port 8000 déjà pris » sur la fiche (`role="alert"`),
+  et le bouton se rend. Jusqu'ici l'échec disparaissait sans un mot. « Copier l'URL » dit « Copiée ».
+- **Un manifeste invalide** n'offre ni Ouvrir ni Démarrer ni Montrer ; il dit pourquoi, et garde « Journal ».
+- **Les onglets** : une seule tabulation pour l'ensemble, ← → Début Fin les parcourent en boucle (le focus suit),
+  l'onglet activé reste visible dans la rangée ; « Ouverture de « … »… » se lit tant que la page charge ; cibles de
+  44 px (Replier, « + », croix d'onglet, gestes).
+- **Le fil rétréci par le panneau** : les pastilles du composeur à leur valeur par défaut, et « Connecteurs »,
+  ne gardent que leur icône ; un choix fait se lit encore.
 
 ### Les écrans des compositions
 
