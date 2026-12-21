@@ -14,7 +14,8 @@ Ce plan **configure** l'Atelier avec ce qui existe ; le code ne sert qu'aux join
 | **Configuration** (données livrées, relues comme du code) | C1 profils, C2 compositions, C3 consignes, C4 projet « Atelier » | `catalog.yaml`, compositions livrées, `mcp_instructions`, `projet.json` |
 | **Conformité** | C0 : le **test de conformité** | écrit d'abord, avant toute configuration |
 
-- **C0 · test de conformité** (avant tout) : relit la configuration livrée et échoue sur un outil inexistant, une classe contournée, un secret, un
+- **C0 · test de conformité** (avant tout) : relit la configuration livrée, **compare ce que chaque profil promet à ce que `system/init` d'un lancement
+  (faux CLI des tests, vrai CLI sur le pod) déclare** (`A/coherence.py` `lire_init`), et échoue sur un outil inexistant, une classe contournée, un secret, un
   profil enfant plus large que son parent, un socle au-delà de 1 300 mots, un mot de l'écran contredit, une recette qui vise une zone protégée.
 - **C1 · profils** dans `catalog.yaml` : un par rôle (Assistant, agent code, lecteur, `mainteneur`, …), chacun avec ses consignes, ses méta-outils,
   ses services ; les profils actuels `code` et `assistant` y sont **décrits sans changer leur comportement**. Dépend de P1/P2 pour être **appliqués**.
@@ -55,6 +56,7 @@ C4 avec P5.
 |---|---|---|
 | R1 : sous quel profil une étape `atelier_*` s'exécute, **avant et après une attente `approval`**, après `resume`, au planificateur et après un redémarrage | test d'intégration : une composition de test appelle une commande de test classée, lancée par un profil restreint ; l'exécuter (a) d'un trait, (b) avec une étape `approval` puis une reprise par la personne, (c) par `reprendre_apres_redemarrage` ; lire le journal (acteur, profil) | le profil du **lanceur** est appliqué dans les trois cas, sinon : défaut à corriger **avant P2** (mémoriser profil, acteur et conversation dans le run) |
 | R2 : A1/A2 (clé propriétaire et jeton dans l'environnement d'un tour ; `owner_key` lisible) | lire `harness._env`, les permissions de `~/work/.secrets` côté code ; sur le pod : `atelier_journal` et lecture seule, **sans jamais afficher une valeur** | état écrit dans la note, avec la date |
+| **Leviers natifs non employés** (`--tools`, `--disallowedTools`, `--agents`, plugins, réglages gérés en `-p`, hooks par session) | lancer un faux CLI de test et le vrai CLI du pod (lecture seule) avec chaque drapeau ; noter ce qui est accepté, appliqué, ignoré (comme `--append-system-prompt`, accepté mais sans effet) | tableau « accepté / appliqué / ignoré » par levier et par version du CLI |
 | R4 : skills de projet sur les trois surfaces | lire `claude_home.py`, `coherence.py` (lignes `commands/skills/plugins/agents`) ; un test de caractérisation de ce qui est synchronisé | tableau « posé par l'Atelier / lu par le CLI » |
 | R5 : réglages d'un agent code | test de caractérisation de ce que `harness` passe en `--settings` pour `kind=code` | les `allow`/`deny` réels listés |
 | R6 : Onyxia pour le pod de l'Atelier | lire `regles_code`, `borne_du_projet` ; test : un `deploiement` visant `atelier-0` expose quoi ; lister ce qu'un octroi de niveau 3 devrait classer | liste des outils réellement visibles et de leur classe |
@@ -180,6 +182,15 @@ et des définitions d'agents planifiés (SQLite et `A/agents_parametres.py`), co
 
 **Preuves** : un profil créé, modifié, puis restauré ; aucun secret dans le dépôt d'instance (test de motifs) ; mutation sur la liste blanche
 (un champ interdit ajouté fait échouer). **Dépend de** : P1 ; précède l'écriture de l'instance par un agent (P5). 
+
+## P7 — Livrer les recettes guidées en natif (cadrée)
+
+**Branche** `profils-p7-natif`. **Fichiers** : génération de `.claude/skills/`, `.claude/commands/`, `.claude/agents/` depuis le profil ; `A/claude_home.py`
+(`_SYNC_DIRS` : ajouter `agents`) ; `A/harness.py` (`--tools`/`--disallowedTools` si P0 les confirme) ; éventuellement un plugin.
+
+- Les skills et commandes sont **générés des descriptions des compositions et des consignes du profil**, pas écrits à la main.
+- Les natifs d'un profil se disent par `--tools`/`--disallowedTools` **si** P0 montre qu'ils sont appliqués par le CLI du pod ; sinon par `deny`.
+- **Preuves** : `system/init` liste les skills, commandes et agents attendus ; un profil plus étroit n'en a pas plus. **Dépend de** : P0, P4.
 
 ## S — Le style, de front (cadrée)
 

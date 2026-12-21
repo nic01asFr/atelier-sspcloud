@@ -157,6 +157,34 @@ des **noms** (chaînes) et l'attachement est volatil.
 Ce modèle **n'ajoute pas** de concept : élément, profil, variante, composition, attachement existent déjà sous une forme ou une autre ;
 il les **range** et en fait un seul chemin. Les jointures du § 3 bis en sont la réalisation.
 
+## 3 quater. S'appuyer sur Claude Code : compiler vers le natif
+
+L'Atelier est structuré sur **Claude Code et ses sessions** ; ses mécanismes sont la base, pas une couche à contourner. Quatre règles pour tout
+ce qui suit : (1) **chaque morceau de profil se compile vers le mécanisme natif qui le porte** ; (2) l'Atelier n'écrit du code **que pour ce que
+le natif ne fait pas** (principe 2 ter de `plan-de-finition.md` § 0 bis) ; (3) **les contraintes du natif, mesurées sur le pod, bornent la
+conception** ; (4) **la preuve vient du natif aussi** : l'événement `system/init` d'un vrai lancement liste ce que l'agent a réellement.
+
+| Levier natif de Claude Code | Emploi par l'Atelier aujourd'hui | Ce que le profil en fait |
+|---|---|---|
+| `CLAUDE.md` et ses imports (`@…`) | **oui** : socle du dossier parent, contexte du projet, imports de l'Assistant | **seul canal fiable des consignes** : `--append-system-prompt` est accepté mais **sans effet** sur le modèle servi par la passerelle LLM (mesuré sur le pod, `A/harness.py`) ; les consignes et le savoir du profil se compilent donc en `CLAUDE.md` |
+| `--settings`, `settings.json` : `permissions` (`allow`, `deny`, `ask`), `defaultMode`, `env`, hooks | **oui** : règles accordées, refus, environnement imposé ; hooks **globaux** seulement | les **droits** et le **mode** du profil ; la liste d'outils du profil s'y compile **aussi** en règles sur les noms `mcp__<serveur>__<outil>` : le serveur filtre, le CLI refuse (**défense en profondeur**) ; des hooks **par session** par `--settings` (non employés) |
+| `--mcp-config` + `--strict-mcp-config` | **oui** | les **outils** : la sortie de `configuration_du_profil` |
+| `--permission-prompt-tool` | **oui** (canal d'autorisation) | inchangé : c'est la porte « Oui » des commandes engageantes |
+| `--tools`, `--disallowedTools` (jeu d'outils natifs) | **non** : les natifs ne sont restreints que par les `deny` de `--settings` | la **liste des natifs** du profil, au plus près du natif (à confirmer sur le pod) |
+| `--agents`, `.claude/agents/` (sous-agents) | **non** : non livrés, absents de `_SYNC_DIRS` | des **rôles de sous-agents** propres au profil (relecteur, vérificateur) |
+| Skills, commandes (`.claude/skills`, `.claude/commands`) | **non livrés** (le kit n'est pas posé) | les **recettes guidées** du profil |
+| Plugins (`--plugin-dir`) : skills + commandes + agents + hooks + MCP ensemble | **non** | une **façon de livrer un profil en un paquet** versionné, à étudier (lot P7) |
+| Réglages gérés (couche haute, non écrasable) | **non** | l'emplacement naturel du **plafond** de la nature de session (lots 1 et 2) ; leur effet en mode `-p` est **à confirmer sur le pod** |
+| `--resume`, `--model`, `--effort`, `--permission-mode`, `stream-json`, `system/init` | **oui** | la continuité d'une session, et **la preuve** : `A/coherence.py` `lire_init` lit déjà `system/init` d'un vrai lancement |
+
+**Conséquences pour la conception.**
+- Un profil **n'est pas exécuté** par l'Atelier : il est **compilé** en `CLAUDE.md`, `.mcp.json`, `--settings` (permissions, mode, env), et, plus tard, en
+  skills, sous-agents et plugin. L'exécution reste celle de Claude Code, sur toutes les surfaces.
+- La **preuve de conformité** (C0) ne se contente pas de lire la configuration livrée : elle compare **ce que le profil promet** à **ce que
+  `system/init` d'un lancement réel (ou du faux CLI des tests) déclare**, outil par outil.
+- Les leviers non employés sont **le champ à explorer avant d'écrire du code** : chaque fois qu'un besoin du profil se laisse dire par un
+  levier natif, on l'y met. P0 les mesure (R4, R5) sur le pod.
+
 ## 4. Ce qui est déjà décidé ailleurs, et que ce document reprend sans le redire
 
 | Décision | Où | Statut |
@@ -412,6 +440,7 @@ Détail, fichiers et preuves : [`../superpowers/plans/2026-12-21-profils-espaces
 | **P4** | Consignes et savoir générés depuis le profil, pour l'Assistant et les agents code (la source unique du § 3) | **protégée** (`assistant.py`) | des agents qui savent proposer les bonnes structures |
 | **P5** | **Le projet « Atelier »** : création (slug `atelier`), profil `mainteneur`, **octroi Onyxia de niveau 3** sur le pod de l'Atelier (§ 7 bis), repérage, délégation de l'Assistant, avertissement au lancement ; **condition d'arrêt R2** | **protégée** + cadrée | l'espace dédié |
 | **P6** | **Configurer l'instance, réversiblement** : profils d'outils, compositions et agents planifiés exportés dans l'instance versionnée ; commande classée de modification d'un profil | cadrée | « Historique de ma configuration » couvre aussi les profils |
+| **P7** | **Livrer les recettes guidées en natif** : skills, commandes, sous-agents, éventuellement plugin, générés du profil ; leviers `--tools`/`--disallowedTools` pour les natifs | cadrée | des agents qui savent faire, sans prompt de plus |
 | **S** | **Style, de front** : les travaux de design (défauts notés, fiche de projet, audit) ; puis l'habillage du § 7 | cadrée | une interface plus nette |
 
 **P0 puis P1 d'abord** : tout le reste en dépend. **P6 précède l'écriture de l'instance par un agent** dans P5. **S** ne dépend d'aucun lot et avance en parallèle.
