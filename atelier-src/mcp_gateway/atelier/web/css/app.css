@@ -5214,6 +5214,9 @@ button.session-face-link[aria-expanded="true"] {
 .md-code-block {
   font-family: var(--mono);
   max-height: 24rem;
+  /* Le même fond léger que l'en-tête du bloc et le code en ligne : un bloc à 9 % était un aplat gris lourd en
+     thème clair ; le cadre et la barre de langue suffisent à le détacher du texte. */
+  background: var(--code-fond);
 }
 
 .md-code-inline {
@@ -6815,6 +6818,13 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     padding: var(--esp-2);
   }
 
+  /* Les pastilles du modèle et du mode se réduisent à leur icône : voir plus bas. */
+}
+
+/* « Connecteurs » garde son libellé tant que la rangée tient sur une ligne (la rangée
+   complète : 406 px avec les deux pastilles réduites) ; il ne se réduit à l'icône que
+   sur un petit téléphone, où elle se couperait. */
+@media (max-width: 480px) {
   .composer-mcp-btn-texte {
     display: none;
   }
@@ -6823,8 +6833,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     padding: 0;
     width: var(--cible);
   }
-
-  /* Les pastilles du composeur se réduisent à leur icône : voir plus bas. */
 }
 
 /* ── La barre de la conversation ─────────────────────────────────────────
@@ -7603,5 +7611,468 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     min-width: 0;
     max-width: none;
     max-height: 60vh;
+  }
+}
+
+/* ── L'accueil : structures de départ et dépôts GitHub ───────────────────
+   Avant le premier message, sans projet choisi : une carte par structure
+   que l'Atelier sait cadrer, puis les dépôts du compte GitHub connecté. */
+.accueil:has(.accueil-bloc) {
+  max-width: 56rem;
+  width: 100%;
+  align-items: stretch;
+  text-align: left;
+}
+
+.accueil:has(.accueil-bloc) .accueil-titre,
+.accueil:has(.accueil-bloc) .accueil-sous {
+  text-align: center;
+}
+
+.accueil-bloc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  margin-top: var(--esp-3);
+}
+
+.accueil-bloc-titre {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--esp-3);
+}
+
+.accueil-structure {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accueil-structure:hover,
+.accueil-structure:focus-visible {
+  border-color: var(--kit-accent);
+  background: var(--kit-accent-fond);
+}
+
+.accueil-structure > svg {
+  flex: none;
+  width: 24px;
+  aspect-ratio: 1;
+  margin-top: 2px;
+  color: var(--kit-accent);
+}
+
+.accueil-structure-texte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+
+.accueil-structure-titre {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-structure-aide,
+.accueil-structure-note {
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-recherche {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+.accueil-depots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accueil-depot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2) var(--esp-3);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.accueil-depot-tete {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-width: 0;
+}
+
+.accueil-depot-etat {
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: 999px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-depot-detail {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  overflow-wrap: anywhere;
+}
+
+.accueil-depot > button {
+  margin-left: auto;
+  min-height: var(--cible);
+}
+
+.accueil-github > .ghost {
+  align-self: flex-start;
+}
+
+.accueil-note {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.accueil-erreur {
+  margin: 0;
+  color: var(--erreur-texte);
+  font-size: var(--t-m);
+}
+
+@media (max-width: 720px) {
+  .accueil-grille { grid-template-columns: 1fr; }
+  .accueil-depot > button { margin-left: 0; width: 100%; }
+}
+
+/* ── Les onglets d'une page (vue Agents) ─────────────────────────────────
+   Une rangée soulignée : l'onglet ouvert porte le trait d'accent et un texte
+   plein, jamais la couleur seule (le trait et le poids de la police). */
+.onglets-page {
+  display: flex;
+  gap: var(--esp-1);
+  margin: var(--esp-3) 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  overflow-x: auto;
+}
+
+.onglet-page {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--texte-2);
+  font: inherit;
+  font-size: var(--t-m);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.onglet-page:hover {
+  color: var(--texte-1);
+  background: var(--kit-accent-fond);
+}
+
+.onglet-page.actif {
+  border-bottom-color: var(--kit-accent);
+  color: var(--texte-1);
+  font-weight: 700;
+}
+
+.onglet-page-compte {
+  min-width: 1.5rem;
+  padding: 0 var(--esp-2);
+  border-radius: 999px;
+  background: var(--kit-accent-fond);
+  color: var(--texte-1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  text-align: center;
+}
+
+.agent-onglet-corps {
+  margin-top: 0;
+}
+
+.onglets-page { scrollbar-width: thin; }
+
+@media (max-width: 720px) {
+  .onglet-page { padding: 0 var(--esp-2); }
+}
+
+/* ── Bureaux et pages d'un connecteur ─────────────────────────────────── */
+.bureaux-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bureaux-vue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.bureaux-vue-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.bureaux-vue-ligne {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  overflow-wrap: anywhere;
+}
+
+.bureaux-vue-gestes,
+.bureaux-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+
+.bureaux-echange {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-1);
+  margin-top: var(--esp-4);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.bureaux-echange-titre {
+  margin: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.bureaux-avance {
+  margin-top: var(--esp-3);
+}
+
+.bureaux-vue-tete .mcp-badge-off {
+  border: 1px solid var(--kit-bord-champ);
+  background: transparent;
+  color: var(--texte-1);
+}
+
+/* ── La fiche d'un connecteur : onglets Accès et Réglages ─────────────── */
+.fiche-acces-noms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: var(--esp-2) 0 var(--esp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-acces-nom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--esp-2);
+}
+
+.fiche-acces-quoi {
+  margin: var(--esp-2) 0 0;
+  font-weight: 600;
+}
+
+.fiche-zone-sensible {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-2);
+  margin-top: var(--esp-5);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.fiche-connecteur-acces .empty-hint {
+  text-align: left;
+  padding: 0;
+}
+
+
+/* ── Qui répond : le nom du modèle, au début de sa prise de parole ────── */
+.msg .role.msg-auteur {
+  display: block;
+  margin: 0 0 var(--esp-1);
+  font-size: var(--t-s);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--texte-2);
+}
+
+
+/* ── Recherche dans une longue liste de choix ─────────────────────────── */
+.choix-recherche {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--cible);
+  margin: 0 0 var(--esp-1);
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-moyen);
+  background: var(--bg);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+.choix-recherche:focus-visible {
+  outline: 2px solid var(--kit-accent);
+  outline-offset: 1px;
+}
+
+.choix-item[hidden],
+.choix-groupe[hidden],
+.choix-vide[hidden] {
+  display: none;
+}
+
+.choix-vide {
+  margin: 0;
+  padding: var(--esp-3);
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+
+/* ── Cibles de 44 px là où l'audit en a trouvé de plus petites ─────────── */
+.connectors-title[role="button"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--cible);
+}
+
+#btn-connector-new,
+#btn-agent-new {
+  min-width: var(--cible);
+}
+
+.assistant-reglage {
+  align-items: center;
+  min-height: var(--cible);
+}
+
+.assistant-reglage input {
+  inline-size: 1.25rem;
+  aspect-ratio: 1;
+  margin-top: 0;
+  accent-color: var(--kit-accent);
+}
+
+.reglages-modeles a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cible);
+}
+
+/* ── La fiche d'un projet : ce qui demande l'attention, puis le dépôt, la structure, les bureaux ── */
+.fiche-attention {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--kit-accent);
+  border-radius: var(--rayon-moyen);
+  background: var(--surface-2);
+  color: var(--texte-1);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+/* ── Le pied du composeur : la rangée se coupe, les pastilles par défaut se réduisent ──
+   « Modèle par défaut » et « Défaut du projet » ne gardent que leur icône quand la
+   rangée ne tient plus sur une ligne ; « Connecteurs » garde son libellé, et un choix
+   fait (autre qu'un défaut) se lit encore. Le nom du bouton (aria-label) et son
+   infobulle disent la valeur ; la fenêtre de choix la coche. Seuil mesuré : la rangée
+   complète (pièce jointe 44, Connecteurs 138, Modèle par défaut 202, Défaut du projet 187,
+   Envoyer 104, quatre écarts de 8) tient dans 707 px ; on se réduit un peu avant la coupure.
+   Hors téléphone seulement : sous 720 px la fenêtre de choix est une feuille `position:
+   fixed`, qu'un conteneur ancrerait au pied. Là, la règle du téléphone fait déjà de même. */
+@media (min-width: 721px) {
+  .composer-input-footer {
+    container-type: inline-size;
+    container-name: composer-pied;
+  }
+}
+
+@container composer-pied (max-width: 730px) {
+  .composer-chip-defaut {
+    justify-content: center;
+    width: var(--cible);
+    padding: 0;
+  }
+
+  .composer-chip-defaut .composer-chip-texte,
+  .composer-chip-defaut .composer-chip-chevron {
+    display: none;
+  }
+}
+
+/* ── L'arbre des projets : une liste dense, 32 px au plus bas ──────────────
+   Le repli, « nouvelle conversation » et le menu du projet faisaient 28 px de large. */
+@media (min-width: 721px) {
+  .project-head {
+    grid-template-columns: var(--cible-dense) minmax(0, 1fr) var(--cible-dense) var(--cible-dense);
+  }
+
+  .project-new.icon-btn,
+  .project-menu-btn.icon-btn {
+    min-width: var(--cible-dense);
   }
 }

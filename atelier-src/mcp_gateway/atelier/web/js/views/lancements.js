@@ -28,6 +28,8 @@ export function libelleEtatLancement(etat) {
 /** `wikichat:trigger:evt-wake-any:mention`, `wikichat:routine:x`, `gardien:sante.ci-main`… en mots. */
 export function libelleOrigine(origine) {
   const o = String(origine || "");
+  // Le geste « Lancer un agent » de la vue Agents : la commande porte l'acteur « personne ».
+  if (o === "personne") return "Lancé par vous";
   if (o.startsWith("gardien:")) {
     const controle = o.slice("gardien:".length);
     return `Gardien réparateur (« ${libelleControle(controle)} »)`;

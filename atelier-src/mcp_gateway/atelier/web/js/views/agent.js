@@ -21,6 +21,7 @@ function libelleFleche(bouton, texte, sens) {
 import { renderToolPicker } from "../ui/tool-picker.js";
 import { carteGardien, ficheGardien, listeAutomates } from "./gardiens.js";
 import { listeLancements } from "./lancements.js";
+import { construireOngletsDePage } from "../ui/onglets-de-page.js";
 
 const FREQ_PRESETS = [
   { value: "0 8 * * *", label: "Chaque jour à 8h" },
@@ -287,66 +288,24 @@ function renderMecanismes(ov, actions, into) {
   }
 }
 
-function renderHome(state, actions, automates) {
-  const ov = state.piloteOverview;
-  const body = $("agent-detail-body");
-  if (!body) return;
-  body.innerHTML = "";
+/** Les trois onglets de la vue d'ensemble : ce qui tourne, ce qui est planifié, ce qui l'orchestre. */
+export const ONGLETS_ACCUEIL = Object.freeze([
+  { id: "en-cours", libelle: "En cours et récents" },
+  { id: "taches", libelle: "Tâches automatiques" },
+  { id: "planificateur", libelle: "Planificateur" },
+]);
 
-  const head = document.createElement("header");
-  head.className = "agent-detail-head";
-  head.innerHTML = `
-    <h2 class="connectors-title">Vue d’ensemble</h2>
-    <p class="connectors-lead">Tout ce qui agit seul : vos agents planifiés, les gardiens et les tâches automatiques. Ce qu’ils proposent attend dans « À valider ».</p>
-  `;
-  const actionsRow = document.createElement("div");
-  actionsRow.className = "agent-head-actions";
-  const cta = document.createElement("button");
-  cta.type = "button";
-  cta.className = "primary btn-sm";
-  cta.textContent = "+ Nouvel agent";
-  cta.addEventListener("click", () => actions.openCreate());
-  actionsRow.appendChild(cta);
-  head.appendChild(actionsRow);
-  body.appendChild(head);
+/** L'onglet ouvert : celui qu'on a choisi, sinon « En cours et récents ». */
+export function ongletAccueil(state) {
+  return ONGLETS_ACCUEIL.some((o) => o.id === state.agentAccueilOnglet) ? state.agentAccueilOnglet : "en-cours";
+}
 
-  if (ov) {
-    renderDaemonBar(ov.daemon || {}, actions, body);
-    renderMecanismes(ov, actions, body);
-  }
+/** Combien d'agents lancés tournent ou attendent la personne : le compte de l'onglet « En cours ». */
+export function lancementsActifs(state) {
+  return (state.lancements?.lancements || []).filter((l) => l.etat === "en_cours" || l.etat === "en_attente").length;
+}
 
-  // Une seule file (S3) : l'accueil y renvoie au lieu d'en tenir une copie.
-  const queueSec = document.createElement("section");
-  queueSec.className = "agent-section agent-a-valider";
-  const h = document.createElement("h3");
-  h.className = "connectors-sub";
-  h.textContent = "À valider";
-  queueSec.appendChild(h);
-  const rang = document.createElement("div");
-  rang.className = "agent-daemon-bar-inner";
-  const n = state.aValiderCompte || 0;
-  const texte = document.createElement("span");
-  texte.className = "agent-daemon-info";
-  texte.textContent = n
-    ? `${n} proposition${n > 1 ? "s" : ""} attend${n > 1 ? "ent" : ""} votre accord.`
-    : "Rien n’attend votre accord.";
-  const ouvrir = document.createElement("button");
-  ouvrir.type = "button";
-  ouvrir.className = n ? "primary btn-sm" : "ghost btn-sm";
-  ouvrir.textContent = "Ouvrir « À valider »";
-  ouvrir.addEventListener("click", () => actions.ouvrirAValider?.());
-  rang.appendChild(texte);
-  rang.appendChild(ouvrir);
-  queueSec.appendChild(rang);
-  body.appendChild(queueSec);
-
-  // Les agents lancés par wikichat et par les gardiens (réparateurs).
-  const lanceSec = document.createElement("section");
-  lanceSec.className = "agent-section agent-lancements";
-  const hl = document.createElement("h3");
-  hl.className = "connectors-sub";
-  hl.textContent = "En cours et récents";
-  lanceSec.appendChild(hl);
+function panneauEnCours(state, automates, into) {
   const conteneurL = document.createElement("div");
   if (state.lancements) {
     listeLancements(conteneurL, state.lancements, { actions: automates, enCours: state.lancementEnCours });
@@ -356,21 +315,15 @@ function renderHome(state, actions, automates) {
     p.textContent = "Lecture des agents lancés…";
     conteneurL.appendChild(p);
   }
-  lanceSec.appendChild(conteneurL);
-  body.appendChild(lanceSec);
+  into.appendChild(conteneurL);
+}
 
-  // Toutes les tâches automatiques, une seule liste.
-  const autoSec = document.createElement("section");
-  autoSec.className = "agent-section agent-automates";
-  const h2 = document.createElement("h3");
-  h2.className = "connectors-sub";
-  h2.textContent = "Tâches automatiques";
-  autoSec.appendChild(h2);
+function panneauTaches(state, automates, into) {
   const lead = document.createElement("p");
   lead.className = "agent-note";
   lead.textContent =
     "Tout ce qui se lance seul, avec sa dernière et sa prochaine exécution et sa limite. Activer une tâche reste réservé à vous.";
-  autoSec.appendChild(lead);
+  into.appendChild(lead);
   const conteneur = document.createElement("div");
   if (state.automates) {
     listeAutomates(conteneur, state.automates, {
@@ -384,8 +337,87 @@ function renderHome(state, actions, automates) {
     p.textContent = "Lecture des tâches automatiques…";
     conteneur.appendChild(p);
   }
-  autoSec.appendChild(conteneur);
-  body.appendChild(autoSec);
+  into.appendChild(conteneur);
+}
+
+function renderHome(state, actions, automates, { choisirOnglet } = {}) {
+  const ov = state.piloteOverview;
+  const body = $("agent-detail-body");
+  if (!body) return;
+  body.innerHTML = "";
+
+  const head = document.createElement("header");
+  head.className = "agent-detail-head";
+  head.innerHTML = `
+    <h2 class="connectors-title">Vue d’ensemble</h2>
+    <p class="connectors-lead">Tout ce qui agit seul : les agents que vous lancez, vos agents planifiés, les gardiens et les tâches automatiques. Ce qu’ils proposent attend dans « À traiter ».</p>
+  `;
+  const actionsRow = document.createElement("div");
+  actionsRow.className = "agent-head-actions";
+  const lancer = document.createElement("button");
+  lancer.type = "button";
+  lancer.className = "primary btn-sm";
+  lancer.id = "btn-agent-lancer";
+  lancer.textContent = "Lancer un agent";
+  lancer.addEventListener("click", () => actions.lancerUnAgent?.());
+  actionsRow.appendChild(lancer);
+  const cta = document.createElement("button");
+  cta.type = "button";
+  cta.className = "ghost btn-sm";
+  cta.textContent = "+ Nouvel agent planifié";
+  cta.addEventListener("click", () => actions.openCreate());
+  actionsRow.appendChild(cta);
+  head.appendChild(actionsRow);
+  body.appendChild(head);
+
+  // Une seule file (S3) : l'accueil y renvoie au lieu d'en tenir une copie. Rien à dire quand elle est vide.
+  const n = state.aValiderCompte || 0;
+  if (n) {
+    const rang = document.createElement("div");
+    rang.className = "agent-daemon-bar agent-a-valider";
+    const dedans = document.createElement("div");
+    dedans.className = "agent-daemon-bar-inner";
+    const texte = document.createElement("span");
+    texte.className = "agent-daemon-info";
+    texte.textContent = `${n} proposition${n > 1 ? "s" : ""} attend${n > 1 ? "ent" : ""} votre accord.`;
+    const ouvrir = document.createElement("button");
+    ouvrir.type = "button";
+    ouvrir.className = "primary btn-sm";
+    ouvrir.textContent = "Ouvrir « À traiter »";
+    ouvrir.addEventListener("click", () => actions.ouvrirAValider?.());
+    dedans.append(texte, ouvrir);
+    rang.appendChild(dedans);
+    body.appendChild(rang);
+  }
+
+  const actif = ongletAccueil(state);
+  body.appendChild(
+    construireOngletsDePage({
+      etiquette: "Vue d’ensemble des agents",
+      prefixe: "agents",
+      actif,
+      onglets: ONGLETS_ACCUEIL.map((o) => ({ ...o, compte: o.id === "en-cours" ? lancementsActifs(state) : 0 })),
+      choisir: (id) => choisirOnglet?.(id),
+    }),
+  );
+
+  const panneau = document.createElement("section");
+  panneau.id = "panneau-agents";
+  panneau.className = `agent-section agent-onglet-corps agent-${actif === "en-cours" ? "lancements" : actif === "taches" ? "automates" : "planificateur"}`;
+  panneau.setAttribute("role", "tabpanel");
+  panneau.setAttribute("aria-labelledby", `onglet-agents-${actif}`);
+  if (actif === "en-cours") panneauEnCours(state, automates, panneau);
+  else if (actif === "taches") panneauTaches(state, automates, panneau);
+  else if (ov) {
+    renderDaemonBar(ov.daemon || {}, actions, panneau);
+    renderMecanismes(ov, actions, panneau);
+  } else {
+    const p = document.createElement("p");
+    p.className = "empty-hint";
+    p.textContent = "Le planificateur ne répond pas.";
+    panneau.appendChild(p);
+  }
+  body.appendChild(panneau);
 }
 
 function fieldRow(label, control, hint) {
@@ -1087,7 +1119,13 @@ export function createAgentView(ctx) {
       renderDetail(agent, state, actions);
       return;
     }
-    renderHome(state, actions, automates);
+    renderHome(state, actions, automates, { choisirOnglet });
+  }
+
+  /** Ouvre un onglet de la vue d'ensemble et redessine ; le focus revient à l'onglet. */
+  function choisirOnglet(id) {
+    state.agentAccueilOnglet = id;
+    renderAgent();
   }
 
   return { renderAgent };

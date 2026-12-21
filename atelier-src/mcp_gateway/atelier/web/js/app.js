@@ -24,6 +24,10 @@ import { createFilsView } from "./views/fils.js";
 import { createAssistantView, createAssistantActions } from "./views/assistant.js";
 import { createCartesActions } from "./views/assistant-cartes.js";
 import { createProjectActions } from "./controllers/projects.js";
+import { createAccueilActions } from "./controllers/accueil.js";
+import { createLancerAgentActions } from "./controllers/lancer-agent.js";
+import { createBureauxConnecteurActions } from "./controllers/bureaux-connecteur.js";
+import { createGithubActions } from "./views/github.js";
 import { createSessionActions } from "./controllers/sessions.js";
 import { createChatController } from "./controllers/chat.js";
 import { createConnectorActions } from "./controllers/connectors.js?v=modal";
@@ -118,6 +122,14 @@ function createApp() {
   // un contrôleur qui n'existe pas encore ici.
   const filActions = {};
   filActions.ficheProjet = ficheProjet;
+  filActions.accueil = createAccueilActions({
+    state,
+    render,
+    writeQuery,
+    api,
+    github: createGithubActions({ state, api, render }),
+    ouvrirReglages: () => navigateView("reglages"),
+  });
   const codeChat = createCodeChatView({
     state,
     render,
@@ -155,6 +167,16 @@ function createApp() {
   connectorActionsHolder.accorderSecret = (entry) => accords.accorderSecret(entry);
   connectorActionsHolder.renouvelerSecret = (entry) => accords.renouvelerSecret(entry);
   connectorActionsHolder.modifierConnecteur = (entry) => accords.modifierConnecteur(entry);
+  Object.assign(
+    connectorActionsHolder,
+    createBureauxConnecteurActions({
+      state,
+      api,
+      render,
+      openModal,
+      apresConnecteur: () => refreshMcpOverview(state).catch(() => {}),
+    }),
+  );
 
   const agentActionsHolder = {};
   const automatesHolder = {};
@@ -221,6 +243,14 @@ function createApp() {
     accords,
   });
   Object.assign(agentActionsHolder, agentActions);
+  // « Lancer un agent » : la mission, l'aperçu, puis le départ (commande engageante, accord de la personne).
+  const lancerAgent = createLancerAgentActions({
+    state,
+    api,
+    render,
+    relire: () => automatesActions.rafraichir(),
+  });
+  agentActionsHolder.lancerUnAgent = () => lancerAgent.lancer();
 
   // « Reprendre ici » : on ne corrige pas un message — une session Claude ne
   // se rembobine pas — on repart d'avant lui dans une conversation qui garde
