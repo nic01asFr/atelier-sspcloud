@@ -752,4 +752,12 @@ def prepare_vscode_handoff(
     ensure_claude_onboarding(settings, slug_v)
     write_resume_sidecar(settings, slug_v, session_id, dossier)
     rendre_visible_a_l_extension(dossier, session_id)
+    # L'extension qui lit la consigne ci-dessus : posée, et déclarée au registre de
+    # code-server, faute de quoi elle reste sur le disque sans être chargée.
+    try:
+        from mcp_gateway.atelier import vscode_extension_passage
+
+        vscode_extension_passage.assurer_l_extension()
+    except Exception:  # noqa: BLE001 - l'ouverture continue, la conversation s'ouvrira sans l'extension
+        log.warning("extension de passage non déclarée à code-server", exc_info=True)
 
