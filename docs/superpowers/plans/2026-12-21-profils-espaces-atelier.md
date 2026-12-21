@@ -61,7 +61,17 @@ C4 avec P5.
 
 **Sortie** : un § « Mesures du 21/12 » ajouté à la note de conception (zone libre) et des tests de caractérisation. **Dépend de** : rien.
 
-## P1 — La jointure : un profil lié au projet (protégée)
+## P1 — Le concept de profil, posé : éléments, attachements, résolveur (protégée)
+
+> **Cadrage mis à jour** (note § 3 ter). P1 ne se limite plus à « un champ `profil` dans `projet.json` » : il pose le **résolveur unique** et la
+> **table d'attachements** ; le projet n'en est qu'un sujet. Les étapes 1 à 6 ci-dessous restent la réalisation pour le sujet « projet »,
+> et sont **précédées** de : (a) la **commande de l'Atelier** comme cinquième sorte d'élément du catalogue (`MG/tools_exposure.py`), avec sa classe ;
+> (b) la **table d'attachements** et le **résolveur** (`MG/profiles.py`), qui rend le profil effectif d'un appel ; (c) le profil personnel qui
+> porte **consignes**, **enveloppe** et **parent** restreignant ; (d) les profils `code` et `assistant` **décrits comme profils livrés**
+> (`catalog.yaml`) sans changer leur comportement, vérifié par des tests de caractérisation ; (e) le **même résolveur** appelé par `tools/list`,
+> `tools/call` et la recherche d'outils.
+
+## P1 (suite) — La jointure pour le projet
 
 **Branche** `profils-p1-jointure` (empilée sur P0). **Fichiers** : `A/commandes/structure.py` (champ `profil` du modèle `Projet`
 strict), `A/commandes/profils.py` (`profil_effectif`, `profil_du_type`, `message_hors_profil`), `A/mcp_sync.py`

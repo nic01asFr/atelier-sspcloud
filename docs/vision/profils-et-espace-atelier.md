@@ -105,6 +105,58 @@ un secret ou un motif de jeton y figure ; un profil plus étroit élargit celui 
 l'écran est contredit (le prompt interdit « gabarit » qu'il doit employer) ; une zone protégée est visée par une recette d'agent.
 C'est la garantie que la configuration reste fidèle quand l'Atelier évolue.
 
+## 3 ter. Le concept à poser : le profil de la passerelle, repris proprement
+
+La passerelle et ses profils sont le concept à travailler, parce que les compositions et la personnalisation d'outils sont arrivées après
+lui. Aujourd'hui le profil est un **filtre par noms** sur un catalogue d'outils, **attaché** à une session MCP volatile, et les profils d'accès
+`code` et `assistant` vivent **à côté**, figés dans le code. Le modèle ci-dessous garde ce qui existe et corrige ce qui ne tient plus.
+
+**Ce que l'Atelier a déjà [lu].** Un catalogue unique d'éléments exposables (`MG/tools_exposure.py` : outils amont, outils du registre,
+compositions de production dont les **variantes**, agents exposés, méta-outils) ; un profil qui le filtre (`MG/profiles.py`
+`ResolvedProfile`, `apply_tool_allowlist`, `_ALLOWLIST_KINDS`) ; des profils livrés (`catalog.yaml`) et personnels (`user_profiles`) ; des
+attachements épars : session MCP (`bundles.get(session_id)`), profil de l'interface (`web-ui`), liaisons du Pilote (`pilote-bindings`), jetons
+`agent:<id>` (`MG/jetons_agents.py`), et les deux profils d'accès figés (`A/commandes/profils.py`).
+
+**Ce que la référence que nous avions étudiée fait mieux, et que nous reprenons.** Un groupe d'outils y est un objet de premier rang :
+des **éléments référencés par identifiant** (un outil ou une composition, avec un ordre et un réglage propre), une visibilité, un état actif,
+et il s'attache à **ce qui s'authentifie** (une clé d'accès porte son groupe ; la liste d'outils la respecte). Chez nous les éléments sont
+des **noms** (chaînes) et l'attachement est volatil.
+
+**Le concept, en cinq éléments.**
+
+1. **Élément** : l'unité qu'un profil contient, désignée par un **identifiant stable** (pas par un nom d'affichage). Cinq sortes :
+   outil amont, outil du registre, **commande de l'Atelier** (`atelier_*`, avec sa classe), **composition** (variantes comprises), agent exposé.
+   La commande de l'Atelier est **ajoutée au catalogue unique** : elle n'est plus à côté, hors des profils.
+2. **Profil** : une **sélection nommée et ordonnée d'éléments**, plus ses **consignes** (ce que l'agent croit = ce qu'il a), plus son
+   **enveloppe** (niveau d'accès Onyxia, mode de permission par défaut, refus des outils natifs), plus un **parent** (`etend`) dont il ne peut
+   que **restreindre**. Une visibilité et un état actif. Deux sources, **un seul modèle** : livrés (`catalog.yaml`, en lecture seule) et
+   personnels (base), versionnés dans l'instance.
+3. **Personnalisation d'un outil = une variante**, c'est-à-dire un élément à part entière, nommé, validé, réutilisable (état actuel des
+   compositions). Un profil **référence** la variante ; il ne porte pas de seconde mécanique de surcharge. Une même commande cadrée
+   différemment dans deux profils, ce sont **deux variantes**.
+4. **Attachement** : la relation « ce sujet reçoit ce profil ». Les sujets : un **projet** (le profil de son espace), une **nature de
+   session** (défaut : code, Assistant, lancé), un **agent planifié**, un **lancement** (une surcharge qui ne fait que restreindre), un
+   **jeton ou une clé** (`agent:<id>`, client distant), une **session MCP** (client distant, `gateway_use_profile`). Une seule
+   table d'attachements remplace les attachements épars.
+5. **Résolution unique** : une fonction qui, pour un appel, rend **le profil effectif** : le plus précis des attachements applicables
+   (lancement, projet, nature), **intersecté avec le plafond de la nature de session**, **mémorisé** dans la session et dans le run
+   d'une composition (R1). Le **même résolveur** sert `tools/list`, `tools/call`, la recherche d'outils, l'exécution des compositions, la génération
+   de `.mcp.json`/`--settings`, le contexte de l'agent et la vue « Ce que cet agent peut faire ».
+
+**Les corrections, ici et là** (et rien de plus) :
+
+| # | Correction | Pourquoi |
+|---|---|---|
+| 1 | éléments par identifiant, et la **commande de l'Atelier** comme cinquième sorte | l'allowlist par nom est fragile ; les commandes échappent aux profils |
+| 2 | **table d'attachements** ; la session MCP n'est plus l'unique attache | un agent code n'a pas de session-profil |
+| 3 | le profil personnel gagne **consignes** et **enveloppe**, et un **parent** restreignant | « un profil personnel n'a pas de consignes » (`MG/profiles.py`) ; pas d'héritage |
+| 4 | **résolveur unique** appliqué partout, **mémorisé** dans le run | R1 ; aujourd'hui chaque porte décide à sa façon |
+| 5 | les profils d'accès `code`/`assistant` deviennent des **profils ordinaires** livrés, sans changer leur comportement | deux taxonomies sans pont (lot 3 de `plan-de-finition.md`) |
+| 6 | les compositions de production deviennent **visibles par profil**, plus par tous | aujourd'hui une composition promue est exposée à qui la voit |
+
+Ce modèle **n'ajoute pas** de concept : élément, profil, variante, composition, attachement existent déjà sous une forme ou une autre ;
+il les **range** et en fait un seul chemin. Les jointures du § 3 bis en sont la réalisation.
+
 ## 4. Ce qui est déjà décidé ailleurs, et que ce document reprend sans le redire
 
 | Décision | Où | Statut |
