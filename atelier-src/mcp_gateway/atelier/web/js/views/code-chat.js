@@ -445,14 +445,12 @@ const BAS_DU_FIL = 1e9;
         thread.replaceChildren(
           construireFiche({
             projet: projetFiche,
-            conversations: state.sessions.filter((s) => s.slug === projetFiche.slug),
             mode: lues.mode,
             connecteurs: lues.connecteurs,
             creations: lues.creations,
             details: lues.details,
             actions: {
               nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
-              ouvrir: (id) => actions.ouvrirConversation(id),
               services: () => actions.choisirLesConnecteurs(),
             },
           }),

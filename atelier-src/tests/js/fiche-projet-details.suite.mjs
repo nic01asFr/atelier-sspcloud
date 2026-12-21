@@ -90,11 +90,11 @@ egal(liensEnMots([]), [], "aucun lien");
 }
 
 // ── Dans la fiche ──
-const actions = { nouvelle() {}, ouvrir() {}, services() {} };
-const base = { projet: { slug: "atlas", title: "Atlas" }, conversations: [], mode: null, connecteurs: null, creations: [], actions, doc };
+const actions = { nouvelle() {}, services() {} };
+const base = { projet: { slug: "atlas", title: "Atlas" }, mode: null, connecteurs: null, creations: [], actions, doc };
 {
   const f = construireFiche(base);
-  egal(f.querySelectorAll("h3").map((h) => h.textContent), ["Conversations", "Configuration", "Créations"], "sans détails, la fiche garde ses trois sections");
+  egal(f.querySelectorAll("h3").map((h) => h.textContent), ["Créations", "Configuration"], "sans détails, la fiche garde ses créations et sa configuration");
 }
 {
   const f = construireFiche({
@@ -110,8 +110,8 @@ const base = { projet: { slug: "atlas", title: "Atlas" }, conversations: [], mod
   });
   egal(
     f.querySelectorAll("h3").map((h) => h.textContent),
-    ["Conversations", "Configuration", "Dépôt", "Structure et déploiement", "Bureaux et pages", "Projets liés", "Créations"],
-    "les sections des détails s'ajoutent avant les créations",
+    ["Créations", "Configuration", "Dépôt", "Structure et déploiement", "Bureaux et pages", "Projets liés"],
+    "les créations restent en tête, les cartes des détails suivent dans l'ordre par défaut",
   );
   verifier(f.textContent.includes("proj-atlas") && f.textContent.includes("2 enregistrements"), "les lignes lues sont affichées");
   verifier(f.textContent.includes("Bureau Blender") && f.textContent.includes("Blender"), "un bureau nomme son connecteur");
@@ -129,6 +129,32 @@ const base = { projet: { slug: "atlas", title: "Atlas" }, conversations: [], mod
   verifier(f.textContent.includes("Pas de dépôt"), "un projet sans dépôt le dit");
   verifier(f.textContent.includes("Aucun bureau ni page"), "aucune vue déclarée se dit");
   verifier(f.textContent.includes("Aucun projet lié"), "aucun voisin se dit");
+}
+
+// ── L'ordre des cartes suit la structure du projet ──
+const details = (gabarit) => ({ gabarit, depot: [], structure: [], bureaux: [], liens: [] });
+const titres = (f) => f.querySelectorAll("h3").map((h) => h.textContent);
+{
+  const f = construireFiche({ ...base, details: details("application") });
+  egal(titres(f), ["Créations", "Structure et déploiement", "Bureaux et pages", "Configuration", "Dépôt", "Projets liés"], "une application montre d'abord son déploiement et ses bureaux");
+}
+{
+  const f = construireFiche({ ...base, details: details("service-mcp") });
+  egal(titres(f).slice(0, 3), ["Créations", "Structure et déploiement", "Configuration"], "un service MCP montre d'abord son déploiement, puis sa configuration");
+}
+for (const g of ["donnees", "document"]) {
+  const f = construireFiche({ ...base, details: details(g) });
+  egal(titres(f).slice(0, 3), ["Créations", "Dépôt", "Configuration"], `un projet « ${g} » montre d'abord son dépôt`);
+}
+for (const g of ["vide", "", undefined, "inconnu"]) {
+  egal(titres(construireFiche({ ...base, details: details(g) })).slice(0, 3), ["Créations", "Configuration", "Dépôt"], `structure « ${g} » : ordre par défaut`);
+}
+{
+  const f = construireFiche({ ...base, creations: [{ nom: "carte", titre: "Carte", etat: "pret", ouvrir: "/o" }, { nom: "b", titre: "B", etat: "pret", ouvrir: "/p" }], details: details("application") });
+  const corps = f.children.map((c) => c.className.split(" ")[0]);
+  egal(corps.indexOf("fiche-creations") < corps.indexOf("fiche-grille"), true, "les créations précèdent les cartes");
+  egal(f.querySelectorAll(".fiche-creation-carte").length, 2, "une carte par création");
+  egal(f.querySelectorAll("a.fiche-ouvrir").length, 2, "chaque création a son « Ouvrir »");
 }
 
 bilan();
