@@ -12,6 +12,7 @@ est dans [`docs/archives/vision/plan-implementation.md`](docs/archives/vision/pl
 Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
+
 - **La fiche d'un projet tient sur un écran et met les créations en avant.** La section « Conversations »
   disparaît (le panneau de gauche les liste déjà). Les créations passent en tête, une carte chacune avec un
   « Ouvrir » de 44 px. Le reste (configuration, dépôt, structure et déploiement, bureaux et pages, projets
@@ -19,6 +20,7 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   d'abord son déploiement et ses bureaux, un service MCP son déploiement, un projet de données ou un document
   son dépôt. « À traiter » se lit à côté de « Nouvelle conversation ». Mesuré à 1280×900 et 1280×1080 : aucun
   défilement ; sur un écran plus court ou un téléphone, la page défile et passe à une colonne.
+
 - **Le lien « VS Code » ouvre de nouveau Claude Code sur la conversation courante.** L'extension de
   passage (`atelier-ouvre-claude`) était posée sur le disque mais absente du registre `extensions.json` de
   code-server, qui ne charge que les extensions qu'il nomme : personne ne lisait la consigne. Chaque passage
