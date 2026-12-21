@@ -7,7 +7,7 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { appendMessageBody, replierLesResultats, texteDeLaReponse } from "../ui/message-render.js";
 import { icone } from "../ui/icones.js";
-import { construireAccueil } from "../ui/accueil.js";
+import { construireAccueil, remplirLeChamp } from "../ui/accueil.js";
 import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
 import { groupesDesModeles, optionsDuMode, pastilleDuMode, pastilleDuModele } from "../ui/reglages-du-message.js";
 import { construireFiche } from "../ui/fiche-projet.js";
@@ -462,19 +462,18 @@ const BAS_DU_FIL = 1e9;
           projets: S.codeProjects(state).map((p) => ({ slug: p.slug, title: p.title })),
           valeur: S.projetDAccueil(state),
           choisir: (slug) => {
+            actions.accueil?.oublier();
             S.setPendingProjectSlug(state, slug);
             render();
             // Le rendu refait l'accueil : le focus revient sur le choix qu'on vient de faire.
             requestAnimationFrame(() => $("accueil-projet")?.focus());
           },
-          remplir: (texte) => {
-            const champ = $("composer-input");
-            if (!champ || champ.disabled) return;
-            champ.value = texte;
-            champ.dispatchEvent(new Event("input", { bubbles: true }));
-            champ.focus();
-            champ.setSelectionRange?.(texte.length, texte.length);
-          },
+          remplir: (texte) => remplirLeChamp(texte),
+          ...(actions.accueil?.donnees() || {}),
+          partirDe: (s) => actions.accueil?.partirDe(s),
+          chercherDepot: (t) => actions.accueil?.chercherDepot(t),
+          ouvrirDepot: (n) => actions.accueil?.ouvrirDepot(n),
+          ouvrirReglages: () => actions.accueil?.ouvrirReglages(),
         }),
       );
       return;

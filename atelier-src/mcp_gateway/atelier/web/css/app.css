@@ -7605,3 +7605,166 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     max-height: 60vh;
   }
 }
+
+/* ── L'accueil : structures de départ et dépôts GitHub ───────────────────
+   Avant le premier message, sans projet choisi : une carte par structure
+   que l'Atelier sait cadrer, puis les dépôts du compte GitHub connecté. */
+.accueil:has(.accueil-bloc) {
+  max-width: 56rem;
+  width: 100%;
+  align-items: stretch;
+  text-align: left;
+}
+
+.accueil:has(.accueil-bloc) .accueil-titre,
+.accueil:has(.accueil-bloc) .accueil-sous {
+  text-align: center;
+}
+
+.accueil-bloc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  margin-top: var(--esp-3);
+}
+
+.accueil-bloc-titre {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--esp-3);
+}
+
+.accueil-structure {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accueil-structure:hover,
+.accueil-structure:focus-visible {
+  border-color: var(--kit-accent);
+  background: var(--kit-accent-fond);
+}
+
+.accueil-structure > svg {
+  flex: none;
+  width: 24px;
+  aspect-ratio: 1;
+  margin-top: 2px;
+  color: var(--kit-accent);
+}
+
+.accueil-structure-texte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+
+.accueil-structure-titre {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-structure-aide,
+.accueil-structure-note {
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-recherche {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+.accueil-depots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accueil-depot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2) var(--esp-3);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.accueil-depot-tete {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-width: 0;
+}
+
+.accueil-depot-etat {
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: 999px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-depot-detail {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  overflow-wrap: anywhere;
+}
+
+.accueil-depot > button {
+  margin-left: auto;
+  min-height: var(--cible);
+}
+
+.accueil-github > .ghost {
+  align-self: flex-start;
+}
+
+.accueil-note {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.accueil-erreur {
+  margin: 0;
+  color: var(--erreur-texte);
+  font-size: var(--t-m);
+}
+
+@media (max-width: 720px) {
+  .accueil-grille { grid-template-columns: 1fr; }
+  .accueil-depot > button { margin-left: 0; width: 100%; }
+}

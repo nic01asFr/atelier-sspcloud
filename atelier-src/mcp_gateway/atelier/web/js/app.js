@@ -24,6 +24,8 @@ import { createFilsView } from "./views/fils.js";
 import { createAssistantView, createAssistantActions } from "./views/assistant.js";
 import { createCartesActions } from "./views/assistant-cartes.js";
 import { createProjectActions } from "./controllers/projects.js";
+import { createAccueilActions } from "./controllers/accueil.js";
+import { createGithubActions } from "./views/github.js";
 import { createSessionActions } from "./controllers/sessions.js";
 import { createChatController } from "./controllers/chat.js";
 import { createConnectorActions } from "./controllers/connectors.js?v=modal";
@@ -118,6 +120,14 @@ function createApp() {
   // un contrôleur qui n'existe pas encore ici.
   const filActions = {};
   filActions.ficheProjet = ficheProjet;
+  filActions.accueil = createAccueilActions({
+    state,
+    render,
+    writeQuery,
+    api,
+    github: createGithubActions({ state, api, render }),
+    ouvrirReglages: () => navigateView("reglages"),
+  });
   const codeChat = createCodeChatView({
     state,
     render,
