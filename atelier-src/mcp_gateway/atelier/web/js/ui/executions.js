@@ -41,7 +41,7 @@ export function dureeLisible(ms) {
 /** L'heure d'un événement, dans le fuseau de la personne (la base écrit en UTC). */
 export function heureLisible(at) {
   if (!at) return "";
-  const d = new Date(String(at).replace(" ", "T") + "Z");
+  const d = new Date(enIsoUtc(at));
   if (Number.isNaN(d.getTime())) return String(at);
   return d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "medium" });
 }

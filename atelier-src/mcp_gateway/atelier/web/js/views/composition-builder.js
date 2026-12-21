@@ -267,6 +267,7 @@ export function renderCompositionBuilder(state, actions) {
       libelle: "Description",
       valeur: draft.description,
       lignes: 2,
+      prose: true,
       placeholder: "Ce que fait l’enchaînement, en une phrase",
       surSaisie: (v) => actions.majBrouillon({ description: v }),
     })

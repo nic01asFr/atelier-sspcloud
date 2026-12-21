@@ -3,8 +3,19 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
+import { formulaireAjout } from "../ui/ajout-connecteur.js";
+import {
+  CLE_NOUVEAU_PROFIL,
+  cleDeProfil,
+  connecteursDisponibles,
+  ficheDeProfil,
+  formulaireDeProfil,
+  ligneDeProfil,
+  ligneNouveauProfil,
+} from "../ui/profils-outils.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
+import { GENRES, genreDEtape } from "../ui/compositeur/definition.js";
 import { construireZoneExecutions } from "../ui/zone-executions.js";
 import {
   bandeauObsolete,
@@ -17,9 +28,13 @@ import {
 // Les états que le moteur de compositions écrit, dits dans la langue de
 // l'écran. Affichés tels quels, « production » ou « failed » côtoyaient
 // « Actives » et « Brouillons » dans la même liste.
+//
+// Le moteur écrit « validated » pour une composition vérifiée, pas encore ouverte à l'appel
+// (`service.py`, `valider`) ; « tested » est l'ancien nom, gardé pour les bases qui l'ont encore.
 export const STATUTS_COMPOSITION = {
   production: "active",
-  tested: "testée",
+  validated: "validée",
+  tested: "validée",
   draft: "brouillon",
   temporary: "brouillon",
 };
@@ -27,7 +42,7 @@ export const STATUTS_COMPOSITION = {
 export function badgeStatutComposition(statut) {
   const b = document.createElement("span");
   const actif = statut === "production";
-  const teste = statut === "tested";
+  const teste = statut === "validated" || statut === "tested";
   b.className = `mcp-badge ${actif ? "mcp-badge-ok" : teste ? "mcp-badge-stdio" : "mcp-badge-warn"}`;
   b.textContent = STATUTS_COMPOSITION[statut] || statut || "brouillon";
   return b;
@@ -390,7 +405,8 @@ function renderCompositionDetail(comp, state, actions) {
   kv("Entrées", entrees.length ? entrees.join(", ") : "aucune");
   const ETATS = {
     production: "active — vos agents peuvent l’appeler",
-    tested: "testée — validée, pas encore ouverte à l’appel",
+    validated: "validée — vérifiée, pas encore ouverte à l’appel",
+    tested: "validée — vérifiée, pas encore ouverte à l’appel",
     temporary: "brouillon — à essayer, puis à activer",
     draft: "brouillon — à essayer, puis à activer",
   };
@@ -425,13 +441,16 @@ function renderCompositionDetail(comp, state, actions) {
     quoi.className = "composition-step-quoi";
     // Pour une variante, ni la phrase ni la liste ne reprennent ce que la fiche cache.
     const affiches = parametresAffiches(st.parameters, comp.variante);
-    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: affiches }) : st.type;
-    const outil = document.createElement("span");
-    outil.className = "composition-step-tool";
-    outil.textContent = st.tool || st.type;
+    // Une étape sans outil (une pause, une boucle, une question) se dit par son genre, en français.
+    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: affiches }) : GENRES[genreDEtape(st)]?.titre || st.type;
     li.appendChild(titre);
     li.appendChild(quoi);
-    li.appendChild(outil);
+    if (st.tool) {
+      const outil = document.createElement("span");
+      outil.className = "composition-step-tool";
+      outil.textContent = st.tool;
+      li.appendChild(outil);
+    }
     const params = affiches;
     if (Object.keys(params).length) {
       const pre = document.createElement("pre");
@@ -451,6 +470,59 @@ function renderCompositionDetail(comp, state, actions) {
   }
   etapes.appendChild(liste);
   body.appendChild(etapes);
+}
+
+/** La page d'un profil d'outils : sa fiche, ou son formulaire. */
+function renderPageProfil(state, actions) {
+  const body = $("connectors-detail-body");
+  if (!body) return;
+  const ctl = actions.profils;
+  const page = state.profilsOutils;
+  const disponibles = connecteursDisponibles(state.mcpOverview?.catalog);
+  const profil = ctl.profilSelectionne();
+
+  // Une page en saisie n'est pas reconstruite par un rendu qui ne change rien :
+  // le focus et le curseur du champ resteraient sinon sur un élément disparu.
+  const signature = [state.selectedConnectorId, page.edition ? "edition" : "fiche", page.erreur, page.travail, ctl.estActif(profil) ? 1 : 0].join("|");
+  if (page.edition && body.dataset.profilSig === signature && body.querySelector(".profil-form")) return;
+  body.dataset.profilSig = signature;
+  body.innerHTML = "";
+
+  if (page.edition) {
+    body.appendChild(
+      formulaireDeProfil({
+        nouveau: !page.edition.id,
+        valeurs: page.edition,
+        disponibles,
+        erreur: page.erreur,
+        travail: page.travail,
+        actions: {
+          changer: ctl.changer,
+          basculer: ctl.basculer,
+          enregistrer: ctl.enregistrer,
+          annuler: ctl.annuler,
+        },
+      }),
+    );
+    return;
+  }
+  if (!profil) {
+    const p = document.createElement("p");
+    p.className = "empty-hint";
+    p.textContent = "Ce profil n'existe plus.";
+    body.appendChild(p);
+    return;
+  }
+  body.appendChild(
+    ficheDeProfil({
+      profil,
+      actif: ctl.estActif(profil),
+      disponibles,
+      erreur: page.erreur,
+      travail: page.travail,
+      actions: { activer: ctl.activer, modifier: ctl.modifier, supprimer: ctl.supprimer },
+    }),
+  );
 }
 
 function renderHome(state, actions) {
@@ -597,49 +669,27 @@ export function renderClientsDistants(state, actions, body) {
 function renderNew(state, actions) {
   const body = $("connectors-detail-body");
   if (!body) return;
+  const a = state.ajoutConnecteur;
+  // Un rendu qui ne change rien ne reconstruit pas le formulaire : le focus et le curseur
+  // du champ en cours de saisie resteraient sinon sur un élément disparu.
+  const signature = ["ajout", a.mode, a.erreur, state.mcpTravail || ""].join("|");
+  if (body.dataset.ajoutSig === signature && body.querySelector(".ajout-connecteur")) return;
+  body.dataset.ajoutSig = signature;
   body.innerHTML = "";
-
-  const head = document.createElement("header");
-  head.className = "agent-detail-head";
-  head.innerHTML = `
-    <h2 class="connectors-title">Nouveau connecteur</h2>
-    <p class="connectors-lead">Collez la déclaration du service à brancher. Ses outils deviendront disponibles pour vos sessions et vos agents.</p>
-  `;
-  body.appendChild(head);
-
-  const sec = document.createElement("section");
-  sec.className = "agent-section";
-  const label = document.createElement("label");
-  label.className = "field";
-  const span = document.createElement("span");
-  span.textContent = "Déclaration du service (JSON)";
-  const ta = document.createElement("textarea");
-  ta.id = "mcp-import";
-  ta.rows = 6;
-  ta.placeholder = '{"mcpServers":{"nom":{"command":"…"}}}';
-  ta.spellcheck = false;
-  label.appendChild(span);
-  label.appendChild(ta);
-  sec.appendChild(label);
-
-  const acts = document.createElement("div");
-  acts.className = "agent-form-actions";
-  const annuler = document.createElement("button");
-  annuler.type = "button";
-  annuler.className = "ghost btn-sm";
-  annuler.textContent = "Annuler";
-  annuler.addEventListener("click", () => actions.cancelNew());
-  const valider = document.createElement("button");
-  valider.type = "button";
-  valider.id = "btn-mcp-import";
-  valider.className = "primary btn-sm";
-  valider.textContent = state.mcpTravail ? "Analyse en cours…" : "Ajouter";
-  valider.disabled = !!state.mcpTravail;
-  valider.addEventListener("click", () => actions.importMcp());
-  acts.appendChild(annuler);
-  acts.appendChild(valider);
-  sec.appendChild(acts);
-  body.appendChild(sec);
+  body.appendChild(
+    formulaireAjout({
+      mode: a.mode,
+      valeurs: a.valeurs,
+      erreur: a.erreur,
+      travail: state.mcpTravail || "",
+      actions: {
+        mode: (m) => actions.ajoutMode(m),
+        changer: (c, v) => actions.ajoutChanger(c, v),
+        ajouter: () => actions.ajouterGuide(),
+        annuler: () => actions.cancelNew(),
+      },
+    }),
+  );
 }
 
 /**
@@ -757,14 +807,14 @@ function renderCompositionsService(state, actions) {
 
   const rangs = [
     ["production", "Actives", "Appelables comme un outil."],
-    ["tested", "Testées", "Validées, pas encore ouvertes à l’appel."],
+    ["validated", "Validées", "Vérifiées, pas encore ouvertes à l’appel."],
     ["brouillon", "Brouillons", "Écrites, pas encore ouvertes à l’appel."],
   ];
   // Le moteur nomme « temporary » ce qu'un utilisateur appelle un brouillon.
   // Ne ranger que « draft » les rendait invisibles : elles existaient sans
   // apparaître nulle part.
   const rang = (c) =>
-    c.status === "production" || c.status === "tested" ? c.status : "brouillon";
+    c.status === "production" ? "production" : c.status === "validated" || c.status === "tested" ? "validated" : "brouillon";
   let vide = true;
   for (const [statut, titre, sous] of rangs) {
     const dedans = liste.filter((c) => rang(c) === statut);
@@ -1236,6 +1286,34 @@ export function createConnectorsView(ctx) {
       ul.appendChild(renderServiceCompositions());
     });
 
+    // Les profils d'outils : ce que la passerelle propose à ses clients.
+    bloc("Profils d’outils", (ul) => {
+      const p = state.mcpProfiles;
+      if (!p) {
+        const li = document.createElement("li");
+        li.className = "mcp-empty";
+        li.textContent = state.profilsOutils?.indisponible || "Lecture des profils…";
+        ul.appendChild(li);
+        return;
+      }
+      for (const profil of [...(p.org || []), ...(p.custom || [])]) {
+        ul.appendChild(
+          ligneDeProfil({
+            profil,
+            actif: actions.profils.estActif(profil),
+            selectionne: state.selectedConnectorId === cleDeProfil(profil.kind, profil.id),
+            onSelect: () => actions.profils.selectionner(profil),
+          }),
+        );
+      }
+      ul.appendChild(
+        ligneNouveauProfil({
+          selectionne: state.selectedConnectorId === CLE_NOUVEAU_PROFIL,
+          onSelect: () => actions.profils.nouveau(),
+        }),
+      );
+    });
+
     for (const groupe of ["Mes connecteurs", "Plateforme"]) {
       const dedans = entrees.filter((x) => x.groupe === groupe);
       if (!dedans.length) {
@@ -1293,6 +1371,11 @@ export function createConnectorsView(ctx) {
 
     if (state.connectorPanel === "composer") {
       renderCompositionBuilder(state, actions);
+      return;
+    }
+
+    if (String(state.selectedConnectorId || "").startsWith("profil:")) {
+      renderPageProfil(state, actions);
       return;
     }
 

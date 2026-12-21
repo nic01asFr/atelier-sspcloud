@@ -12,7 +12,8 @@ import { createCodeTreeView } from "./views/code-tree.js";
 import { createCodeChatView } from "./views/code-chat.js";
 import { createConnectorsView } from "./views/connectors.js?v=modal";
 import { createAgentView } from "./views/agent.js?v=vague2";
-import { rendreAValider } from "./views/a-valider.js";
+import { rendreATraiter } from "./views/a-traiter.js";
+import { createATraiterActions } from "./controllers/a-traiter.js";
 import { rendreJournal } from "./views/journal.js";
 import { createMemoireActions, rendreMemoire } from "./views/memoire.js";
 import { createReglagesActions, rendreReglages } from "./views/reglages.js";
@@ -175,7 +176,7 @@ function createApp() {
     // Un réparateur a déposé sa proposition : on l'ouvre dans la file.
     ouvrirProposition: (id) => {
       S.patchAValider(state, { statut: "en_attente", ouverte: id });
-      navigateView("a-valider");
+      ouvrirLesPropositions();
     },
     ouvrirConversation: (projet, id) => {
       if (projet) S.setSlug(state, projet);
@@ -192,7 +193,7 @@ function createApp() {
     logout: (msg) => logout(msg),
   });
 
-  agentActionsHolder.ouvrirAValider = () => navigateView("a-valider");
+  agentActionsHolder.ouvrirAValider = () => ouvrirLesPropositions();
   // Les accords réservés à la personne : activer un agent, accorder un secret.
   const accords = createAccordsActions({
     state,
@@ -242,9 +243,31 @@ function createApp() {
 
   const panneau = createPanneauView({ state, api, render });
   const fils = createFilsView({ state, api });
-  const aValider = { render: () => rendreAValider($("a-valider-corps"), state, validation) };
+  // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.
+  const aTraiter = createATraiterActions({
+    state,
+    api,
+    executions: connectorActions,
+    render,
+    renderBadge: () => shell.renderBadge(),
+    logout: (msg) => logout(msg),
+    propositions: validation,
+    agents: automatesActions,
+    // Aller lire la composition dont l'exécution attend : sa fiche, et l'exécution ouverte.
+    ouvrirComposition: async (run) => {
+      navigateView("connecteurs");
+      if (run?.composition_id) await connectorActions.selectComposition(run.composition_id);
+      if (run?.id) await connectorActions.ouvrirExecution(run.id, { basculer: false });
+    },
+  });
+  const aValider = { render: () => rendreATraiter($("a-valider-corps"), state, aTraiter.actions()) };
   const journal = { render: () => rendreJournal($("journal-corps"), state, validation) };
-  const memoireActions = createMemoireActions({ state, api, render, naviguer: (v) => navigateView(v) });
+  const memoireActions = createMemoireActions({
+    state,
+    api,
+    render,
+    naviguer: (v) => (v === "a-valider" ? ouvrirLesPropositions() : navigateView(v)),
+  });
   const memoire = { render: () => rendreMemoire($("memoire-corps"), state, memoireActions) };
   const reglagesActions = createReglagesActions({ state, api, render });
   const historique = creerHistorique({ rerender: () => reglages.render() });
@@ -322,6 +345,8 @@ function createApp() {
     apresEntree: () => {
       validation.rafraichirCompte();
       validation.veiller();
+      aTraiter.rafraichir();
+      aTraiter.veiller();
       chargerLaVue(state.view);
       veillerLesGardiens();
       veillerLaVersion();
@@ -360,6 +385,7 @@ function createApp() {
       validation.rafraichirCompte();
     } else if (view === "a-valider") {
       validation.charger();
+      aTraiter.rafraichir();
     } else if (view === "journal") {
       validation.chargerJournal();
     } else if (view === "memoire") {
@@ -370,6 +396,12 @@ function createApp() {
     }
   }
 
+  /** « À traiter », sur l'onglet des propositions : là où mènent « Voir sa proposition » et les rappels. */
+  function ouvrirLesPropositions() {
+    S.patchATraiter(state, { onglet: "propositions" });
+    navigateView("a-valider");
+  }
+
   function navigateView(view) {
     S.setView(state, S.normalizeView(view));
     writeQuery();
@@ -377,6 +409,7 @@ function createApp() {
     if (state.token) chargerLaVue(state.view);
     if (state.view === "connecteurs" && state.token) {
       connectorActions.chargerCompositions().then(render);
+      connectorActions.profils.charger().then(render);
       refreshMcpOverview(state).then(() => {
         if (!state.selectedConnectorId) {
           S.setShellMode(state, "connecteurs", "detail");

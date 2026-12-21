@@ -72,6 +72,8 @@ export function createAuthController(ctx) {
         } catch {
           /* la liste restera vide */
         }
+        // Les profils d'outils : leur échec se dit dans leur bloc, il n'arrête rien.
+        await connectorActions?.profils?.charger?.();
       }
       // Arriver directement sur ?view=agent doit charger la liste, comme un
       // clic sur l'onglet le ferait.
