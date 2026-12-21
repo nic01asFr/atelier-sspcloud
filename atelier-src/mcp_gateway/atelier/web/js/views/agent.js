@@ -463,13 +463,24 @@ function renderCreate(state, actions) {
   aucun.value = "";
   aucun.textContent = "Choisir moi-même";
   profile.appendChild(aucun);
+  const groupes = new Map();
   for (const o of form.profileOptions || []) {
     if (!o.value) continue;
     const opt = document.createElement("option");
     opt.value = o.value;
     opt.textContent = o.label;
     if (o.value === (form.profile || "")) opt.selected = true;
-    profile.appendChild(opt);
+    let parent = profile;
+    if (o.groupe) {
+      if (!groupes.has(o.groupe)) {
+        const g = document.createElement("optgroup");
+        g.label = o.groupe;
+        groupes.set(o.groupe, g);
+        profile.appendChild(g);
+      }
+      parent = groupes.get(o.groupe);
+    }
+    parent.appendChild(opt);
   }
   profile.addEventListener("change", () => actions.applyProfile(profile.value));
   el.appendChild(

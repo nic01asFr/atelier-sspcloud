@@ -10,7 +10,10 @@ import { bilan, egal, verifier } from "./verifier.mjs";
 import {
   commandeModele,
   ditLesModeles,
+  descriptionDuModele,
+  GROUPE_DE_L_ATELIER,
   libelleDuModele,
+  nomAffiche,
   optionsDuModele,
   resoudreModele,
 } from "../../mcp_gateway/atelier/web/js/ui/choix-du-modele.js";
@@ -33,16 +36,32 @@ const catalogue = {
   egal(libelleDuModele({ id: "x" }), "x", "sans libellé, l'identifiant");
 }
 
+// Le nom, le fournisseur et le rôle : trois morceaux distincts, jamais « id · libellé » collés.
+{
+  egal(descriptionDuModele(catalogue.models[2]), { nom: "gpt-oss-120b", fournisseur: "Albert API", role: "" }, "un modèle de fournisseur : son nom, son fournisseur");
+  egal(descriptionDuModele(catalogue.models[0]), { nom: "qwen3-6-35b-moe", fournisseur: GROUPE_DE_L_ATELIER, role: "Recommandé" }, "un modèle de l'Atelier : son identifiant, et son rôle à part");
+  egal(descriptionDuModele(catalogue.models[4]), { nom: "qwen3-vl", fournisseur: GROUPE_DE_L_ATELIER, role: "" }, "sans rôle ni fournisseur : l'identifiant");
+  egal(descriptionDuModele({ id: "x", label: "Compte Claude · Sonnet 4" }), { nom: "Sonnet 4", fournisseur: "Compte Claude", role: "" }, "le compte Claude est un fournisseur comme un autre");
+  egal(nomAffiche(catalogue.models[2]), "gpt-oss-120b", "le fournisseur est dans le groupe, pas dans le nom");
+  egal(nomAffiche(catalogue.models[1]), "qwen3-8-27b · plus rapide", "le rôle suit le nom, en minuscules");
+}
+
 {
   const o = optionsDuModele(catalogue, "");
-  egal(o[0], { value: "", label: "Modèle par défaut · qwen3-6-35b-moe" }, "le défaut d'abord, et il se nomme");
+  egal(o.map((x) => x.groupe), ["", GROUPE_DE_L_ATELIER, GROUPE_DE_L_ATELIER, "Albert API", "Albert API", GROUPE_DE_L_ATELIER], "chaque modèle du catalogue dit son groupe ; le défaut n'en a pas");
+  egal(o.map((x) => x.label).slice(1), ["qwen3-6-35b-moe · recommandé", "qwen3-8-27b · plus rapide", "gpt-oss-120b", "deepseek-v4-flash-0731", "qwen3-vl"], "les libellés sont des noms, sans préfixe de fournisseur");
+}
+
+{
+  const o = optionsDuModele(catalogue, "");
+  egal(o[0], { value: "", label: "qwen3-6-35b-moe · défaut", groupe: "" }, "le défaut d'abord, et il se nomme (le nom d'abord)");
   egal(o.length, 6, "le défaut + les cinq modèles");
   egal(o.map((x) => x.value).slice(1), catalogue.models.map((m) => m.id), "dans l'ordre du catalogue");
   egal(optionsDuModele(null, "")[0].label, "Modèle par défaut", "sans catalogue : le défaut seul, sans nom");
   egal(optionsDuModele({ models: [] }, "").length, 1, "catalogue vide : le défaut seul");
 
   const ancien = optionsDuModele(catalogue, "modele-retire");
-  egal(ancien[ancien.length - 1], { value: "modele-retire", label: "modele-retire" }, "un modèle absent du catalogue reste affiché");
+  egal(ancien[ancien.length - 1], { value: "modele-retire", label: "modele-retire", groupe: "" }, "un modèle absent du catalogue reste affiché, hors groupe");
   egal(optionsDuModele(catalogue, "qwen3-8-27b").length, 6, "un modèle du catalogue n'est pas dupliqué");
   egal(optionsDuModele(catalogue, "opus").some((x) => x.value === "opus"), true, "un alias choisi reste affiché");
 }

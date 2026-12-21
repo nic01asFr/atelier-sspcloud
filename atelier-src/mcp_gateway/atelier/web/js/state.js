@@ -536,7 +536,7 @@ export function setShellMode(state, view, mode) {
 /** Sync list/detail from selection for the current view. */
 export function syncShellModeFromSelection(state) {
   if (state.view === "code") {
-    const enPanneau = !!state.sessionId || state.pendingProjectSlug != null;
+    const enPanneau = !!state.sessionId || state.pendingProjectSlug != null || !!state.ficheProjet;
     setShellMode(state, "code", enPanneau ? "detail" : "list");
   } else if (state.view === "agent") {
     if (
@@ -565,6 +565,8 @@ export function setSessionId(state, id) {
   const change = (id || null) !== (state.sessionId || null);
   state.sessionId = id || null;
   if (!id) state.sessionMcp = null;
+  // Une conversation ouverte prend la place de la fiche du projet.
+  if (id) state.ficheProjet = null;
   if (change) {
     // « Occupé » est l'état de la conversation affichée, pas de l'écran : le
     // flux d'une autre ne la rend pas occupée, et ce qui attendait dans la

@@ -124,7 +124,7 @@ export function createComposerMcpController(ctx) {
       // Ouverte depuis le fil, la question porte sur le fil : la modale
       // reste dans son cadre plutôt que de recouvrir l'application.
       scope: "#view-code .shell-main",
-      title: "Services du projet",
+      title: "Connecteurs du projet",
       lead: etat.inherits_pool
         ? "Ce projet prend tout ce qui est branché. Valider fixera la liste ci-dessous."
         : "Ce que les conversations de ce projet peuvent employer. Chaque fil peut ensuite en retirer, jamais en ajouter.",
@@ -134,7 +134,7 @@ export function createComposerMcpController(ctx) {
         {
           type: "checklist",
           name: "servers",
-          label: "Services disponibles",
+          label: "Connecteurs disponibles",
           hint:
             "Ce que l’Atelier fournit se décoche aussi (sauf l’accès aux outils) : la conversation perdrait alors ces outils pour tout le projet, sur toutes les surfaces.",
           options,

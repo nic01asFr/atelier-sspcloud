@@ -30,11 +30,11 @@ egal(projetDAccueil(etat()), "", "rien de choisi");
 
   state.slug = "atlas";
   vue.renderThread();
-  porte(texte(fil), "pour démarrer la conversation", "projet cliqué dans la liste");
+  porte(texte(fil), "La conversation s'ouvrira dans le projet", "projet cliqué dans la liste");
 
   S.setPendingProjectSlug(state, "");
   vue.renderThread();
-  porte(texte(fil), "un projet sera créé", "« créer un projet » choisi");
+  porte(texte(fil), "Un projet sera créé avec votre premier message", "« créer un projet » choisi");
   fil.remove();
 }
 

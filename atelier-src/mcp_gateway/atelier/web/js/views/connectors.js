@@ -466,7 +466,7 @@ function renderHome(state, actions) {
   const lead = document.createElement("p");
   lead.className = "connectors-lead";
   lead.textContent =
-    "Les services branchés à ce pod fournissent leurs outils aux sessions Code et aux agents. Choisissez un service dans la liste pour voir son détail.";
+    "Les connecteurs branchés à ce pod fournissent leurs outils aux sessions Code et aux agents. Choisissez un connecteur dans la liste pour voir son détail.";
   const acts = document.createElement("div");
   acts.className = "agent-head-actions";
   const add = document.createElement("button");
@@ -500,7 +500,7 @@ function renderHome(state, actions) {
   if (!tous.length) {
     const li = document.createElement("li");
     li.className = "mcp-empty";
-    li.textContent = "Aucun service branché — utilisez + pour en ajouter un.";
+    li.textContent = "Aucun connecteur branché — utilisez + pour en ajouter un.";
     ul.appendChild(li);
   } else if (!asurveiller.length) {
     const li = document.createElement("li");
@@ -1210,7 +1210,7 @@ export function createConnectorsView(ctx) {
     // nomme par leur fonction — « wikichat » ne dit rien de ce qu'on y
     // trouve, et l'identité technique se lit dans la fiche.
     const systeme = entrees.filter((x) => FAMILLES_SOCLE.includes(x.groupe));
-    bloc("Services de l’Atelier", (ul) => {
+    bloc("Connecteurs de l’Atelier", (ul) => {
       for (const groupe of FAMILLES_SOCLE) {
         for (const { e, kind } of systeme.filter((x) => x.groupe === groupe)) {
           ul.appendChild(
@@ -1243,7 +1243,7 @@ export function createConnectorsView(ctx) {
         bloc(groupe, (ul) => {
           const li = document.createElement("li");
           li.className = "mcp-empty";
-          li.textContent = "Aucun — branchez un service pour l’ajouter.";
+          li.textContent = "Aucun — branchez un connecteur pour l’ajouter.";
           ul.appendChild(li);
         });
         continue;

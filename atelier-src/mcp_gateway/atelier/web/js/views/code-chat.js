@@ -7,6 +7,8 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { appendMessageBody, replierLesResultats, texteDeLaReponse } from "../ui/message-render.js";
 import { icone } from "../ui/icones.js";
+import { construireAccueil } from "../ui/accueil.js";
+import { construireFiche } from "../ui/fiche-projet.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
 
@@ -422,14 +424,57 @@ const BAS_DU_FIL = 1e9;
       return;
     }
     if (!state.sessionId) {
-      const hint = document.createElement("p");
-      hint.className = "empty-hint";
-      hint.textContent = S.estAssistant(state)
-        ? LIBELLES_ASSISTANT.vide
-        : S.projetDAccueil(state)
-        ? "Écrivez votre premier message pour démarrer la conversation."
-        : "Écrivez votre premier message — un projet sera créé pour l’accueillir.";
-      thread.replaceChildren(hint);
+      if (S.estAssistant(state)) {
+        const hint = document.createElement("p");
+        hint.className = "empty-hint";
+        hint.textContent = LIBELLES_ASSISTANT.vide;
+        thread.replaceChildren(hint);
+        return;
+      }
+      const fiche = actions.ficheProjet;
+      const projetFiche = fiche?.projetAMontrer();
+      if (projetFiche) {
+        const lues = fiche.donnees(projetFiche.slug);
+        if (!lues) {
+          thread.replaceChildren(squeletteDuFil());
+          return;
+        }
+        thread.replaceChildren(
+          construireFiche({
+            projet: projetFiche,
+            conversations: state.sessions.filter((s) => s.slug === projetFiche.slug),
+            mode: lues.mode,
+            connecteurs: lues.connecteurs,
+            creations: lues.creations,
+            actions: {
+              nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
+              ouvrir: (id) => actions.ouvrirConversation(id),
+              services: () => actions.choisirLesConnecteurs(),
+            },
+          }),
+        );
+        return;
+      }
+      thread.replaceChildren(
+        construireAccueil({
+          projets: S.codeProjects(state).map((p) => ({ slug: p.slug, title: p.title })),
+          valeur: S.projetDAccueil(state),
+          choisir: (slug) => {
+            S.setPendingProjectSlug(state, slug);
+            render();
+            // Le rendu refait l'accueil : le focus revient sur le choix qu'on vient de faire.
+            requestAnimationFrame(() => $("accueil-projet")?.focus());
+          },
+          remplir: (texte) => {
+            const champ = $("composer-input");
+            if (!champ || champ.disabled) return;
+            champ.value = texte;
+            champ.dispatchEvent(new Event("input", { bubbles: true }));
+            champ.focus();
+            champ.setSelectionRange?.(texte.length, texte.length);
+          },
+        }),
+      );
       return;
     }
     if (!state.messages.length && state.chargementFil === state.sessionId) {
@@ -610,7 +655,7 @@ const BAS_DU_FIL = 1e9;
       !!input?.value.trim() || (state.composerAttachments?.length > 0);
     if (input) {
       input.disabled = !canSend;
-      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message Claude Code…";
+      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message…";
     }
     if (send) {
       send.disabled = !canSend || !hasContent;
@@ -725,9 +770,12 @@ const BAS_DU_FIL = 1e9;
     }
     const titleEl = $("session-title-display");
     if (titleEl) {
+      const surLaFiche = !enConversation && !!actions.ficheProjet?.projetAMontrer();
       titleEl.textContent = enConversation
         ? (current ? S.sessionLabel(current) : "Conversation")
-        : "Nouvelle conversation";
+        : surLaFiche
+          ? project?.title || slug
+          : "Nouvelle conversation";
       // Le titre se tronque sur une ligne : entier au survol.
       titleEl.title = titleEl.textContent;
     }
@@ -735,33 +783,16 @@ const BAS_DU_FIL = 1e9;
     // Projet : fige en conversation, choisissable sur l'accueil.
     const projectEl = $("session-project-label");
     const selectEl = $("session-project-select");
+    // Le projet se dit sous le titre ; le choisir se fait sur l'accueil, pas dans la barre.
     if (projectEl) {
-      projectEl.hidden = !enConversation;
-      projectEl.textContent = project?.title || slug || "—";
+      projectEl.hidden = false;
+      projectEl.textContent = enConversation
+        ? project?.title || slug || "—"
+        : actions.ficheProjet?.projetAMontrer()
+          ? "Projet"
+          : project?.title || "Projet créé avec votre message";
     }
-    if (selectEl) {
-      selectEl.hidden = enConversation;
-      if (!enConversation) {
-        const avant = selectEl.value;
-        selectEl.innerHTML = "";
-        const neuf = document.createElement("option");
-        neuf.value = "";
-        neuf.textContent = "— créer un projet —";
-        selectEl.appendChild(neuf);
-        for (const p of S.codeProjects(state)) {
-          const opt = document.createElement("option");
-          opt.value = p.slug;
-          opt.textContent = p.title || p.slug;
-          selectEl.appendChild(opt);
-        }
-        const voulu = S.projetDAccueil(state);
-        selectEl.value = [...selectEl.options].some((o) => o.value === voulu)
-          ? voulu
-          : avant && [...selectEl.options].some((o) => o.value === avant)
-            ? avant
-            : "";
-      }
-    }
+    if (selectEl) selectEl.hidden = true;
 
     // L'état et le nombre de tours se lisent déjà dans la liste, en face de
     // chaque conversation ; les répéter ici doublait sans rien apprendre.
