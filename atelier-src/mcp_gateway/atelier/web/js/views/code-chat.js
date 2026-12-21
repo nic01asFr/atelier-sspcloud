@@ -11,6 +11,7 @@ import { construireAccueil, remplirLeChamp } from "../ui/accueil.js";
 import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
 import { groupesDesModeles, optionsDuMode, pastilleDuMode, pastilleDuModele } from "../ui/reglages-du-message.js";
 import { construireFiche } from "../ui/fiche-projet.js";
+import { debuteUneParole, nomDeLAuteur } from "../ui/auteur-du-message.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
 
@@ -448,6 +449,7 @@ const BAS_DU_FIL = 1e9;
             mode: lues.mode,
             connecteurs: lues.connecteurs,
             creations: lues.creations,
+            details: lues.details,
             actions: {
               nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
               ouvrir: (id) => actions.ouvrirConversation(id),
@@ -602,9 +604,44 @@ const BAS_DU_FIL = 1e9;
     return div;
   }
 
+  /**
+   * Le nom de qui parle. Au début d'une prise de parole de l'agent, il se voit (le nom du modèle qui
+   * répond) ; ailleurs il n'est dit qu'au lecteur d'écran. Une erreur s'annonce aussi à l'œil.
+   */
+  function poserLAuteur(div, m, rang) {
+    const role = m.role || "system";
+    const visible = role === "assistant" && debuteUneParole(state.messages, rang);
+    const nom = visible
+      ? nomDeLAuteur({
+          assistant: S.estAssistant(state),
+          modele: modeleDeLaConversation(),
+          catalogue: state.modelsCatalog,
+        })
+      : nomDeLOrateur(role, S.estAssistant(state));
+    let label = div.querySelector(":scope > .role");
+    if (!nom) {
+      label?.remove();
+      return;
+    }
+    if (!label) {
+      label = document.createElement("span");
+      if (div.firstChild) div.insertBefore(label, div.firstChild);
+      else div.appendChild(label);
+    }
+    label.className = role === "error" ? "role" : visible ? "role msg-auteur" : "role sr-only";
+    if (label.textContent !== nom) label.textContent = nom;
+  }
+
+  /** Le modèle de la conversation affichée ; vide : celui du service. */
+  function modeleDeLaConversation() {
+    const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
+    return state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
+  }
+
   /** Rafraîchit un message sans le refaire : seul ce qui bouge est redessiné. */
   function majMessage(div, m, rang) {
     div.classList.toggle("msg-streaming", !!m.streaming);
+    poserLAuteur(div, m, rang);
     appendMessageBody(div, m);
     // Le pied se reconstruit, sauf s'il n'a pas bougé : c'est lui qu'on
     // survole, et un bouton remplacé sous le pointeur perdait son clic.
@@ -623,16 +660,9 @@ const BAS_DU_FIL = 1e9;
     const role = m.role || "system";
     div.className = `msg ${role === "user" ? "user" : role === "assistant" ? "assistant" : role === "error" ? "error-msg" : role === "tool" ? "tool" : "system"}`;
     if (m.streaming) div.classList.add("msg-streaming");
-    // Qui parle se voit à la mise en page (la personne à droite, l'agent à
-    // gauche) ; on le dit quand même, en toutes lettres, au lecteur d'écran.
-    // Une erreur, elle, s'annonce aussi à l'œil.
-    const nom = nomDeLOrateur(role, S.estAssistant(state));
-    if (nom) {
-      const label = document.createElement("span");
-      label.className = role === "error" ? "role" : "role sr-only";
-      label.textContent = nom;
-      div.appendChild(label);
-    }
+    // Qui parle : la personne se voit à la mise en page (à droite) ; l'agent se nomme au début de chaque
+    // prise de parole ; ailleurs, le nom n'est dit qu'au lecteur d'écran.
+    poserLAuteur(div, m, rang);
     appendMessageBody(div, m);
     renderMessageActions(div, m, rang);
     const pied = div.querySelector(":scope > .msg-actions");
@@ -708,7 +738,12 @@ const BAS_DU_FIL = 1e9;
     if (menuModele) {
       const spec = { titre: "Modèle", note: "S'applique aux tours à venir.", groupes: groupesDesModeles(state.modelsCatalog, modele), valeur: modele, pied: [] };
       if (menuModele.dataset.empreinte !== empreinteDuMenu(spec)) {
-        rendreMenuDeChoix(menuModele, { ...spec, choisir: (v) => composerInput?.appliquerModele?.(v) });
+        // Une longue liste de modèles (plusieurs fournisseurs) se cherche en tapant.
+        rendreMenuDeChoix(menuModele, {
+          ...spec,
+          choisir: (v) => composerInput?.appliquerModele?.(v),
+          recherche: { etiquette: "Chercher un modèle", vide: "Aucun modèle ne correspond." },
+        });
         menuModele.dataset.empreinte = empreinteDuMenu(spec);
       }
     }

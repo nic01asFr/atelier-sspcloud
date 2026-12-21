@@ -98,13 +98,14 @@ export function champsPourModifier(entry) {
   }
   champs.push({
     name: "atelier",
-    label: "Déclaration de l’Atelier (JSON)",
+    label: "Déclaration de l’Atelier (avancé, JSON)",
     type: "textarea",
     rows: 14,
     value: actuelle && typeof actuelle === "object" ? JSON.stringify(actuelle, null, 2) : "",
     placeholder: '{"vues": [...], "projets": {...}}',
     hint:
-      "Bureaux relayés (vues) et échange de fichiers par projet (projets) : docs/vision/apps-bureau-contrat.md. " +
+      "Les bureaux et l’échange de fichiers se règlent plus simplement dans « Bureaux et pages dans le panneau », sur la fiche du connecteur. " +
+      "Ici, la déclaration brute (vues, projets) : docs/vision/apps-bureau-contrat.md. " +
       "Un jeton s’y désigne (entete:Authorization), il ne s’y écrit jamais. Vide : la déclaration est retirée.",
     full: true,
   });

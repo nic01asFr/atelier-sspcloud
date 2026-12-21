@@ -26,6 +26,7 @@ import { createCartesActions } from "./views/assistant-cartes.js";
 import { createProjectActions } from "./controllers/projects.js";
 import { createAccueilActions } from "./controllers/accueil.js";
 import { createLancerAgentActions } from "./controllers/lancer-agent.js";
+import { createBureauxConnecteurActions } from "./controllers/bureaux-connecteur.js";
 import { createGithubActions } from "./views/github.js";
 import { createSessionActions } from "./controllers/sessions.js";
 import { createChatController } from "./controllers/chat.js";
@@ -166,6 +167,16 @@ function createApp() {
   connectorActionsHolder.accorderSecret = (entry) => accords.accorderSecret(entry);
   connectorActionsHolder.renouvelerSecret = (entry) => accords.renouvelerSecret(entry);
   connectorActionsHolder.modifierConnecteur = (entry) => accords.modifierConnecteur(entry);
+  Object.assign(
+    connectorActionsHolder,
+    createBureauxConnecteurActions({
+      state,
+      api,
+      render,
+      openModal,
+      apresConnecteur: () => refreshMcpOverview(state).catch(() => {}),
+    }),
+  );
 
   const agentActionsHolder = {};
   const automatesHolder = {};

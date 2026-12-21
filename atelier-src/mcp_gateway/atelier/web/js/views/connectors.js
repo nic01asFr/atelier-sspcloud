@@ -3,6 +3,10 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
+import { construireSectionBureaux } from "./bureaux-du-connecteur.js";
+import { ONGLETS_CONNECTEUR, construireAcces, construireReglages, ongletConnecteur } from "./fiche-connecteur.js";
+import { construireOngletsDePage } from "../ui/onglets-de-page.js";
+import { lireLaDeclaration } from "../ui/declaration-atelier.js";
 import { formulaireAjout } from "../ui/ajout-connecteur.js";
 import {
   CLE_NOUVEAU_PROFIL,
@@ -873,7 +877,7 @@ function renderCompositionsService(state, actions) {
   body.appendChild(construireZoneExecutions(state, actions));
 }
 
-function renderDetail(entry, kind, state, actions) {
+function renderDetail(entry, kind, state, actions, choisirOnglet) {
   const body = $("connectors-detail-body");
   if (!body) return;
   body.innerHTML = "";
@@ -920,57 +924,22 @@ function renderDetail(entry, kind, state, actions) {
   badge.textContent = badgeLabel(entry, key, upstream, compteOutils);
   head.appendChild(badge);
 
-  if ((kind === "registry" || entry.kind === "registry") && !socle) {
+  // Un connecteur du registre : l'essentiel en tête (activer ou non), le reste rangé en onglets.
+  const registre = (kind === "registry" || entry.kind === "registry") && !socle;
+  if (registre) {
     const toolbar = document.createElement("div");
     toolbar.className = "agent-head-actions";
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "ghost btn-sm";
-    toggle.textContent =
-      entry.enabled === false ? "Activer" : "Désactiver";
-    toggle.addEventListener("click", () =>
-      actions.toggleMcp(entry.id, entry.enabled === false)
-    );
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "ghost btn-sm agent-profile-del";
-    del.textContent = "Supprimer";
-    del.addEventListener("click", () => {
-      if (confirm(`Supprimer le connecteur « ${entry.name || entry.id} » ?`)) {
-        actions.deleteMcp(entry.id);
-      }
-    });
-    // Un secret se donne par son nom : la valeur ne passe jamais par l'écran
-    // (commande réservée `atelier_connecteur_accorder`).
-    const accorder = document.createElement("button");
-    accorder.type = "button";
-    accorder.className = "ghost btn-sm";
-    accorder.textContent = "Accorder un secret";
-    accorder.addEventListener("click", () => actions.accorderSecret?.(entry));
-    // Un secret accordé est une copie : si le fichier a changé (un jeton renouvelé), on la remet à jour d'un clic.
-    const renouveler = document.createElement("button");
-    renouveler.type = "button";
-    renouveler.className = "ghost btn-sm";
-    renouveler.textContent = "Renouveler le secret";
-    renouveler.title = "Relit le fichier du secret déjà accordé et met la nouvelle valeur dans le connecteur.";
-    renouveler.addEventListener("click", () => actions.renouvelerSecret?.(entry));
-    // Changer un connecteur sans le supprimer (ses secrets accordés restent) : l'adresse
-    // d'un service distant, et la déclaration de l'Atelier (vues, projets) de tous.
-    const modifier = document.createElement("button");
-    modifier.type = "button";
-    modifier.className = "ghost btn-sm";
-    modifier.textContent = "Modifier";
-    modifier.title = "Change l’adresse, le transport ou la déclaration de l’Atelier (bureaux, projets) sans supprimer le connecteur.";
-    modifier.addEventListener("click", () => actions.modifierConnecteur?.(entry));
+    toggle.textContent = entry.enabled === false ? "Activer" : "Désactiver";
+    toggle.addEventListener("click", () => actions.toggleMcp(entry.id, entry.enabled === false));
     toolbar.appendChild(toggle);
-    toolbar.appendChild(modifier);
-    toolbar.appendChild(accorder);
-    toolbar.appendChild(renouveler);
-    toolbar.appendChild(del);
     head.appendChild(toolbar);
   }
   body.appendChild(head);
 
+  const apercu = document.createDocumentFragment();
   const kvSec = document.createElement("section");
   kvSec.className = "agent-section";
   kvSec.innerHTML = `<h3 class="connectors-sub">Infos</h3>`;
@@ -978,8 +947,13 @@ function renderDetail(entry, kind, state, actions) {
   ul.className = "agent-kv";
   const addKv = (k, v) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="agent-kv-k">${k}</span><span class="agent-kv-v"></span>`;
-    li.querySelector(".agent-kv-v").textContent = v;
+    const cle = document.createElement("span");
+    cle.className = "agent-kv-k";
+    cle.textContent = k;
+    const val = document.createElement("span");
+    val.className = "agent-kv-v";
+    val.textContent = v;
+    li.append(cle, val);
     ul.appendChild(li);
   };
   addKv("Identifiant", entry.id || "—");
@@ -1002,10 +976,15 @@ function renderDetail(entry, kind, state, actions) {
     // le terminal et wikichat, un processus (et un Chrome) par conversation.
     addKv("Lancement", `${entry.config?.command || "atelier-chrome"} — un Chrome par conversation`);
     const li = document.createElement("li");
-    li.innerHTML = `<span class="agent-kv-k">Sur ce pod</span><span class="agent-kv-v">…</span>`;
+    const cleSurPod = document.createElement("span");
+    cleSurPod.className = "agent-kv-k";
+    cleSurPod.textContent = "Sur ce pod";
+    const v = document.createElement("span");
+    v.className = "agent-kv-v";
+    v.textContent = "…";
+    li.append(cleSurPod, v);
     ul.appendChild(li);
     chromeHealth().then((etat) => {
-      const v = li.querySelector(".agent-kv-v");
       if (!etat || etat.pret !== true) {
         v.textContent = `indisponible${etat?.raison ? ` : ${etat.raison}` : ""}`;
       } else {
@@ -1014,9 +993,9 @@ function renderDetail(entry, kind, state, actions) {
     });
   }
   kvSec.appendChild(ul);
-  body.appendChild(kvSec);
+  apercu.appendChild(kvSec);
 
-  renderOutilsDuService(state, key, body);
+  renderOutilsDuService(state, key, apercu);
 
   const comps = state.mcpOverview?.compositions || [];
   const showComps = isCompositionsService(entry) && comps.length;
@@ -1046,8 +1025,55 @@ function renderDetail(entry, kind, state, actions) {
       tUl.appendChild(li);
     }
     toolsSec.appendChild(tUl);
-    body.appendChild(toolsSec);
+    apercu.appendChild(toolsSec);
   }
+
+  if (!registre) {
+    body.appendChild(apercu);
+    return;
+  }
+  const onglet = ongletConnecteur(state, entry.id);
+  body.appendChild(
+    construireOngletsDePage({
+      etiquette: `Fiche de ${entry.name || entry.id}`,
+      prefixe: "connecteur",
+      actif: onglet,
+      onglets: ONGLETS_CONNECTEUR.map((o) => ({
+        ...o,
+        compte: o.id === "panneau" ? lireLaDeclaration(entry?.config?.atelier).vues.length : 0,
+      })),
+      choisir: (id) => choisirOnglet?.(entry.id, id),
+    }),
+  );
+  const gestes = {
+    ...actions,
+    supprimerConnecteur: (e) => {
+      if (confirm(`Supprimer le connecteur « ${e.name || e.id} » ?`)) actions.deleteMcp(e.id);
+    },
+  };
+  const corps = document.createElement("div");
+  corps.id = "panneau-connecteur";
+  corps.setAttribute("role", "tabpanel");
+  corps.setAttribute("aria-labelledby", `onglet-connecteur-${onglet}`);
+  if (onglet === "apercu") corps.appendChild(apercu);
+  else if (onglet === "acces") corps.appendChild(construireAcces({ entry, actions: gestes }));
+  else if (onglet === "reglages") corps.appendChild(construireReglages({ entry, actions: gestes }));
+  else {
+    corps.appendChild(
+      construireSectionBureaux({
+        entry,
+        actions: {
+          ajouterVue: (e) => actions.ajouterVue?.(e),
+          modifierVue: (e, nom) => actions.modifierVue?.(e, nom),
+          retirerVue: (e, nom) => actions.retirerVue?.(e, nom),
+          declarerLEchange: (e) => actions.declarerLEchange?.(e),
+          retirerLEchange: (e) => actions.retirerLEchange?.(e),
+          avance: (e) => actions.modifierConnecteur?.(e),
+        },
+      }),
+    );
+  }
+  body.appendChild(corps);
 }
 
 /**
@@ -1241,10 +1267,11 @@ export function createConnectorsView(ctx) {
     ];
 
     const upstream = state.mcpOverview?.upstream || {};
-    const bloc = (titre, remplir) => {
+    const bloc = (titre, remplir, { ouvert = true, surBascule } = {}) => {
       const d = document.createElement("details");
       d.className = "conn-group";
-      d.open = true;
+      d.open = ouvert;
+      if (surBascule) d.addEventListener("toggle", () => surBascule(d.open));
       const sum = document.createElement("summary");
       sum.className = "connectors-sub";
       sum.textContent = titre;
@@ -1256,28 +1283,34 @@ export function createConnectorsView(ctx) {
       racine.appendChild(d);
     };
 
-    // Le socle en premier : coordination, fichiers, compositions. On les
-    // nomme par leur fonction — « wikichat » ne dit rien de ce qu'on y
-    // trouve, et l'identité technique se lit dans la fiche.
-    const systeme = entrees.filter((x) => FAMILLES_SOCLE.includes(x.groupe));
-    bloc("Connecteurs de l’Atelier", (ul) => {
-      for (const groupe of FAMILLES_SOCLE) {
-        for (const { e, kind } of systeme.filter((x) => x.groupe === groupe)) {
+    // Ce que la personne a branché d'abord : c'est ce qu'elle vient régler. Le socle de l'Atelier, qui ne demande
+    // presque jamais d'attention, passe en dernier et se replie.
+    for (const groupe of ["Mes connecteurs", "Plateforme"]) {
+      const dedans = entrees.filter((x) => x.groupe === groupe);
+      if (!dedans.length) {
+        if (groupe !== "Mes connecteurs") continue;
+        bloc(groupe, (ul) => {
+          const li = document.createElement("li");
+          li.className = "mcp-empty";
+          li.textContent = "Aucun — branchez un connecteur pour l’ajouter.";
+          ul.appendChild(li);
+        });
+        continue;
+      }
+      bloc(groupe, (ul) => {
+        for (const { e, kind } of dedans) {
           ul.appendChild(
             renderSidebarItem(e, {
               kind,
               selectedId: state.selectedConnectorId,
               upstream,
               actions,
-              titre: groupe,
-              sous: sousTitreSysteme(groupe, e),
               compte: compteDe(kind === "registry" ? "registry:" + e.id : e.id),
             })
           );
         }
-      }
-      ul.appendChild(renderServiceAcces());
-    });
+      });
+    }
 
     // Les outils qu'on fabrique soi-même, par opposition à ceux qu'un
     // service fournit. La liste s'en tient aux services : les compositions
@@ -1314,32 +1347,38 @@ export function createConnectorsView(ctx) {
       );
     });
 
-    for (const groupe of ["Mes connecteurs", "Plateforme"]) {
-      const dedans = entrees.filter((x) => x.groupe === groupe);
-      if (!dedans.length) {
-        if (groupe !== "Mes connecteurs") continue;
-        bloc(groupe, (ul) => {
-          const li = document.createElement("li");
-          li.className = "mcp-empty";
-          li.textContent = "Aucun — branchez un connecteur pour l’ajouter.";
-          ul.appendChild(li);
-        });
-        continue;
-      }
-      bloc(groupe, (ul) => {
-        for (const { e, kind } of dedans) {
+
+    // Le socle : coordination, fichiers, navigateur. On les
+    // nomme par leur fonction — « wikichat » ne dit rien de ce qu'on y
+    // trouve, et l'identité technique se lit dans la fiche.
+    const systeme = entrees.filter((x) => FAMILLES_SOCLE.includes(x.groupe));
+    const socleChoisi =
+      state.selectedConnectorId === "atelier:acces" ||
+      systeme.some(({ e, kind }) => state.selectedConnectorId === `${kind}:${e.id}`);
+    bloc("Connecteurs de l’Atelier", (ul) => {
+      for (const groupe of FAMILLES_SOCLE) {
+        for (const { e, kind } of systeme.filter((x) => x.groupe === groupe)) {
           ul.appendChild(
             renderSidebarItem(e, {
               kind,
               selectedId: state.selectedConnectorId,
               upstream,
               actions,
+              titre: groupe,
+              sous: sousTitreSysteme(groupe, e),
               compte: compteDe(kind === "registry" ? "registry:" + e.id : e.id),
             })
           );
         }
-      });
-    }
+      }
+      ul.appendChild(renderServiceAcces());
+    }, {
+      // Le socle se replie : il ne demande presque jamais d'attention. Il reste ouvert si on y est, ou si on l'a ouvert.
+      ouvert: socleChoisi || state.socleOuvert === true,
+      surBascule: (ouvert) => {
+        state.socleOuvert = ouvert;
+      },
+    });
   }
 
   function findSelected() {
@@ -1395,7 +1434,10 @@ export function createConnectorsView(ctx) {
     } else if (!sel) {
       renderHome(state, actions);
     } else {
-      renderDetail(sel.entry, sel.kind, state, actions);
+      renderDetail(sel.entry, sel.kind, state, actions, (id, onglet) => {
+        state.connecteurOnglet = { de: id, onglet };
+        renderMcp();
+      });
     }
   }
 
