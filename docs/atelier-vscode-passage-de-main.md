@@ -81,6 +81,16 @@ longtemps été posée que par un outil de déploiement, retiré en 0.3.0 : sans
 consigne, et code-server rouvre la dernière conversation. Une fenêtre déjà ouverte la charge au
 prochain rechargement.
 
+**Déclaration au registre** (`vscode_extension_passage.py`) — poser le dossier ne suffit pas. Dès qu'une
+extension a été installée par `code-server --install-extension` (Claude Code l'est, à chaque démarrage
+qui la réinstalle), le dossier d'extensions porte un registre `extensions.json`, et VS Code ne charge
+**que** celles qui y figurent : une extension recopiée à côté reste sur le disque sans s'éveiller, et le lien
+« VS Code » ouvre un code-server sans la conversation. Constaté sur le pod le 21/12/2026 : dossier
+`atelier-ouvre-claude` présent, registre ne nommant que `anthropic.claude-code`, consigne jamais consommée.
+Chaque passage de main pose donc l'extension **et** la déclare (`prepare_vscode_handoff`), ce qui répare
+sans redémarrage et résiste à une réinstallation qui réécrit le registre. Un registre illisible n'est
+jamais réécrit : il porte les autres extensions.
+
 **Extension `atelier-ouvre-claude`** (`atelier-src/vscode-extension/`) — s'éveille
 sur `onStartupFinished`, lit la consigne **et la supprime**, attend que la
 commande de Claude Code existe, ferme les panneaux Claude que VS Code vient de
