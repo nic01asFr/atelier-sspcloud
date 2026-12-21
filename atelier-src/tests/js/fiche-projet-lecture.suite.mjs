@@ -60,6 +60,7 @@ async function lireAvec(surcharge, avant = () => {}) {
   verifier(f.charge, "la fiche est lue");
   egal(f.details.depot, [["Branche", "main"], ["Historique", "2 enregistrements"], ["En attente", "Rien en attente"], ["Dépôt distant", "Aucun : le projet n'est pas encore publié"]], "le dépôt est lu");
   egal(f.details.structure[0], ["Structure", "web"], "la structure vient de la carte du projet");
+  egal(f.details.gabarit, "web", "le gabarit est passé à la fiche : il commande l'ordre des cartes");
   egal(f.details.bureaux.map((b) => b.titre), ["Bureau"], "les bureaux viennent du catalogue des connecteurs du projet");
   egal(f.details.liens, [{ projet: "geo", mot: "proche" }], "les projets liés viennent de la carte");
   egal([f.details.alertes, f.details.aValider], [2, 1], "alertes et propositions se comptent");
@@ -83,6 +84,7 @@ async function lireAvec(surcharge, avant = () => {}) {
   });
   egal(f.details.depot, null, "un dépôt illisible se dit non lu");
   egal(f.details.structure, null, "une carte illisible se dit non lue");
+  egal(f.details.gabarit, "", "sans carte, aucun gabarit inventé : l'ordre par défaut");
   egal(f.details.liens, null, "et ses liens aussi");
   egal([f.details.alertes, f.details.aValider], [0, 0], "sans carte, aucune alerte inventée");
   egal(f.details.bureaux.map((b) => b.titre), ["Bureau"], "les bureaux restent lus");

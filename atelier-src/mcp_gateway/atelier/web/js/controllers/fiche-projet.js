@@ -46,6 +46,7 @@ export function createFicheProjet(ctx) {
     const vueCarte = carte.status === "fulfilled" ? carte.value?.resultat : null;
     const noeud = vueCarte?.noeud || null;
     const details = {
+      gabarit: noeud?.atelier?.gabarit || "",
       depot: git.status === "fulfilled" ? lignesDuDepot(git.value) : null,
       structure: lignesDuDeploiement(noeud),
       bureaux: bureauxDuProjet({ connecteurs, overview: catalogue.status === "fulfilled" ? catalogue.value : null }),
