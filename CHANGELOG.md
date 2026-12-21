@@ -13,6 +13,13 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un secret refusé par le système se dit au lieu de casser l'écran.** Ouvrir le bureau Unreal dans le panneau
+  répondait « Internal Server Error » : `lire_secret` n'attendait que « fichier absent » et laissait passer
+  `PermissionError` quand le service ne pouvait pas traverser `.secrets/apps`. Le refus devient « secret X :
+  accès refusé dans … » (jamais la valeur). La cause des droits sur le pod reste à régler à la main (voir la PR).
+  « Connecteurs » garde aussi son libellé quand le panneau est ouvert, et la fiche « Panneau » ne promet plus de
+  ne « jamais montrer l'adresse » : elle ne l'envoie pas à la page du panneau, mais la montre à son propriétaire.
+
 - **Le lien « VS Code » ouvre de nouveau Claude Code sur la conversation courante.** L'extension de
   passage (`atelier-ouvre-claude`) était posée sur le disque mais absente du registre `extensions.json` de
   code-server, qui ne charge que les extensions qu'il nomme : personne ne lisait la consigne. Chaque passage

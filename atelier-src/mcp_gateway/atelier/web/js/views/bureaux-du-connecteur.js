@@ -42,7 +42,7 @@ export function construireSectionBureaux({ entry, actions, doc = document }) {
       doc,
       "p",
       "agent-note",
-      "Ce que ce service montre à côté de la conversation : un bureau (noVNC) ou l'interface web du service. L'Atelier le relaie, sans jamais montrer l'adresse ni le jeton.",
+      "Ce que ce service montre à côté de la conversation : un bureau (noVNC) ou l'interface web du service. L'Atelier le relaie : ni l'adresse du service ni son jeton ne sont envoyés à la page du panneau (l'adresse se lit ici, dans la fiche, pour vous seul).",
     ),
   );
 
