@@ -269,6 +269,10 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
 
+### La fiche d'un connecteur, en quatre onglets
+
+La fiche d'un connecteur du registre se range en onglets (← → pour passer de l'un à l'autre) : **Aperçu** (infos, outils, compositions), **Accès** (les noms des champs où un secret est rangé, jamais leur valeur ; « Accorder un secret », « Renouveler le secret »), **Panneau** (voir ci-dessous) et **Réglages** (adresse ou transport, suppression). Seul « Activer / Désactiver » reste dans l'en-tête. Dans la colonne de gauche, « Mes connecteurs » passe avant le socle de l'Atelier, qui est replié.
+
 ### Bureaux et pages d'un connecteur, sans JSON
 
 - Sur la fiche d'un connecteur du registre, « Bureaux et pages dans le panneau » (`views/bureaux-du-connecteur.js`) liste ce qu'il montre : une fiche par vue (titre, bureau ou page web, portée, service, jeton dit en mots), « Modifier », « Retirer », « Ajouter un bureau ou une page », puis « Échange de fichiers par projet ». Plus de JSON à écrire : la déclaration de l'Atelier (clé `atelier`) se lit et se reconstruit dans `ui/declaration-atelier.js`, et les gestes (`controllers/bureaux-connecteur.js`) écrivent la clé entière par `atelier_connecteur_modifier`, la commande que « Modifier » emploie déjà. La clé reste un geste de la personne.
