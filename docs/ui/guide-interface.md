@@ -269,6 +269,12 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
 
+### La vue Agents : onglets et « Lancer un agent »
+
+- La vue d'ensemble n'est plus une page très longue : trois onglets (`ui/onglets-de-page.js`, ← → Début Fin, un seul onglet dans l'ordre de tabulation, le focus suit) : « En cours et récents » (les agents lancés, avec leur compte quand l'un tourne ou attend), « Tâches automatiques » et « Planificateur » (le planificateur et les mécanismes). La ligne « n propositions attendent votre accord » avec « Ouvrir « À traiter » » ne s'affiche que s'il y en a. `ONGLETS_ACCUEIL`, `ongletAccueil(state)` dans `views/agent.js`.
+- **Lancer un agent** (`ui/lancer-un-agent.js`, `controllers/lancer-agent.js`) : la porte de la personne vers `atelier_lancer_agent`, la commande de l'Assistant, qui est engageante. Deux temps : une fenêtre pour la mission (projet, mission, droits, où il travaille : dans une copie sur une branche `agent/…` ou directement, durée de 5 à 30 min, supervision), puis l'aperçu du service en phrases (droits retenus, branche, durée, avertissements) avec « Lancer l'agent » ; ce bouton confirme avec le jeton de l'aperçu. Rien ne part avant. Un refus du service (projet rangé, plafond atteint, copie déjà prise) se lit dans la fenêtre où l'on est. « Sans garde-fou » n'est jamais proposé : le service le refuse hors d'une routine. La route `POST /v1/lancements` reste réservée à la clé du lanceur : la personne passe par la commande, pas par elle.
+- Un agent lancé par la personne se lit « Lancé par vous » (l'acteur de la commande est « personne »).
+
 ### Le panneau et les applications
 
 Relevé sur un panneau garni (cinq créations dont une cassée, une qui démarre, des bureaux), sur une

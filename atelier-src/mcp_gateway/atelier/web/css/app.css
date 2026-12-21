@@ -7768,3 +7768,63 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   .accueil-grille { grid-template-columns: 1fr; }
   .accueil-depot > button { margin-left: 0; width: 100%; }
 }
+
+/* ── Les onglets d'une page (vue Agents) ─────────────────────────────────
+   Une rangée soulignée : l'onglet ouvert porte le trait d'accent et un texte
+   plein, jamais la couleur seule (le trait et le poids de la police). */
+.onglets-page {
+  display: flex;
+  gap: var(--esp-1);
+  margin: var(--esp-3) 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  overflow-x: auto;
+}
+
+.onglet-page {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--texte-2);
+  font: inherit;
+  font-size: var(--t-m);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.onglet-page:hover {
+  color: var(--texte-1);
+  background: var(--kit-accent-fond);
+}
+
+.onglet-page.actif {
+  border-bottom-color: var(--kit-accent);
+  color: var(--texte-1);
+  font-weight: 700;
+}
+
+.onglet-page-compte {
+  min-width: 1.5rem;
+  padding: 0 var(--esp-2);
+  border-radius: 999px;
+  background: var(--kit-accent-fond);
+  color: var(--texte-1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  text-align: center;
+}
+
+.agent-onglet-corps {
+  margin-top: 0;
+}
+
+.onglets-page { scrollbar-width: thin; }
+
+@media (max-width: 720px) {
+  .onglet-page { padding: 0 var(--esp-2); }
+}

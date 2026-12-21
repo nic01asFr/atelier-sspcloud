@@ -25,6 +25,7 @@ import { createAssistantView, createAssistantActions } from "./views/assistant.j
 import { createCartesActions } from "./views/assistant-cartes.js";
 import { createProjectActions } from "./controllers/projects.js";
 import { createAccueilActions } from "./controllers/accueil.js";
+import { createLancerAgentActions } from "./controllers/lancer-agent.js";
 import { createGithubActions } from "./views/github.js";
 import { createSessionActions } from "./controllers/sessions.js";
 import { createChatController } from "./controllers/chat.js";
@@ -231,6 +232,14 @@ function createApp() {
     accords,
   });
   Object.assign(agentActionsHolder, agentActions);
+  // « Lancer un agent » : la mission, l'aperçu, puis le départ (commande engageante, accord de la personne).
+  const lancerAgent = createLancerAgentActions({
+    state,
+    api,
+    render,
+    relire: () => automatesActions.rafraichir(),
+  });
+  agentActionsHolder.lancerUnAgent = () => lancerAgent.lancer();
 
   // « Reprendre ici » : on ne corrige pas un message — une session Claude ne
   // se rembobine pas — on repart d'avant lui dans une conversation qui garde
