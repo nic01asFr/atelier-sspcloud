@@ -132,8 +132,12 @@ export function createState() {
       enCours: "",
       erreur: "",
     },
-    // Le nombre en attente, pour le badge de la navigation.
+    // Le nombre de propositions en attente, pour le badge de la navigation.
     aValiderCompte: 0,
+    // « À traiter » : ce qui attend la personne hors des propositions. `reponses` : les exécutions de
+    // composition qui attendent sa réponse ; `agents` : les agents lancés qui l'attendent ; `null` tant
+    // qu'on ne les a pas lus. `erreurs` : ce que chaque lecture a répondu de pire.
+    aTraiter: { onglet: "propositions", reponses: null, agents: null, erreurs: { reponses: "", agents: "" } },
     // Le journal unique, lu en langage humain.
     journal: {
       filtres: { projet: "", acteur: "", source: "" },
@@ -383,6 +387,10 @@ export function setSelectedGardienId(state, id) {
 /** Fusionne dans l'état de l'écran « À valider ». */
 export function patchAValider(state, partiel) {
   state.aValider = { ...state.aValider, ...(partiel || {}) };
+}
+
+export function patchATraiter(state, partiel) {
+  state.aTraiter = { ...state.aTraiter, ...(partiel || {}) };
 }
 
 export function setAValiderCompte(state, n) {

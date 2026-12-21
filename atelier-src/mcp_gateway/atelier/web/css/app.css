@@ -7332,3 +7332,51 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   flex: 1 1 18rem;
 }
 
+/* ── « À traiter » : propositions, réponses, agents (lot 7) ───────────── */
+.a-traiter-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.a-traiter-ligne {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+
+.a-traiter-ligne-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.a-traiter-ligne-titre {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.a-traiter-nom {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.a-traiter-erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
