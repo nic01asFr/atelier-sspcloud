@@ -7534,15 +7534,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   display: none;
 }
 
-/* « Connecteurs » de même : l'icône et le nombre de connecteurs actifs suffisent. */
-.view-code.panneau-ouvert .composer-mcp-btn-texte {
-  display: none;
-}
-
-.view-code.panneau-ouvert .composer-mcp-btn {
-  width: var(--cible);
-  padding: 0;
-}
+/* « Connecteurs » garde son libellé même panneau ouvert : la rangée complète tient dans 406 px. */
 
 .composer-chip-chevron {
   display: inline-flex;

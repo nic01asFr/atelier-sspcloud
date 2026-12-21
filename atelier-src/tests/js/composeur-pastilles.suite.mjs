@@ -53,6 +53,11 @@ verifier(!/composer-mcp-btn-texte/.test(hors720), "entre 481 et 720 px, le libel
 const petit = blocs(css, "@media (max-width: 480px)").filter((b) => /\.composer-mcp-btn-texte\s*\{[^}]*display:\s*none/.test(b));
 egal(petit.length, 1, "il ne se masque que sur un petit téléphone, où la rangée se couperait");
 
+// Le panneau ouvert rétrécit le fil : les pastilles par défaut se réduisent, « Connecteurs » garde son libellé
+// (la rangée complète tient dans 406 px).
+verifier(!/\.view-code\.panneau-ouvert[^{]*\.composer-mcp-btn[^{]*\{[^}]*display:\s*none/.test(css), "panneau ouvert : « Connecteurs » garde son libellé");
+verifier(!/\.view-code\.panneau-ouvert\s+\.composer-mcp-btn\s*\{[^}]*width:\s*var\(--cible\)/.test(css), "panneau ouvert : le bouton « Connecteurs » n'est pas réduit à une icône");
+
 // Le nom accessible ne dépend pas du libellé masqué : le bouton porte aria-label et title.
 for (const id of ["btn-composer-modele", "btn-composer-mode"]) {
   const bouton = index.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))?.[0] || "";
