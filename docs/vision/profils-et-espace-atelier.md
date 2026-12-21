@@ -465,3 +465,27 @@ Détail, fichiers et preuves : [`../superpowers/plans/2026-12-21-profils-espaces
 - La **priorité exacte des `allow`/`deny`** entre `--settings`, projet et global reste à vérifier sur le pod
   (`couches-d-un-agent.md` § 4).
 - Rien n'a été essayé avec de vraies personnes.
+
+## 16. Mesures du 21/12 (lot P0, PR 159)
+
+Relevé complet : `docs/vision/profils-mesures-p0.md`, sur la branche `profils-p0-mesures`. Ce qui change dans ce document :
+
+- **R1 est confirmé.** Une composition lancée sous le profil `code` perd ce profil après une approbation reprise depuis une
+  autre requête, après un redémarrage et après une reprise du planificateur. Le correctif (mémoriser profil, conversation et
+  acteur dans le run, les rétablir à chaque reprise, n'autoriser qu'un abaissement) devient une **condition de P2**, avant
+  toute commande `atelier_*` dans un profil restreint.
+- **R5 : la nature de session n'apparaît ni dans les arguments du CLI ni dans `--settings`.** Un tour `code` et un tour
+  `assistant` partent identiques ; seul le fichier MCP les distingue. Un profil devra donc écrire ces emplacements
+  (`permissions.allow`/`deny`, éventuellement `--tools`), aujourd'hui vides pour les outils natifs.
+- **R2 : A1 partiel, A2 et A8 ouverts.** La fermeture d'A1 passe par le retrait des variables du tour (clé propriétaire, clé du
+  modèle, clé MCP), pas par un refus de plus. La condition d'arrêt de P5 tient, et A8 devient un préalable de `mainteneur`.
+- **R4 : `agents` et `plugins` ne survivent pas à un redémarrage du pod.** Préalable de P7 si les sous-agents sont livrés par
+  fichier ; sinon `--agents`, à mesurer.
+- **R6 / § 7 bis : l'octroi de niveau 3 a deux préalables de plus** en plus de R2 : un filtre de chemins et de commandes sur le
+  pod de l'Atelier (inexistant), et un moyen d'exécuter dans ce pod (`exec` y répond `NOT_A_JUPYTER_POD`, le mode shell est
+  refusé). Cette seconde condition engage la surface du pod qui porte la clé : elle revient à la personne.
+- **Leviers natifs** : seul `--disallowedTools` a un effet prouvé sur le pod parmi ceux qui ne sont pas employés ; `--tools`,
+  `--agents`, `--plugin-dir`, `--setting-sources`, les hooks par `--settings` et les réglages gérés restent à mesurer sur le
+  pod. La version du CLI du pod n'a pas pu être lue.
+- **C0 est livré** (`test_conformite_configuration.py`) et relève trois défauts de configuration à trancher : les outils du
+  suivi cités au projet Atelier, la classe de « supprimer », sept commandes réversibles sans inverse.
