@@ -72,13 +72,17 @@ export function champTexte({ libelle, valeur, surSaisie, aide = "", placeholder 
   return wrap;
 }
 
-/** Une zone de texte sur plusieurs lignes. */
-export function champZone({ libelle, valeur, surSaisie, aide = "", placeholder = "", lignes = 4, surFocus = null }) {
+/**
+ * Une zone de texte sur plusieurs lignes. Les zones tiennent des valeurs techniques (JSON, expressions) :
+ * police fixe et pas de correcteur. `prose` en fait une zone de phrases (une description), à la police de l'écran.
+ */
+export function champZone({ libelle, valeur, surSaisie, aide = "", placeholder = "", lignes = 4, surFocus = null, prose = false }) {
   const id = nouvelId();
   const wrap = enveloppe(libelle, id, aide);
   const zone = document.createElement("textarea");
   zone.rows = lignes;
-  zone.spellcheck = false;
+  zone.spellcheck = prose;
+  if (prose) zone.classList.add("champ-prose");
   zone.value = valeur === undefined || valeur === null ? "" : String(valeur);
   if (placeholder) zone.placeholder = placeholder;
   relier(zone, id, aide);

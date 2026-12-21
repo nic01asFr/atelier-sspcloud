@@ -7265,3 +7265,118 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   text-align: left;
 }
 
+/* ── Le journal, par jour (lot 6) ─────────────────────────────────────── */
+.journal-jour {
+  margin-top: var(--esp-4);
+}
+
+.journal-jour-titre {
+  margin: 0 0 var(--esp-1);
+  padding-bottom: var(--esp-1);
+  border-bottom: 2px solid var(--kit-bord);
+  font: 700 var(--t-l) / 1.2 var(--display);
+}
+
+/* L'heure (ou la plage d'une répétition) tient sur une colonne fixe, alignée d'une ligne à l'autre. */
+.journal-quand {
+  flex: 0 0 8.5rem;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-s);
+}
+
+.journal-fois {
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--kit-bord);
+  border-radius: 999px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  white-space: nowrap;
+}
+
+.journal-resultat,
+.journal-source {
+  font-size: var(--t-s);
+}
+
+.journal-ligne-annulee .journal-texte {
+  text-decoration: line-through;
+  color: var(--texte-2);
+}
+
+.journal-annuler {
+  flex: 0 0 auto;
+}
+
+/* ── Ma mémoire : écrire soi-même (lot 6) ─────────────────────────────── */
+.memoire-partie-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.memoire-ajout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+}
+
+.memoire-ajout label {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+
+.memoire-ajout .memoire-champ {
+  flex: 1 1 18rem;
+}
+
+/* ── « À traiter » : propositions, réponses, agents (lot 7) ───────────── */
+.a-traiter-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.a-traiter-ligne {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+
+.a-traiter-ligne-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.a-traiter-ligne-titre {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.a-traiter-nom {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.a-traiter-erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+

@@ -15,6 +15,7 @@ import {
 } from "../ui/profils-outils.js";
 import { chromeHealth } from "../api.js";
 import { libelleEtape } from "../ui/etapes.js";
+import { GENRES, genreDEtape } from "../ui/compositeur/definition.js";
 import { construireZoneExecutions } from "../ui/zone-executions.js";
 import {
   bandeauObsolete,
@@ -27,9 +28,13 @@ import {
 // Les états que le moteur de compositions écrit, dits dans la langue de
 // l'écran. Affichés tels quels, « production » ou « failed » côtoyaient
 // « Actives » et « Brouillons » dans la même liste.
+//
+// Le moteur écrit « validated » pour une composition vérifiée, pas encore ouverte à l'appel
+// (`service.py`, `valider`) ; « tested » est l'ancien nom, gardé pour les bases qui l'ont encore.
 export const STATUTS_COMPOSITION = {
   production: "active",
-  tested: "testée",
+  validated: "validée",
+  tested: "validée",
   draft: "brouillon",
   temporary: "brouillon",
 };
@@ -37,7 +42,7 @@ export const STATUTS_COMPOSITION = {
 export function badgeStatutComposition(statut) {
   const b = document.createElement("span");
   const actif = statut === "production";
-  const teste = statut === "tested";
+  const teste = statut === "validated" || statut === "tested";
   b.className = `mcp-badge ${actif ? "mcp-badge-ok" : teste ? "mcp-badge-stdio" : "mcp-badge-warn"}`;
   b.textContent = STATUTS_COMPOSITION[statut] || statut || "brouillon";
   return b;
@@ -400,7 +405,8 @@ function renderCompositionDetail(comp, state, actions) {
   kv("Entrées", entrees.length ? entrees.join(", ") : "aucune");
   const ETATS = {
     production: "active — vos agents peuvent l’appeler",
-    tested: "testée — validée, pas encore ouverte à l’appel",
+    validated: "validée — vérifiée, pas encore ouverte à l’appel",
+    tested: "validée — vérifiée, pas encore ouverte à l’appel",
     temporary: "brouillon — à essayer, puis à activer",
     draft: "brouillon — à essayer, puis à activer",
   };
@@ -435,13 +441,16 @@ function renderCompositionDetail(comp, state, actions) {
     quoi.className = "composition-step-quoi";
     // Pour une variante, ni la phrase ni la liste ne reprennent ce que la fiche cache.
     const affiches = parametresAffiches(st.parameters, comp.variante);
-    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: affiches }) : st.type;
-    const outil = document.createElement("span");
-    outil.className = "composition-step-tool";
-    outil.textContent = st.tool || st.type;
+    // Une étape sans outil (une pause, une boucle, une question) se dit par son genre, en français.
+    quoi.textContent = st.tool ? libelleEtape({ name: `mcp__${st.tool}`, input: affiches }) : GENRES[genreDEtape(st)]?.titre || st.type;
     li.appendChild(titre);
     li.appendChild(quoi);
-    li.appendChild(outil);
+    if (st.tool) {
+      const outil = document.createElement("span");
+      outil.className = "composition-step-tool";
+      outil.textContent = st.tool;
+      li.appendChild(outil);
+    }
     const params = affiches;
     if (Object.keys(params).length) {
       const pre = document.createElement("pre");
@@ -798,14 +807,14 @@ function renderCompositionsService(state, actions) {
 
   const rangs = [
     ["production", "Actives", "Appelables comme un outil."],
-    ["tested", "Testées", "Validées, pas encore ouvertes à l’appel."],
+    ["validated", "Validées", "Vérifiées, pas encore ouvertes à l’appel."],
     ["brouillon", "Brouillons", "Écrites, pas encore ouvertes à l’appel."],
   ];
   // Le moteur nomme « temporary » ce qu'un utilisateur appelle un brouillon.
   // Ne ranger que « draft » les rendait invisibles : elles existaient sans
   // apparaître nulle part.
   const rang = (c) =>
-    c.status === "production" || c.status === "tested" ? c.status : "brouillon";
+    c.status === "production" ? "production" : c.status === "validated" || c.status === "tested" ? "validated" : "brouillon";
   let vide = true;
   for (const [statut, titre, sous] of rangs) {
     const dedans = liste.filter((c) => rang(c) === statut);

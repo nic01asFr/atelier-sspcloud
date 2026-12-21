@@ -238,3 +238,24 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Trois façons, la plus courante d'abord (`MODES` de `ui/ajout-connecteur.js`) : une adresse, un programme local, une déclaration collée. Les deux premières construisent le bloc `mcpServers` (`blocDepuisAdresse`, `blocDepuisProgramme`) avec l'identifiant tiré du nom ; la troisième le prend tel que collé. Toutes passent ensuite par le même enregistrement (`importerBloc` : import, puis sondage des outils).
 - Une validation qui échoue (nom, adresse, commande) ne part pas à la passerelle : elle se dit dans le formulaire. Le jeton d'accès est un champ masqué, jamais recopié dans un message, et effacé après l'ajout ou l'annulation.
 - Le formulaire n'est pas reconstruit par un rendu qui ne change rien (signature mode, erreur, travail) : la saisie en cours garde son focus.
+
+### Le journal et la mémoire
+
+- Le journal se regroupe par jour et par redite (`regrouperLeJournal`, fonction pure de `ui/journal-groupe.js`) : deux événements consécutifs de même phrase, résultat, source et acteur ne font qu'une ligne, avec leur plage horaire. Une répétition n'offre pas « Annuler » : on ne saurait laquelle.
+- « Annuler » n'apparaît que sur un événement `commande` au résultat `fait`, qui porte `action.inverse` et un identifiant, et qu'aucune ligne `atelier_annuler` n'a déjà défait. Le geste passe par `executerCommande("atelier_annuler", { action })` ; le journal est relu ensuite.
+- Règle commune aux deux écrans : un geste qui échoue puis relit la liste doit **réappliquer** son erreur après la relecture, qui la remet à zéro.
+- « Ma mémoire » : on écrit soi-même dans « Qui vous êtes » et « Vos préférences » (`atelier_memoire_retenir`, 300 signes au plus). Une erreur du service se dit en phrase (`messageDeLaMemoire`), jamais avec le nom du service ni un code seul.
+
+### « À traiter »
+
+- Une seule entrée, dans la barre, pour tout ce qui attend la personne ; son badge est la somme des trois onglets (`comptesATraiter`, `ui/a-traiter.js`). L'identifiant de la vue reste `a-valider` (adresse `?view=a-valider`, tests, liens) : seul le nom affiché a changé.
+- Ce qui compte comme « attend la personne » est dit à un seul endroit : `attendLaPersonne` (une question, une approbation, un pod qui demande une décision, une file de GPU dont l'alerte est partie). Une attente qui se règle seule ne remplit pas la file.
+- On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
+- Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
+
+### Les écrans des compositions
+
+- Les états d'une composition que l'écran dit sont ceux que le moteur écrit : `production` (active), `validated` (validée), `temporary` et `draft` (brouillon). Un état que le moteur n'écrit pas ne doit pas avoir de rang à lui ; un état inconnu s'affiche tel quel plutôt que de se perdre.
+- Le compositeur se règle sur la largeur de sa colonne, pas sur celle de la fenêtre : `.compositeur` est un conteneur (`container-type: inline-size`) et ses rangées de champs se replient par `@container`. Une rangée de trois champs et de deux commandes demande plus de 44 rem.
+- Une zone de texte du compositeur est technique par défaut (police fixe, sans correcteur) ; `prose: true` en fait une zone de phrases.
+- Pour voir ces écrans garnis sans toucher à l'Atelier déployé : instance locale jetable, routes de compositions, d'exécutions, d'outils et du GPU simulées dans la page (la passerelle répond 503 avec `--fake`).

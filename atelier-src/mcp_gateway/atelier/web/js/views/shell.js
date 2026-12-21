@@ -3,6 +3,7 @@
 import * as S from "../state.js";
 import { $, showBanner } from "../core/dom.js";
 import { rendreBadge } from "./a-valider.js";
+import { comptesATraiter } from "../ui/a-traiter.js";
 
 /** Les vues qu'on ouvre depuis le menu « Moi ». */
 const VUES_DE_MOI = ["journal", "reglages"];
@@ -51,9 +52,9 @@ export function createShellView(ctx) {
     renderBadge();
   }
 
-  /** Le nombre en attente, sur l'onglet « À valider », d'où qu'on soit. */
+  /** Le nombre en attente, sur l'entrée « À traiter », d'où qu'on soit : propositions, réponses, agents. */
   function renderBadge() {
-    rendreBadge($("nav-badge-a-valider"), state.aValiderCompte);
+    rendreBadge($("nav-badge-a-valider"), comptesATraiter(state).total);
   }
 
   function renderViews() {
