@@ -425,7 +425,7 @@ const AUTOMATES = {
   const accueil = document.getElementById("agent-detail-body");
   porte(texte(accueil), "Tâches automatiques", "l'accueil liste toutes les tâches automatiques");
   porte(texte(accueil), "2 propositions attendent votre accord.", "l'accueil renvoie à la file unique");
-  cliquer(bouton(accueil, "Ouvrir « À valider »"));
+  cliquer(bouton(accueil, "Ouvrir « À traiter »"));
   egal(vus.at(-1), "a-valider", "et y mène");
   sansMotsInternes(texte(accueil).replace("Planificateur", ""), "accueil Agents");
 

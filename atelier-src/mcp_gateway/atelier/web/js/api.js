@@ -168,6 +168,15 @@ export async function getProjectMcp(token, slug) {
   return res.json();
 }
 
+/** L'état du dépôt d'un projet : branche, enregistrements, modifications en attente, adresse du distant (sans secret). */
+export async function getProjectGit(token, slug) {
+  const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/git`, {
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 export async function putProjectMcp(token, slug, servers) {
   const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/mcp`, {
     method: "PUT",
