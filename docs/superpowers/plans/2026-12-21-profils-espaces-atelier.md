@@ -1,0 +1,178 @@
+# Plan : un profil, un espace, le projet « Atelier »
+
+> Plan d'exécution de [`docs/vision/profils-et-espace-atelier.md`](../../vision/profils-et-espace-atelier.md) (21/12/2026).
+> **Rien ne se construit avant l'accord de Nicolas sur la note de conception.** Ce plan dit comment, dans quel ordre, avec
+> quelles preuves. `A/` = `atelier-src/mcp_gateway/atelier/`, `MG/` = `atelier-src/mcp_gateway/`, `W/` = `A/web/`.
+
+## Bases : sur quoi chaque lot s'appuie
+
+- **P0 à P4, P6** : sur `main` (backend, protégé ou cadré).
+- **P3 (accueil), P5 (repérage), S2, S3** : sur la **pile de PR de refonte de l'interface**, non fusionnée (carte de départ, « Lancer un
+  agent », « À traiter », fiche de projet). Tant qu'elle n'est pas fusionnée, leur partie interface s'empile sur sa dernière PR ; leur partie
+  serveur reste sur `main`.
+- S1 vit sur la branche `interface-defauts-style`, empilée sur la même pile.
+
+## Règles communes à tous les lots
+
+- Une branche par lot, empilées dans l'ordre ; **je ne fusionne rien** : j'ouvre la PR, la personne fusionne.
+- Un lot qui touche la zone protégée (`zones.json`) est une **branche de personne** (`claude/…` ou nom libre, jamais `agent/*`),
+  et sa PR le dit en tête. Vérifier avant chaque PR : `python3 scripts/verifier-zones.py main HEAD`.
+- Chaque PR porte **une ligne « Ce que la personne voit »** (ou « rien : invisible »), les preuves, et ce qui n'est **pas** vérifié.
+- Preuves : tests écrits d'abord et vus échouer ; une **mutation** sur au moins un test du lot (**sans objet pour P0**, qui ne livre que des tests de caractérisation) ; la suite JS complète ; les
+  suites Python concernées (base connue de 28 échecs Windows sans rapport).
+- Mots interdits dans code, doc, commits, PR : aucun nom d'outil tiers désigné par la personne (grep des lignes ajoutées = 0).
+- Jamais la clé de l'Atelier déployé ; essais navigateur sur une **instance locale jetable à clé propre**.
+- Les essais sur le pod passent par l'Atelier de la personne (outils de la passerelle), en lecture d'abord ; un redémarrage se
+  demande à chaque fois.
+
+## P0 — Mesurer sans rien changer (cadrée, tests seulement)
+
+**Branche** `profils-p0-mesures`. **But** : transformer les [non vérifié] R1, R2, R4, R5, R6 en faits ou en défauts nommés.
+
+| Mesure | Comment | Résultat attendu |
+|---|---|---|
+| R1 : sous quel profil une étape `atelier_*` s'exécute, **avant et après une attente `approval`**, après `resume`, au planificateur et après un redémarrage | test d'intégration : une composition de test appelle une commande de test classée, lancée par un profil restreint ; l'exécuter (a) d'un trait, (b) avec une étape `approval` puis une reprise par la personne, (c) par `reprendre_apres_redemarrage` ; lire le journal (acteur, profil) | le profil du **lanceur** est appliqué dans les trois cas, sinon : défaut à corriger **avant P2** (mémoriser profil, acteur et conversation dans le run) |
+| R2 : A1/A2 (clé propriétaire et jeton dans l'environnement d'un tour ; `owner_key` lisible) | lire `harness._env`, les permissions de `~/work/.secrets` côté code ; sur le pod : `atelier_journal` et lecture seule, **sans jamais afficher une valeur** | état écrit dans la note, avec la date |
+| R4 : skills de projet sur les trois surfaces | lire `claude_home.py`, `coherence.py` (lignes `commands/skills/plugins/agents`) ; un test de caractérisation de ce qui est synchronisé | tableau « posé par l'Atelier / lu par le CLI » |
+| R5 : réglages d'un agent code | test de caractérisation de ce que `harness` passe en `--settings` pour `kind=code` | les `allow`/`deny` réels listés |
+| R6 : Onyxia pour le pod de l'Atelier | lire `regles_code`, `borne_du_projet` ; test : un `deploiement` visant `atelier-0` expose quoi | liste des outils réellement visibles |
+
+**Sortie** : un § « Mesures du 21/12 » ajouté à la note de conception (zone libre) et des tests de caractérisation. **Dépend de** : rien.
+
+## P1 — La jointure : un profil lié au projet (protégée)
+
+**Branche** `profils-p1-jointure` (empilée sur P0). **Fichiers** : `A/commandes/structure.py` (champ `profil` du modèle `Projet`
+strict), `A/commandes/profils.py` (`profil_effectif`, `profil_du_type`, `message_hors_profil`), `A/mcp_sync.py`
+(`configuration_du_profil` : le profil vient du projet), `A/harness.py` (empreinte), `A/project_context.py` (contexte généré),
+une commande engageante `atelier_projet_modifier` étendue (profil), tests `test_profils_*.py`.
+
+1. **Caractérisation d'abord** : les profils `code` et `assistant` actuels figés par des tests (outils exposés, refus, contexte).
+2. **Le champ** `profil` du modèle `ProjetJson` (`.atelier/projet.json`), valeur par défaut = comportement d'aujourd'hui (`code`) ;
+   `projet.json` reste strict : on **ajoute** le champ, on n'en ouvre pas d'autre.
+3. **`profil_effectif`** lit le profil du **projet de la conversation** et calcule `plafond de la nature ∩ liste du profil` ; l'en-tête
+   ne peut toujours que restreindre. Valeur pour un agent lancé : celle du projet, ou plus étroite (note § 5 bis).
+4. **Empreinte du harnais** : le **nom du profil entre explicitement dans `_empreinte`** (le contenu du fichier MCP n'y suffit pas : la
+   jointure est côté serveur) ; un changement relance avec `--resume`, effet « au tour suivant ».
+5. **Journal** : une ligne par changement (qui, quoi, avant, après), sans secret.
+6. **La commande** : `atelier_projet_modifier` est **réversible** et ne touche que `projet.json` et `.mcp.json` ; on lui **ajoute** le profil
+   par une commande dédiée à classe dynamique (`allegement`) : réversible si le profil resserre, **engageante** (aperçu, « Oui ») s'il
+   élargit.
+
+**Preuves** : un test par ligne ci-dessus ; test de non-régression « sans champ, rien ne change » ; test que changer le profil change
+l'empreinte ; mutation sur la règle « l'en-tête ne peut que restreindre ». **Ce que la personne voit** : le profil d'outils dans la fiche de projet (lecture). **Dépend de** : P0.
+
+## P2 — Commandes dans un profil, compositions pour l'agent code (protégée)
+
+**Branche** `profils-p2-commandes-compositions`. **Fichiers** : `MG/profiles.py` (liste d'outils acceptant des `atelier_*`),
+`MG/mcp/gateway.py` (`_restreint` : un profil restreint peut avoir ses compositions), `A/commandes/profils.py`
+(`OUTILS_DU_PROFIL_CODE` calculé depuis le profil), tests.
+
+1. **Gate R1** : ne commencer qu'une fois R1 mesuré et, si besoin, corrigé (mémoriser profil, acteur et conversation dans le run, les
+   rétablir à la reprise ; cette correction est dans ce lot si P0 la révèle).
+2. Un profil peut lister des `atelier_*` ; le plafond de la nature de session reste appliqué **en plus** (intersection).
+3. Un agent code peut appeler **les compositions de son profil**, et elles s'exécutent sous son profil (R1).
+4. Les trois commandes de structure bornées au projet (§ 9 de la note) : `atelier_projet_structurer` et `atelier_projet_deployer_declarer`
+   (engageantes), `atelier_app_deposer` (réversible).
+5. **Forme de l'ouverture des compositions** : une liste explicite dérivée du profil (note § 5 bis) ; `gateway_run_composition` refuse tout
+   identifiant hors liste ; les méta-outils de profil et le pool restent fermés aux agents code.
+6. **Modification d'un profil** : commande `atelier_*` classée (réversible si elle resserre, engageante si elle élargit) ; les méta-outils
+   `gateway_*profile*` restent refusés aux agents code.
+
+**Preuves** : un agent code ne voit ni n'appelle une commande hors de son profil ; une composition ne contourne pas la classe d'une
+commande (test ; mutation : retirer la vérification de classe) ; aucun accès au pool hors profil. **Ce que la personne voit** : la vue
+« Ce que cet agent peut faire » (Q1) en phrases. **Dépend de** : P1, R1.
+
+## P3 — Les structures en compositions (cadrée)
+
+**Branche** `profils-p3-structures`. **Fichiers** : livraison de compositions (nouveau, sur le modèle de `charger_le_catalogue`),
+`W/js/ui/structures-de-depart.js` (lit les compositions étiquetées « structure de départ »), tests `accueil-structures.suite.mjs`.
+
+1. **Livraison** : les compositions fournies avec l'Atelier sont ajoutées à l'instance au chargement, **sans réécrire ni retirer**
+   celles de la personne.
+2. Six compositions : Onyxia, application, artefact, Grist, QGIS, Blender, avec variantes (gabarit et connecteurs fixés) ; celles
+   qui n'ont pas de gabarit serveur le disent dans une étape explicite.
+3. L'accueil lit la liste (route existante des compositions) ; repli sur la liste actuelle tant que la livraison n'a pas eu lieu.
+
+**Preuves** : une instance neuve a les six ; une instance qui en a modifié une la garde ; un test relit la liste livrée contre les
+commandes existantes (un nom de commande inconnu fait échouer). **Dépend de** : P2 pour les agents ; l'accueil seul peut précéder.
+
+## P4 — Consignes et savoir générés depuis le profil (protégée : `assistant.py`)
+
+**Branche** `profils-p4-consignes`. **Fichiers** : `A/assistant.py` (`texte_des_consignes`, `texte_des_outils`),
+`A/project_context.py` (`bloc_contexte`), `A/consignes/socle.md` (plafond 1 300 mots, un test le vérifie).
+
+- **Le socle est déjà au plafond** (1 300 mots exactement, `tests/test_socle.py`) : tout ajout se paie par un retrait équivalent, ou va dans la
+  section générée plutôt que dans `socle.md`.
+- Le texte qui dit **quoi proposer** (structures, bureaux, applications, pods liés) est **généré** de la liste du profil et des
+  descriptions des compositions : pas de seconde copie à la main. Le prompt de l'Assistant cesse d'interdire un mot qu'il doit
+  employer (« gabarit »), en le remplaçant par le mot de l'écran (« structure »).
+- Test de plafond de contexte (`test_plafond_de_contexte.py`) : la section générée tient dans le budget ; test « ce que l'agent croit =
+  ce qu'il a » : chaque outil cité existe dans le profil.
+
+**Dépend de** : P2, P3.
+
+## P5 — Le projet « Atelier » (protégée + cadrée)
+
+**Branche** `profils-p5-projet-atelier`. **Fichiers** : `A/projects.py` (création du projet, drapeau `systeme`), commande de
+création (réversible), `A/commandes/structure.py` (bloc `deploiement` lecture seule), `A/onyxia_projet.py` (règles de lecture pour un
+pod d'Atelier : `workload_status`, `workload_logs`, `workload_events`), profil `mainteneur`, `W/js/views/code-tree.js`,
+`W/js/ui/fiche-projet.js`, `W/js/controllers/lancer-agent.js`, vue « À traiter ».
+
+1. Création du projet « Atelier » (slug `atelier`, réservé par `PROJETS_SYSTEME`, clone unique du dépôt) ; les deux clones `atelier-sspcloud*`
+   restent des projets ordinaires, signalés comme doublons.
+2. Profil `mainteneur` : commandes de configuration en variantes + compositions + consignes. **Onyxia : un mode `lecture` du bloc `deploiement`**
+   (champ nouveau dans `A/commandes/structure.py`, règles de lecture dans `A/onyxia_projet.py`, zone protégée) : `workload_status`, `workload_logs`,
+   `workload_events` seulement, jamais `exec`, `write_file`, `project_bind`, `workload_restart`. Lever explicitement la règle de
+   `outils-profils-…` § 5 « aucun projet ne déclare le pod de l'Atelier » pour ce seul mode.
+   **Condition d'arrêt** : si R2 montre A1/A2 ouverts, livrer en lecture et en proposition seulement.
+3. **Repérage** (cf. note § 7) : épinglé sous la Mémoire (renommée), bandeau permanent, avertissement dans « Lancer un agent »,
+   marque « Modifie l'Atelier » dans « À traiter ».
+4. **Délégation** : l'Assistant lance un agent sur ce projet ; branche `agent/…` imposée pour le noyau.
+
+**Preuves** : un agent de ce projet ne modifie pas une zone protégée (CI « Zones ») ; ne redémarre pas le pod sans approbation ; un test
+interface vérifie le bandeau et l'avertissement ; essai sur le pod : création du projet, lecture du journal du pod, **sans
+redémarrage**. **Dépend de** : P1, P2, P4.
+
+## P6 — Configurer l'instance, réversiblement (cadrée)
+
+**Branche** `profils-p6-instance`. **Fichiers** : `A/instance_git.py` (liste blanche, `RESTAURABLES`), export des profils d'outils, des compositions
+et des définitions d'agents planifiés (SQLite et `A/agents_parametres.py`), commande classée de modification d'un profil, tests.
+
+- Les profils, compositions et agents planifiés sont exportés dans l'instance (champs nommés ; contrôle des motifs de jeton de
+  `coherence.py` avant chaque commit, comme aujourd'hui).
+- « Revenir à cet état » restaure les profils et compositions : l'export se **rejoue** (comme `connecteurs/pool.json`), il n'écrase pas.
+- Les compositions livrées (P3) sont recréées au démarrage si absentes.
+
+**Preuves** : un profil créé, modifié, puis restauré ; aucun secret dans le dépôt d'instance (test de motifs) ; mutation sur la liste blanche
+(un champ interdit ajouté fait échouer). **Dépend de** : P1 ; précède l'écriture de l'instance par un agent (P5). 
+
+## S — Le style, de front (cadrée)
+
+Avance **en parallèle de P0 à P5**, dans un autre espace de travail, sans dépendre d'eux.
+
+| Lot | Contenu | État |
+|---|---|---|
+| S1 | défauts notés (auteur des messages de l'agent, fond des blocs de code en clair, contraste « au repos », recherche dans le menu de modèles) ; fiche de projet avec les données existantes ; reste de l'audit du 20/12 | en cours (branche `interface-defauts-style`) |
+| S2 | habillage de P5 : épinglage, bandeau, marque « Modifie l'Atelier », fiche de projet « profil d'outils » | après P5 (la partie purement visuelle peut précéder avec des données simulées) |
+| S3 | « Ce que cet agent peut faire » en phrases (vue Q1) | après P2 ; la vue elle-même peut se faire sur le contexte généré d'aujourd'hui |
+
+Les PR de style sont empilées sur #156 ; elles ne touchent pas la zone protégée.
+
+## Ordre, dépendances, ce qui peut partir tout de suite
+
+```
+P0 ── P1 ── P2 ── P3 ── P4 ── P5
+ │      └── P6 ───────────────┘ (P6 avant l'écriture de l'instance par un agent)
+ │            └─ gate R1
+S1 ───────────── S2 (après P5) ── S3 (après P2)
+```
+
+- **Part sans décision** : P0 (mesures), S1 (style en cours), et la note de conception elle-même.
+- **Part avec accord de la personne** : tout lot qui change un comportement (P1 à P5) attend son accord sur la note (questions du § 14).
+- **Risque principal** : R1. S'il montre qu'une étape de composition s'exécute sans la restriction de son lanceur, c'est un défaut
+  à corriger **avant** d'ouvrir quoi que ce soit aux agents code, et il passe devant tous les lots.
+
+## Ce que ce plan ne couvre pas
+
+Le jeton signé par conversation (lot 1 de `plan-de-finition.md`), les rôles nommés des agents lancés (`acteurs-et-acces.md` § 8),
+le moteur de rôles complet du lot 3, wikichat, les gabarits serveur de Grist, QGIS et Blender.

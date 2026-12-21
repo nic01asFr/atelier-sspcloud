@@ -1,0 +1,335 @@
+# Un profil, un espace : comment l'Atelier configure ses agents, et se modifie lui-même
+
+> **État au 21/12/2026. Proposition de conception, rien n'est implémenté par ce document.** Il est demandé par
+> Nicolas, qui a posé trois principes dans l'échange : (1) « tout est basé sur les principes de configuration d'une
+> session Claude Code » ; (2) les fonctions dédiées à l'Atelier sont des **outils spécialisés et personnalisés, des
+> compositions, des consignes et du savoir, réunis dans un profil de la passerelle**, associé à **un espace projet
+> dédié**, et c'est l'espace qui dit si l'on y agit en Assistant, en agent code ou en agent lancé ; (3) il faut **un
+> projet dédié, identifié dans l'interface**, où un assistant peut modifier l'Atelier lui-même, distinct de
+> `wikichat-memory` (projet par défaut de l'Assistant, racine des agents, mémoire de l'Atelier).
+>
+> Marques : **[lu]** (code ou document, chemin cité), **[déduit]**, **[non vérifié]** (à éprouver avant de s'y
+> appuyer). `A/` = `atelier-src/mcp_gateway/atelier/`, `MG/` = `atelier-src/mcp_gateway/`.
+>
+> **Ce document ne remplace rien : il réalise.** Le lot 3 « Un rôle, une définition » et le lot 3 bis de
+> [`plan-de-finition.md`](plan-de-finition.md), le cadre cible de
+> [`outils-profils-et-auto-evolution.md`](outils-profils-et-auto-evolution.md) § 4 (profils nommés, dont `mainteneur`),
+> [`couches-d-un-agent.md`](couches-d-un-agent.md) (un agent = un profil + un contexte + un budget),
+> [`acteurs-et-acces.md`](acteurs-et-acces.md), [`profils-acces.md`](profils-acces.md),
+> [`projet-atelier.md`](projet-atelier.md) et [`instance-versionnee.md`](instance-versionnee.md) font foi quand ils disent
+> quelque chose ; celui-ci ne dit que ce qui manquait pour les faire tenir ensemble, et le dit en renvoyant.
+>
+> **Base du code lu.** Les chemins du backend sont ceux de `main`. Les chemins de l'interface qui citent la carte de départ,
+> « Lancer un agent », « À traiter » ou la fiche de projet (`W/js/ui/structures-de-depart.js`, `W/js/ui/fiche-projet.js`,
+> `W/js/controllers/lancer-agent.js`) n'existent que sur la pile de PR de refonte de l'interface, **non fusionnée** : sur `main`,
+> le libellé est encore « À valider ». Les lots qui les touchent s'appuient sur cette pile (voir le plan, « Bases »).
+
+## 1. En une phrase
+
+> **Un profil de la passerelle est la recette d'une session Claude Code ; un projet est l'espace où elle s'exécute ;
+> l'Atelier les compile en fichiers Claude Code ordinaires. Les fonctions de l'Atelier (structurer, déposer une
+> application, lier un pod, régler l'instance) n'ont pas de concept à elles : ce sont des outils cadrés et des
+> compositions de ce profil, avec leurs consignes. Un projet « Atelier », dédié et repérable, porte le profil qui
+> permet à un assistant de modifier l'Atelier lui-même.**
+
+## 2. Le problème
+
+1. **Un agent ne sait pas ce que l'Atelier sait faire.** Un agent code reçoit pour tout l'Atelier dix outils
+   (créations, montrer, navigateur, mémoire du projet) et un contexte qui parle d'artefacts et d'Onyxia. Ni les
+   structures de départ, ni les bureaux, ni les applications déposées, ni les pods liés, ni le déploiement ne lui sont
+   dits **[lu]** (`A/commandes/profils.py` `OUTILS_DU_PROFIL_CODE` ; `A/project_context.py` `bloc_contexte`). L'Assistant les
+   a à moitié : son prompt cite `atelier_projet_creer`, `atelier_projets_lier`, `atelier_agent_creer`, pas les
+   structures, et il lui interdit le mot « gabarit » (`A/assistant.py` `texte_des_consignes`).
+2. **Rien ne désigne l'endroit où l'on modifie l'Atelier lui-même.** Le cadre existe (zones, `atelier_proposer_changement`,
+   `atelier_suivi_atelier`, instance versionnée) mais aucun projet n'en est le porteur : sur le pod de Nicolas on trouve
+   deux clones du dépôt (`atelier-sspcloud`, `atelier-sspcloud-2`) et aucun projet `atelier` ni `atelier-gardiens`
+   **[lu, via `atelier_projets` le 21/12]**, alors que ces deux slugs sont déjà réservés comme projets système dans le code
+   (`A/projects.py` `PROJETS_SYSTEME`) ; la liste ne dit pas si l'un des clones est marqué `systeme` **[non vérifié]**. Et rien n'est
+   prévu pour **configurer** une instance, seulement pour développer le code.
+3. **Les profils ne sont liés à rien.** Un profil de la passerelle se lie à une session MCP, ou à un agent du Pilote
+   (`MG/profiles.py` `resolve_profile_for_session` ; `A/api.py` `pilote-bindings`). Les conversations de l'Atelier n'ont
+   que deux profils d'accès figés dans le code, `code` et `assistant`, qui filtrent les commandes `atelier_*` sans passer par
+   la passerelle **[lu]** (`A/mcp_sync.py` `profil_du_type` ; `A/commandes/profils.py` `profil_effectif` ; `MG/mcp/gateway.py` `_restreint`).
+4. **Trois mots « profil ».** Profil d'accès (`code`, `assistant`), profil de la passerelle (outils, compositions,
+   consignes), profil wikichat (niveau de mémoire). Déjà relevés par `acteurs-et-acces.md` § 1 ; Q5 de
+   `couches-d-un-agent.md` § 9 attend une décision.
+
+## 3. Le principe : un profil se compile en configuration Claude Code
+
+Une session Claude Code se configure par cinq choses. Chacune a déjà sa source dans l'Atelier **[lu]** :
+
+| Ce que configure Claude Code | Ce que c'est ici | Source aujourd'hui |
+|---|---|---|
+| `CLAUDE.md` (socle du dossier parent, projet, `.atelier/contexte.md`) | les **consignes et le savoir** | `A/consignes/socle.md`, `A/project_context.py`, `A/assistant.py` |
+| Serveurs MCP (`.mcp.json`, `--mcp-config`) | les **outils** : `atelier_*`, passerelle, Onyxia borné, connecteurs choisis | `A/mcp_sync.py` `configuration_du_profil` |
+| `settings.json`, `--settings` (permissions, mode, hooks, env) | les **droits** | `A/assistant.py` `reglages_du_profil`, `A/harness.py`, `A/modes_permission.py` |
+| Skills, commandes, sous-agents (`.claude/…`) | les **recettes guidées** | rien n'est livré par l'Atelier (`kit-atelier.md`) |
+| Le dossier de travail | l'**espace projet** | `projects/<slug>/`, la copie `agent/…` d'un lancement |
+
+`configuration_du_profil(settings, profil, cwd)` est **déjà** le générateur unique : son résultat est ce qu'écrit le
+`.mcp.json` du dossier (VS Code, terminal) et ce que reprend le fichier effectif d'un tour de l'Atelier. C'est pourquoi un
+profil est identique sur toutes les surfaces : l'Atelier n'a rien de spécial à faire à l'exécution, il écrit des fichiers
+que Claude Code lit.
+
+**Conséquence de conception : on n'ajoute aucun concept.** Un profil de la passerelle porte déjà une liste d'outils
+(`tool_allowlist`), des services, des compositions et des agents (`_ALLOWLIST_KINDS`), des méta-outils et des
+consignes (`mcp_instructions`) **[lu]** (`MG/profiles.py`, `MG/mcp/instructions.py`). Il lui manque d'être **choisi par
+l'espace** et de pouvoir contenir des commandes `atelier_*`.
+
+## 4. Ce qui est déjà décidé ailleurs, et que ce document reprend sans le redire
+
+| Décision | Où | Statut |
+|---|---|---|
+| Un agent = un profil + un contexte + un budget ; le profil est une donnée, le contexte est généré | `couches-d-un-agent.md` § 1 | posé |
+| Trois niveaux : famille (plafond) → défauts du projet → surcharge de session ; **le plus précis ne fait que restreindre** | `plan-de-finition.md` lot 3 ; `outils-profils-…` § 4 | posé, **non construit** |
+| Profils nommés `local`, `code`, `code-onyxia`, `lecteur`, **`mainteneur`** (modifier l'Atelier, sur branche), `superviseur` ; choisis par `.atelier/projet.json › profil` | `outils-profils-…` § 4 | proposé, non construit |
+| Le profil entre dans l'**empreinte** du harnais ; changer de profil agit au tour suivant, jamais en arrière | `couches-d-un-agent.md` § 6, § 7 | proposé |
+| **Resserrer est libre, élargir est engageant** (« À valider ») ; une ligne au journal par changement | `couches-d-un-agent.md` § 7 | proposé |
+| Le profil est **décidé par le serveur** d'après la fiche de la conversation ; l'en-tête ne peut que restreindre | `A/commandes/profils.py` `profil_effectif` | **en code** |
+| Ce que l'agent croit = ce qu'il a : le contexte est généré de la configuration effective | `outils-profils-…` § 4 principe 4 | posé |
+| « Ce que cet agent peut faire », une vue en phrases tirée de la configuration réelle | `couches-d-un-agent.md` § 7 bis, lot Q1 | proposé |
+| Le projet de l'Atelier est un **projet système**, sous git, cadré par `zones.json` | `projet-atelier.md`, `A/projects.py` `PROJETS_SYSTEME` | **en code**, non désigné sur le pod |
+| La configuration d'une instance est un dépôt git local, avec historique et retour en arrière | `instance-versionnee.md` | **en code** |
+| Onyxia à trois niveaux : borné par projet, général cadré pour l'Assistant, accès général accordé par la personne | `plan-de-finition.md` lot 3 bis (8) ; `A/onyxia_projet.py` | partiel : projet et Assistant en code |
+
+**Le vocabulaire retenu.** « Profil » seul désigne le **profil de la passerelle**. L'ancien profil d'accès devient « le
+plafond de la nature de session » (code, Assistant, lancé) : ce n'est plus un profil, c'est l'enveloppe qui dit quelles
+classes de commandes s'appliquent. Dans l'interface, le mot reste « profil d'outils » (déjà employé dans Connecteurs) et la
+vue « Ce que cet agent peut faire » le rend en phrases ; « MCP », « hook » et « empreinte » restent réservés à l'affichage
+Expert. Le renommage est un **vocabulaire d'écran et de documentation** : les noms du code (`X-Atelier-Profil`, `PROFIL_APPELANT`,
+`profil_effectif`, `WIKICHAT_PROFIL`) ne changent pas, aucun lot ne les renomme. **À trancher par la personne** (§ 14, question 3).
+
+## 5. Le modèle
+
+```
+ nature de session  ── plafond (classes de commandes, deny, mode) ──────────────┐
+ (Assistant, code, agent lancé)                                                 │ fixé par l'Atelier,
+                                                                                │ jamais élargi par l'agent
+ espace projet ── profil de la passerelle ── outils (atelier_*, pool, Onyxia borné) + variantes
+ (dossier, dépôt,        │                    compositions (recettes)
+  déploiement, mode)     │                    consignes + savoir (mcp_instructions)
+                         └─ surcharge de session ou de lancement : ne fait que RESTREINDRE
+```
+
+- **Le profil dit ce que l'agent peut et sait.** **L'espace dit où et pour qui.** **La nature de la session dit
+  avec quel plafond.** Les trois sont indépendants : un même profil sert dans plusieurs espaces, un même espace reçoit
+  l'Assistant (qui délègue), un agent code (qui travaille) et un agent lancé (borné, sur branche).
+- **Ce que contient un profil** (cible) : (a) outils : commandes `atelier_*` et leurs **variantes** (un gabarit fixé, un
+  argument caché), outils du pool, Onyxia borné ; (b) compositions promises comme outils `composition_*` ; (c) consignes et
+  savoir (`mcp_instructions`, compilés dans le `CLAUDE.md` et la section de contexte) ; (d) droits : le `deny`/`allow` et le
+  mode par défaut, compilés dans `--settings`.
+- **Les compositions sont les recettes déterministes** (créer, structurer, déclarer le déploiement, avec étapes
+  `approval` pour ce qui revient à la personne). **Les skills sont les recettes guidées** (le modèle les lit et les suit).
+  Règle : composition pour ce qui **engage**, skill pour ce qui **guide**. Les skills ne sont pas livrés aujourd'hui.
+- **L'Assistant n'écrit pas de fichiers dans les projets** : il délègue à un agent de l'espace par `atelier_lancer_agent` (aperçu,
+  « Oui », suivi), comme aujourd'hui. Il **règle déjà l'Atelier par les commandes `atelier_*`** (c'est son rôle, `assistant-role.md`), avec
+  leurs classes : ce que le projet « Atelier » apporte n'est pas un droit de plus pour lui, c'est un **lieu et un agent de travail** pour
+  ce qui demande des fichiers.
+
+## 5 bis. Comment un profil atteint un agent code, et qui le modifie
+
+**Le chemin.** Les agents code se connectent au serveur `atelier` de la passerelle (`/mcp`) avec leurs en-têtes
+(`X-Atelier-Projet`, conversation). Ils n'ont **pas** de session-profil de la passerelle : ils passent par `_restreint`, qui
+ne leur laisse que les outils locaux de leur profil d'accès **[lu]** (`MG/mcp/gateway.py`). La jointure se fait donc **côté
+serveur** : `profil_effectif` lit le projet de la conversation, y trouve l'**identifiant d'un profil de la passerelle**
+(`projet.json › profil`), et le chemin restreint calcule `outils permis = plafond de la nature de session ∩ liste du profil`.
+Un profil plus riche que le plafond ne l'élargit jamais ; un profil plus étroit le resserre. **[déduit : choix de
+conception, à éprouver en P1/P2.]**
+
+**La valeur pour un agent lancé.** Un lancement **hérite du profil de son projet** et peut en choisir un plus étroit (jamais un
+plus large). C'est le « profil du lancement » de `couches-d-un-agent.md` § 7.
+
+**Qui modifie un profil.** Aujourd'hui, la personne par les routes `/v1/mcp/profiles/custom` (clé propriétaire) ; et le méta-outil
+`gateway_update_profile` hors des classes de commandes **[lu]**. Pour tenir « élargir est engageant », la modification d'un profil
+passe par une **commande `atelier_*` classée** (réversible quand elle resserre, engageante quand elle élargit, au moyen du champ
+`allegement` des commandes, comme `atelier_projet_structurer`), et les méta-outils de profil restent refusés aux agents code.
+
+**Comment un agent code lance une composition.** Pas par `gateway_run_composition` en général : une **liste explicite** est
+dérivée du profil (les compositions du profil sont les seules visibles, sous forme d'outils `composition_*`, et le lancement
+refuse tout identifiant hors de cette liste). Le pool et les méta-outils de recherche restent fermés.
+
+## 6. Ce que le code confirme, et ce qu'il laisse ouvert
+
+**Confirmé [lu]**
+
+- Les commandes `atelier_*` sont des **outils locaux** de la passerelle : `tools_call` les sert avant toute résolution de
+  profil, par le catalogue de commandes, qui applique la classe et journalise (`MG/mcp/gateway.py` `tools_call`). Une étape de
+  composition appelle `tools_call` (`A/gateway_runtime.py` `composition_tool_call`) : **une composition peut donc appeler
+  une commande `atelier_*`**.
+- Le profil d'accès est **décidé par le serveur** d'après la fiche de la conversation (`profil_effectif`) : c'est le point
+  d'accrochage naturel d'un profil de projet.
+- Onyxia est **déjà borné par projet** : `/mcp/onyxia/projet/<slug>` n'expose que les outils du bloc `deploiement` de
+  `projet.json`, avec arguments imposés ; le shell, le pilotage du cluster par `exec` et le mode shell sur `atelier-0` sont
+  refusés (`A/onyxia_projet.py`).
+- `projet.json` est strict (`_Strict`) : il n'a **aucun champ de profil** (`A/commandes/structure.py`).
+- Les gabarits de projet du serveur sont cinq : `application`, `donnees`, `service-mcp`, `document`, `vide`
+  (`structure.GABARITS`). Les six structures de l'accueil (`web/js/ui/structures-de-depart.js`) ne sont qu'une liste d'interface :
+  Grist, QGIS, Blender n'ont pas de gabarit serveur.
+
+**Ouvert [non vérifié], à éprouver en premier**
+
+- **R1 — le profil d'une étape de composition qui appelle `atelier_*`, après une approbation.** Le profil restreint des outils
+  locaux se lit dans la variable de contexte `PROFIL_APPELANT`, posée **par requête** (`A/mcp_endpoint.py`, `A/commandes/routes.py`),
+  pas dans la session. Une étape lancée dans la requête du lanceur en hérite. Mais le moteur ne mémorise que la **session** du
+  lanceur, et seulement pour les attentes qu'il conduit seul (`agent`, `poll`, `ressource`, `subcomposition` : `_SESSION`,
+  `_ATTENTES_SANS_PERSONNE`, `MG/compositions/service.py`). Après une attente **`approval`**, une reprise par la personne, par le
+  planificateur ou après un redémarrage (`reprendre_apres_redemarrage`), les étapes suivantes s'exécutent sous le contexte de **qui
+  reprend** : profil vide (« comportement d'avant les profils », non restreint) ou celui de la personne. **[lu pour le mécanisme ;
+  l'effet exact est non vérifié.]** Les recettes de structures de la note utilisent justement `approval` (§ 8), donc c'est le
+  cas exposé. Correction visée : **mémoriser dans le run le profil, l'acteur et la conversation du lanceur** et les rétablir à la
+  reprise. Tant que cela n'est pas fait et mesuré, on n'ouvre **aucune** composition aux agents code, et aucune étape `approval`
+  ne précède une commande `atelier_*` d'une recette livrée.
+- **R2 — la frontière est encore déclarative.** Le profil est déclaré par en-tête, la clé propriétaire était lisible des agents
+  (A1, A2 de `outils-profils-…` § 3, D-86), et le jeton par conversation n'est pas construit. Rien dans cette note ne ferme
+  cet écart ; elle n'en dépend pas pour la sécurité, qui repose sur les **classes de commandes**, « À traiter » et les zones.
+  Mais donner à un agent les commandes qui règlent l'instance suppose de **relire l'état réel d'A1, A2, A3 et A8 avant**
+  ([non vérifié]). `outils-profils-…` § 5-6 pose d'ailleurs ce préalable : fermer d'abord ces écarts avant le profil `mainteneur`. **Condition d'arrêt**
+  (P5) : si A1/A2 sont encore ouverts, le projet « Atelier » est livré **en lecture et en proposition seulement** (aucune écriture de l'instance
+  par un agent) jusqu'à la fermeture du lot 1.
+- **R3 — le profil d'un projet dans l'empreinte du harnais.** `_empreinte` (`A/harness.py`) contient déjà le **contenu** du fichier MCP
+  (`mcp_cfg`), mais la jointure se fait côté serveur (`profil_effectif`) : elle ne change pas ce fichier. P1 **ajoute explicitement le
+  nom du profil à l'empreinte** ; un changement relance le processus avec `--resume`, ce qui relit `tools/list` (pas besoin de
+  `list_changed`). Un test le prouve.
+- **R4 — les skills de projet sur les trois surfaces** (`_SYNC_DIRS` de `claude_home.py` synchronise `skills` et `commands`
+  vers un répertoire, mais l'Atelier n'en pose pas ; l'effet de `--strict-mcp-config` sur les sous-agents est « non mesuré »).
+- **R5 — le réglage `settings.json` d'un agent code** : `reglages_du_profil` ne s'applique qu'à l'Assistant ; les agents code
+  dépendent du `~/work/.claude/settings.json` global pour leurs gardes (`couches-d-un-agent.md` § 3).
+- **R6 — Onyxia pour le pod de l'Atelier lui-même.** Déclarer un `deploiement` donne à l'agent `exec`, `write_file` et `project_bind`
+  sur ce pod (`A/onyxia_projet.py` `regles_code`) ; `Deploiement` n'a **aucun mode lecture seule** (`A/commandes/structure.py`). Le
+  faire pour `atelier-0` donnerait `exec` dans le pod qui porte la clé propriétaire : **exclu**. De plus, `outils-profils-…` § 5 pose
+  qu'aucun projet ne déclare le pod de l'Atelier comme déploiement : cette règle est **levée seulement pour la lecture**, et dit-on ici
+  comment (§ 7).
+
+## 7. Le projet « Atelier » : l'espace dédié
+
+**Ce qu'il est.** Un projet comme les autres, créé par l'Atelier lui-même (commande, au démarrage ou à la demande), marqué
+`systeme`, **distinct de `wikichat-memory`** qui reste le projet de l'Assistant et la mémoire (renommée « Mémoire » dans
+l'interface pour qu'on ne les confonde pas). Le modèle choisi : **un seul projet** qui porte les deux métiers, **configurer** et
+**faire évoluer**, parce que `zones.json` sépare déjà le protégé du reste et que Nicolas parle d'un endroit unique.
+
+| Métier | Ce que l'agent y fait | Où ça s'écrit | Porte humaine |
+|---|---|---|---|
+| **Configurer l'instance** | profils d'outils, consignes de projet, agents planifiés (définitions), connecteurs, structures de départ personnelles, réglages | données de l'instance (`instance-versionnee.md`) par les commandes existantes | classes : réversible direct, engageant par aperçu, réservé à la personne |
+| **Faire évoluer le noyau** | code, tests, documentation, sur une branche `agent/<sujet>` | le dépôt, par `atelier_proposer_changement` | zones, CI « Zones », PR relue, fusion et redémarrage à la personne |
+
+**Son profil** : le profil nommé **`mainteneur`** de `outils-profils-…` § 4 (« modifier l'Atelier, sur branche »), élargi aux
+commandes qui règlent l'instance (en variantes cadrées) et aux compositions de structures. Son **espace** : le dépôt de
+l'Atelier en clone unique ; le slug est **`atelier`**, celui que le code réserve déjà aux projets système. Les deux clones
+`atelier-sspcloud*` du pod restent des projets ordinaires, que la personne range ou garde.
+
+**Onyxia, pour lire le pod de l'Atelier.** Pas par un `deploiement` ordinaire (voir R6). Un **mode `lecture`** du bloc
+`deploiement` (champ nouveau, schéma strict, zone protégée) ne donne que `workload_status`, `workload_logs` et `workload_events`
+bornés à ce pod ; jamais `exec`, `write_file`, `project_bind`, `workload_restart`. Un redémarrage reste un geste de la personne
+(ou une étape `approval`, après R1). Le mode shell et le pilotage du cluster restent refusés. Recommandation : § 14, question 4.
+
+**Ce que « configurer l'instance » couvre réellement.** L'instance versionnée (`A/instance_git.py`) ne garde que `reglages/ui.json`,
+`projets/index.json`, `connecteurs/pool.json` et `fournisseurs/fournisseurs.json` ; `RESTAURABLES` = UI et projets. Les **profils
+d'outils, les compositions et les agents planifiés** sont en base (SQLite) : ni historique, ni retour en arrière aujourd'hui. Le lot P6
+les exporte dans l'instance (champs en liste blanche, jamais un secret) pour que « configurer l'Atelier » soit réversible.
+
+**Comment l'Assistant s'en sert.** « Change ça dans l'Atelier » → `atelier_lancer_agent(projet="atelier", …)` avec aperçu
+(« Ce lancement modifie l'Atelier lui-même »), « Oui », suivi par `atelier_lancements`, branche `agent/…` imposée pour le
+noyau.
+
+**Ce qu'il ne fait jamais** : toucher les zones protégées (l'agent décrit le changement, la personne le fait), accorder un
+secret, fusionner, redémarrer le pod sans accord, lire ou écrire `~/work/.secrets/`.
+
+**Repérage dans l'interface, sans concept de plus** (le drapeau `systeme` existe déjà : « · Atelier » dans l'arbre,
+« Projet de l'Atelier » dans la fiche, bloc de suivi sous l'arbre) :
+- épinglé sous la Mémoire, icône et libellé « Atelier » distincts d'un projet ordinaire ;
+- bandeau permanent dans ses conversations : « Ici, vos demandes changent l'Atelier lui-même », avec le lien vers
+  « Historique de ma configuration » et « Revenir à cet état » ;
+- la fenêtre « Lancer un agent » prévient quand la cible est ce projet ;
+- dans « À traiter », les propositions de ce projet portent la marque « Modifie l'Atelier » ;
+- la fiche de projet montre le **profil d'outils** de l'espace, en phrases (« Ce que cet agent peut faire »).
+
+## 8. Les structures de départ : des compositions, pas un catalogue
+
+Les six cartes de l'accueil (Onyxia, application, artefact, Grist, QGIS, Blender) deviennent des **compositions** de la passerelle,
+avec des **variantes** qui fixent le gabarit et les connecteurs. Une composition type « Projet Blender » enchaîne :
+`atelier_projet_creer(gabarit="vide")` → `atelier_projet_structurer` (qui **migre un dossier existant**, ce n'est pas un gabarit) → déclaration du
+bureau → (approbation) `atelier_projet_deployer_declarer`. Les classes réelles : `atelier_projet_creer` et `atelier_app_deposer` réversibles,
+`atelier_projet_structurer` et `atelier_projet_deployer_declarer` engageantes (`A/commandes/*.py`).
+- L'accueil liste les compositions étiquetées « structure de départ » ; l'Assistant et les agents les trouvent par
+  `gateway_find_tools` ; il n'y a **pas** de second catalogue à tenir.
+- **Où elles vivent** : les compositions sont en base de la passerelle. Il faut les **livrer** avec l'Atelier pour qu'une
+  instance neuve les ait. Le mécanisme de livraison (`charger_le_catalogue` ajoute les méta-outils du catalogue livré sans
+  réécrire l'existant) est le modèle à suivre ; son pendant pour les compositions n'existe pas **[non vérifié]**. Elles sont en base
+  (SQLite) : la livraison est **idempotente au démarrage**, et elles sont exportées dans l'instance par P6 pour survivre à une restauration.
+- Ce que le serveur ne sait pas encore faire (gabarits Grist, QGIS, Blender) est **dit** dans la composition (étape qui
+  l'écrit en `vide` + consigne) plutôt que simulé.
+
+## 9. Les droits des agents code
+
+Un agent code reçoit, **bornées à son projet**, les commandes de structure, de dépôt d'application et de déclaration de déploiement
+(`atelier_projet_structurer`, `atelier_app_deposer`, `atelier_projet_deployer_declarer`) et les compositions **de son profil**,
+rien d'autre. Ce qui est engageant (`atelier_projet_structurer`, `atelier_projet_deployer_declarer`) passe par l'aperçu et le « Oui » de la
+personne (`atelier_demander_au_lanceur` existe pour qu'un agent demande) ; `atelier_app_deposer` est réversible (carte d'action et « Annuler ») ; ce qui est réservé (lier un pod, accorder un secret, fusionner, exposer) reste à la personne. Cela
+suppose de lever la restriction « ni méta-outils, ni compositions, ni pool » du profil code (`_restreint`), **après R1**.
+
+## 10. Invariants de sécurité
+
+1. **Le profil est décidé par le serveur**, jamais par l'agent. Un changement de profil ou de plafond ne s'élargit pas en cours de
+   conversation sans aperçu et « Oui ». 2. **Resserrer est libre, élargir est engageant.** 3. **Les classes de commandes
+   tiennent les portes**, dans la passerelle et dans les outils locaux, y compris pour une étape de composition (R1).
+4. **Aucun secret** dans un profil, une composition, un contexte, un journal, un commit : des noms seulement.
+5. **Les zones protégées** restent hors d'atteinte d'une branche `agent/*` (CI). Les lots qui touchent
+   `commandes/profils.py`, `harness.py`, `assistant.py`, `onyxia_projet.py`, `mcp_endpoint.py`, `consignes/socle.md` ou
+   `test_profils_*.py` sont des **branches de personne**, relues avec attention.
+6. **L'Atelier ne se redémarre pas seul.** 7. **Une ligne de journal par changement de configuration**, en mots.
+
+## 11. Approches envisagées
+
+- **A — un profil de la passerelle lié à l'espace, tout compilé en configuration Claude Code (retenue).** Aucun concept
+  nouveau, la source de vérité est unique, les trois surfaces en profitent. Coût : une jointure à poser dans une zone protégée.
+- **B — des consignes écrites dans les prompts.** Rapide, mais le texte dérive du code ; le registre des défauts dit de corriger
+  par la mécanique, pas par une ligne de plus dans une consigne.
+- **C — un agent « Atelier » unique qui fait tout et auquel les autres délèguent.** Simple, mais contredit « un profil identique
+  sur toutes les surfaces, borné à son projet » et crée un goulot.
+
+## 12. Objectifs, hors objectifs, contre-objectifs
+
+- **Objectifs** : tout agent sait et peut ce que son profil dit, rien de plus ; les structures de départ ont une source unique ;
+  l'Atelier se modifie dans un projet dédié, repérable, avec les portes humaines intactes ; trois surfaces identiques.
+- **Hors objectifs** : refaire le jeton par conversation (lot 1), réécrire wikichat, construire le moteur complet de rôles du lot 3
+  en une fois, livrer des gabarits serveur Grist/QGIS/Blender.
+- **Contre-objectifs** (un échec même si « ça marche ») : un agent qui s'élargit seul ; un profil qui promet ce que l'agent n'a pas ;
+  une composition qui contourne la classe d'une commande ; un secret copié dans une recette ; un second catalogue qui dérive.
+
+## 13. Les lots, dans l'ordre
+
+Détail, fichiers et preuves : [`../superpowers/plans/2026-12-21-profils-espaces-atelier.md`](../superpowers/plans/2026-12-21-profils-espaces-atelier.md).
+
+| Lot | Contenu | Zone | Ce que la personne voit |
+|---|---|---|---|
+| **P0** | **Mesures, sans rien changer** : R1 (identité d'une étape qui appelle `atelier_*`), R2 (état d'A1/A2), R4, R5, R6 ; tests de caractérisation | cadrée | rien |
+| **P1** | **La jointure** : un projet porte l'identifiant d'un profil (`projet.json › profil`, par une commande à classe dynamique : réversible si elle resserre, engageante si elle élargit) ; `profil_effectif` le lit ; il entre dans l'empreinte ; les profils `code`/`assistant` deviennent des profils ordinaires **sans changement de comportement** | **protégée** | le profil d'outils dans la fiche de projet |
+| **P2** | Des commandes `atelier_*` dans la liste d'un profil ; **ouverture des compositions du profil** à un agent code (après R1) | **protégée** | « Ce que cet agent peut faire » |
+| **P3** | Les structures en compositions + leur livraison avec l'Atelier ; l'accueil les lit | cadrée | les mêmes cartes, d'une source unique |
+| **P4** | Consignes et savoir générés depuis le profil, pour l'Assistant et les agents code (la source unique du § 3) | **protégée** (`assistant.py`) | des agents qui savent proposer les bonnes structures |
+| **P5** | **Le projet « Atelier »** : création (slug `atelier`), profil `mainteneur`, mode `lecture` d'Onyxia, repérage, délégation de l'Assistant, avertissement au lancement ; **condition d'arrêt R2** | **protégée** + cadrée | l'espace dédié |
+| **P6** | **Configurer l'instance, réversiblement** : profils d'outils, compositions et agents planifiés exportés dans l'instance versionnée ; commande classée de modification d'un profil | cadrée | « Historique de ma configuration » couvre aussi les profils |
+| **S** | **Style, de front** : les travaux de design (défauts notés, fiche de projet, audit) ; puis l'habillage du § 7 | cadrée | une interface plus nette |
+
+**P0 puis P1 d'abord** : tout le reste en dépend. **P6 précède l'écriture de l'instance par un agent** dans P5. **S** ne dépend d'aucun lot et avance en parallèle.
+
+## 14. Questions pour la personne
+
+1. **Un seul projet « Atelier »** pour configurer et pour faire évoluer (recommandé), ou deux ?
+2. **Le nom du profil** : reprendre `mainteneur` (déjà dans `outils-profils-…`), ou un nom plus parlant pour la personne ?
+3. **Le vocabulaire** : « profil d'outils » pour le profil de la passerelle, et l'ancien profil d'accès rebaptisé « plafond de la nature
+   de session » (§ 4). Convient-il ?
+4. **Onyxia sur le pod de l'Atelier** : lecture seule (recommandé), ou aussi le redémarrage, derrière une approbation ?
+5. **Passage d'un profil à un plus large** en cours de conversation : « À valider » (recommandé) ou nouvelle conversation ?
+
+**Sans réponse, le plan retient** : un seul projet ; le nom `mainteneur` ; le vocabulaire proposé ; Onyxia en lecture seule (si la réponse
+est « redémarrage aussi », P5 ajoute une étape `approval` après R1, sans changer le reste) ; élargir passe par « À valider ».
+
+## 15. Ce que ce document ne dit pas
+
+- Rien n'a été **exécuté** : ni une étape de composition qui appelle `atelier_*`, ni une conversation liée à un profil.
+- Le **dépôt de wikichat** n'est pas relu ; le profil wikichat (niveau de mémoire) est cité d'après `couches-d-un-agent.md`.
+- L'**état actuel d'A1/A2/D-86** n'a pas été relu depuis l'audit d'octobre.
+- La **priorité exacte des `allow`/`deny`** entre `--settings`, projet et global reste à vérifier sur le pod
+  (`couches-d-un-agent.md` § 4).
+- Rien n'a été essayé avec de vraies personnes.
