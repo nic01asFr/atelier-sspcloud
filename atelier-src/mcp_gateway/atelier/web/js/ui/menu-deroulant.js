@@ -57,7 +57,8 @@ export function createMenuDeroulant(ctx) {
     const voulu = ouvrir ?? menu.hidden;
     menu.hidden = !voulu;
     bouton.setAttribute("aria-expanded", voulu ? "true" : "false");
-    if (voulu) gestes()[0]?.focus();
+    // Ouvert, le focus va à la valeur courante d'un choix, sinon au premier geste.
+    if (voulu) (gestes().find((g) => g.getAttribute("aria-checked") === "true") || gestes()[0])?.focus();
   }
 
   function fermer({ rendreLeFocus = false } = {}) {

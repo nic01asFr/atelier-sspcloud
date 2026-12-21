@@ -5814,7 +5814,7 @@ button.session-face-link[aria-expanded="true"] {
   .composer #btn-send,
   .composer-stop {
     flex: none;
-    min-height: 2.5rem;
+    min-height: var(--cible);
     padding: 0 1.1rem;
   }
 
@@ -6803,29 +6803,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     width: var(--cible);
   }
 
-  /* Pièce jointe, connecteurs et « Envoyer » ; puis la rupture ; puis les réglages. */
-  .composer .composer-input-footer .composer-actions {
-    order: 1;
-  }
-
-  .composer .composer-input-footer::after {
-    content: "";
-    order: 2;
-    flex: 0 0 100%;
-    height: 0;
-  }
-
-  .composer .composer-input-footer .composer-mode {
-    order: 3;
-    flex: 1 1 0;
-    max-width: none;
-    font-size: var(--t-s);
-  }
-
-  .composer .composer-input-footer .composer-mode-projet {
-    order: 4;
-    flex: 1 0 100%;
-  }
+  /* Les pastilles du composeur se réduisent à leur icône : voir plus bas. */
 }
 
 /* ── La barre de la conversation ─────────────────────────────────────────
@@ -7418,3 +7396,169 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   gap: var(--esp-2);
 }
 
+
+/* ── Le modèle et le mode : deux pastilles, chacune avec sa fenêtre de choix ──
+   Comme « Connecteurs » : une icône, la valeur, un chevron. Deux sélecteurs
+   permanents répétaient « par défaut » et prenaient une rangée ; la valeur ne
+   se dit plus qu'une fois, et chaque option s'explique dans sa fenêtre. Sur
+   téléphone, la pastille se réduit à son icône (sauf « sans garde-fou »). */
+
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+}
+
+.composer-chip-texte {
+  max-width: 11rem;
+  overflow: hidden;
+  font-size: var(--t-m);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-code.panneau-ouvert .composer-chip-texte {
+  max-width: 7rem;
+}
+
+.composer-chip-chevron {
+  display: inline-flex;
+  font-size: 0.9rem;
+  opacity: 0.7;
+}
+
+.composer-chip-danger,
+.composer-chip-danger:hover:not(:disabled),
+.composer-chip-danger[aria-expanded="true"] {
+  border-color: var(--erreur);
+  color: var(--erreur-texte);
+}
+
+.composer-choix {
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 18rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  max-height: min(28rem, 60vh);
+  overflow-y: auto;
+  padding: var(--esp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-moyen);
+  background: var(--bg);
+  box-shadow: var(--ombre-2);
+}
+
+.composer-choix[hidden] {
+  display: none;
+}
+
+.choix-tete {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3) 0;
+  font-weight: 700;
+}
+
+.choix-note {
+  margin: 0;
+  padding: 0 var(--esp-3) var(--esp-2);
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-groupe + .choix-groupe {
+  margin-top: var(--esp-1);
+  padding-top: var(--esp-1);
+  border-top: 1px solid var(--line);
+}
+
+.choix-groupe-titre {
+  margin: 0;
+  padding: var(--esp-1) var(--esp-3);
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 600;
+}
+
+.choix-item {
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.choix-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.choix-titre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.choix-aide {
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-coche {
+  flex: none;
+  width: 1.25rem;
+  color: var(--kit-accent);
+}
+
+.choix-item[aria-checked="true"] {
+  background: var(--kit-accent-fond);
+}
+
+.choix-item-danger .choix-titre {
+  color: var(--erreur-texte);
+}
+
+.choix-pied .choix-titre {
+  font-weight: 500;
+}
+
+/* Téléphone : pièce jointe, connecteurs, modèle et mode ne gardent que leur icône
+   (la valeur est dans l'infobulle et le nom du bouton), « Envoyer » à droite ; la
+   fenêtre devient une feuille, au-dessus de la barre des piliers. */
+@media (max-width: 720px) {
+  .composer-chip-texte,
+  .composer-chip-chevron {
+    display: none;
+  }
+
+  .composer-chip {
+    width: var(--cible);
+    padding: 0;
+  }
+
+  /* Sans garde-fou se lit toujours : le mot reste, la couleur ne suffit pas. */
+  .composer-chip-danger {
+    width: auto;
+    padding: 0 var(--esp-3);
+  }
+
+  .composer-chip-danger .composer-chip-texte {
+    display: inline;
+  }
+
+  .composer-choix {
+    position: fixed;
+    right: var(--esp-2);
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--esp-2));
+    left: var(--esp-2);
+    min-width: 0;
+    max-width: none;
+    max-height: 60vh;
+  }
+}

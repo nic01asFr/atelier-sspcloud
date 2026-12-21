@@ -155,15 +155,24 @@ bloque, message dans le fil pour ce qui concerne un tour.
   à droite Échanges, Panneau, VS Code, détails techniques, sans cadre au repos. Sur téléphone
   le retour aux conversations y est un bouton-icône (le libellé reste pour le lecteur d'écran).
   Sur l'accueil, le choix du projet se met à côté du titre.
-- **Le compositeur** : le champ, puis une rangée : pièce jointe, connecteurs (icône prise,
-  libellé « Connecteurs » et nombre de connecteurs actifs), modèle, mode, « Envoyer » à droite.
-  Sur téléphone : pièce jointe, connecteurs et « Envoyer » d'abord, modèle et mode côte à côte
-  dessous ; les sélecteurs coupent leur texte d'une ellipse. Le champ s'appelle « Message… » :
-  il ne nomme aucun produit.
+- **Le compositeur** : le champ, puis une seule rangée de pastilles : pièce jointe, connecteurs
+  (icône prise, libellé « Connecteurs » et nombre de connecteurs actifs), **modèle**, **mode de
+  travail**, « Envoyer » à droite. Le modèle et le mode sont deux pastilles comme « Connecteurs » :
+  une icône, la valeur (« Modèle par défaut », « Défaut du projet » tant que rien n'est choisi, puis
+  le nom du modèle ou du mode), un chevron. Chacune ouvre sa fenêtre de choix. Sur téléphone, les
+  quatre pastilles ne gardent que leur icône (la valeur est dans l'infobulle et le nom du bouton) ;
+  seul « Sans garde-fou » garde son mot. Le champ s'appelle « Message… » : il ne nomme aucun produit.
+- **Les fenêtres de choix** (`ui/menu-de-choix.js`, `ui/reglages-du-message.js`) : un menu commun
+  (flèches, Début, Fin, Échap, clic ailleurs ; le focus va à la valeur courante, et revient à la
+  pastille après un choix). Chaque option a son titre, une ligne qui l'explique, et une coche si c'est
+  la valeur courante. La fenêtre du mode dit ce que fait chaque mode (« Plan : réfléchit et propose, ne
+  modifie rien ») et marque « Sans garde-fou » en rouge ; en pied, « Retenir pour le projet ». Une seule
+  fenêtre est ouverte à la fois ; sur téléphone, c'est une feuille au-dessus de la barre des piliers.
 - **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
-  Le sélecteur groupe par fournisseur (`optgroup` : « Fournisseur de l'Atelier », « Albert API »,
-  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier suit son nom
-  (« qwen3-6-35b-moe · recommandé »). Le défaut se nomme : « qwen3-6-35b-moe · défaut ».
+  La fenêtre du modèle groupe par fournisseur (« Fournisseur de l'Atelier », « Albert API »,
+  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier s'écrit sous son nom
+  (« recommandé »). Le défaut se nomme et dit ce qu'il désigne aujourd'hui : « Modèle par défaut —
+  Aujourd'hui : qwen3-6-35b-moe ».
 
 ## Le fil de conversation
 
