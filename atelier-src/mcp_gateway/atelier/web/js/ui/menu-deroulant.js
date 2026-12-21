@@ -41,8 +41,14 @@ export function createMenuDeroulant(ctx) {
   const doc = ctx.doc || document;
   const $ = (id) => doc.getElementById(id);
 
+  // Ce que les flèches parcourent : les gestes visibles, et le champ de recherche d'une longue liste. Une option
+  // que la recherche a masquée n'y est plus (le filtre masque chaque option, pas seulement son groupe).
   function gestes() {
-    return [...($(ctx.idMenu)?.querySelectorAll(".menu-item") || [])];
+    const menu = $(ctx.idMenu);
+    // Le champ précède les options dans la page : il est le premier de l'ordre des flèches.
+    return [...(menu?.querySelectorAll(".choix-recherche") || []), ...(menu?.querySelectorAll(".menu-item") || [])].filter(
+      (g) => !g.hidden,
+    );
   }
 
   function ouvert() {
@@ -57,7 +63,16 @@ export function createMenuDeroulant(ctx) {
     const voulu = ouvrir ?? menu.hidden;
     menu.hidden = !voulu;
     bouton.setAttribute("aria-expanded", voulu ? "true" : "false");
-    if (voulu) gestes()[0]?.focus();
+    // Ouvert, le focus va à la valeur courante d'un choix, sinon au premier geste. Une longue liste s'ouvre sur son
+    // champ de recherche (sur un pointeur précis : au doigt, le clavier de l'écran couvrirait la liste).
+    if (voulu) {
+      const champ = menu.querySelector?.(".choix-recherche");
+      if (champ && champ.hidden !== true && (doc.defaultView?.matchMedia?.("(pointer: fine)")?.matches ?? true)) {
+        champ.focus();
+      } else {
+        (gestes().find((g) => g.getAttribute("aria-checked") === "true") || gestes()[0])?.focus();
+      }
+    }
   }
 
   function fermer({ rendreLeFocus = false } = {}) {
@@ -89,8 +104,11 @@ export function createMenuDeroulant(ctx) {
         fermer();
         return;
       }
+      const actif = doc.activeElement || doc.actif;
+      // Dans le champ de recherche, Début et Fin déplacent le curseur : le menu ne les prend pas.
+      if (actif?.classList?.contains?.("choix-recherche") && (e.key === "Home" || e.key === "End")) return;
       const liste = gestes();
-      const suivant = indiceSuivant(e.key, liste.indexOf(doc.activeElement || doc.actif), liste.length);
+      const suivant = indiceSuivant(e.key, liste.indexOf(actif), liste.length);
       if (suivant >= 0) {
         e.preventDefault();
         liste[suivant].focus();

@@ -6,7 +6,8 @@
  * (decisions.md S2) : jamais « artefact », « trigger » ni « MCP » à l'écran.
  */
 
-import { dateHumaine, libelleControle, libelleGeste, nomDuGardien, resumeLisible } from "./gardiens.js";
+import { libelleControle, libelleGeste, nomDuGardien, resumeLisible } from "./gardiens.js";
+import { momentDeLaLigne, regrouperLeJournal } from "../ui/journal-groupe.js";
 
 // Chaque commande : ce qu'elle a fait (passé composé), et ce qu'on a voulu
 // faire (infinitif) quand elle a été refusée ou a échoué.
@@ -217,7 +218,7 @@ export function rendreJournal(corps, state, actions, { maintenant } = {}) {
   // Rien de changé, rien de reconstruit : une liste déroulante ouverte ne se
   // referme pas sous le doigt au passage de la veille des conversations.
   const empreinte = JSON.stringify([
-    j.evenements, j.charge, j.erreur, filtres, (state.projects || []).length, sessions.length,
+    j.evenements, j.charge, j.erreur, j.annulation, filtres, (state.projects || []).length, sessions.length,
     Math.floor((maintenant ?? Date.now()) / 60000),
   ]);
   if (corps.dataset.empreinte === empreinte) return corps;
@@ -295,33 +296,69 @@ export function rendreJournal(corps, state, actions, { maintenant } = {}) {
     return corps;
   }
 
-  const ul = document.createElement("ul");
-  ul.className = "journal-liste";
-  for (const e of visibles) {
-    const phrase = phraseDeLEvenement(e, { sessions });
-    const li = document.createElement("li");
-    li.className = "journal-ligne" + (e.resultat === "refus" || e.resultat === "erreur" || e.resultat === "alerte" ? " journal-ligne-marquee" : "");
-    const quand = document.createElement("span");
-    quand.className = "journal-quand";
-    quand.textContent = dateHumaine(e.quand, maintenant);
-    quand.title = String(e.quand || "");
-    const texte = document.createElement("span");
-    texte.className = "journal-texte";
-    texte.textContent = phrase.texte;
-    li.appendChild(quand);
-    li.appendChild(texte);
-    if (phrase.resultat) {
-      const r = document.createElement("span");
-      r.className = "journal-resultat";
-      r.textContent = phrase.resultat;
-      li.appendChild(r);
+  // Par jour, et sans les redites : une même chose refusée huit fois de suite tient en une ligne.
+  const jours = regrouperLeJournal(visibles, { phrase: (e) => phraseDeLEvenement(e, { sessions }), maintenant });
+  for (const jour of jours) {
+    const section = document.createElement("section");
+    section.className = "journal-jour";
+    const titre = document.createElement("h3");
+    titre.className = "journal-jour-titre";
+    titre.textContent = jour.titre;
+    section.appendChild(titre);
+    const ul = document.createElement("ul");
+    ul.className = "journal-liste";
+    for (const l of jour.lignes) {
+      const li = document.createElement("li");
+      li.className = "journal-ligne" + (l.marquee ? " journal-ligne-marquee" : "") + (l.annulee ? " journal-ligne-annulee" : "");
+      const quand = document.createElement("span");
+      quand.className = "journal-quand";
+      quand.textContent = momentDeLaLigne(l);
+      const texte = document.createElement("span");
+      texte.className = "journal-texte";
+      texte.textContent = l.texte;
+      li.appendChild(quand);
+      li.appendChild(texte);
+      if (l.nombre > 1) {
+        const n = document.createElement("span");
+        n.className = "journal-fois";
+        n.textContent = `${l.nombre} fois`;
+        li.appendChild(n);
+      }
+      if (l.resultat) {
+        const r = document.createElement("span");
+        r.className = "journal-resultat";
+        r.textContent = l.resultat;
+        li.appendChild(r);
+      }
+      if (l.annulee) {
+        const a = document.createElement("span");
+        a.className = "journal-resultat";
+        a.textContent = "annulée";
+        li.appendChild(a);
+      }
+      // « Actions » est la source de presque toutes les lignes : la redire partout est du bruit.
+      // On ne nomme que les autres sources (gardiens, tâches automatiques, À valider…).
+      if (l.source && l.source !== libelleSource("commande")) {
+        const src = document.createElement("span");
+        src.className = "journal-source";
+        src.textContent = l.source;
+        li.appendChild(src);
+      }
+      if (l.annulable && actions.annuler) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ghost btn-sm journal-annuler";
+        const enCours = j.annulation === l.annulable;
+        b.textContent = enCours ? "Annulation…" : "Annuler";
+        b.disabled = !!j.annulation;
+        b.setAttribute("aria-label", `Annuler : ${l.texte}`);
+        b.addEventListener("click", () => actions.annuler(l.annulable, l.texte));
+        li.appendChild(b);
+      }
+      ul.appendChild(li);
     }
-    const s = document.createElement("span");
-    s.className = "journal-source";
-    s.textContent = phrase.source;
-    li.appendChild(s);
-    ul.appendChild(li);
+    section.appendChild(ul);
+    corps.appendChild(section);
   }
-  corps.appendChild(ul);
   return corps;
 }

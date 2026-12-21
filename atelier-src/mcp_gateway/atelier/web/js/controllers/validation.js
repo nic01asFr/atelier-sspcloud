@@ -150,6 +150,33 @@ export function createValidationActions(ctx) {
     return Promise.resolve();
   }
 
+  /**
+   * Défaire une action du journal : on applique son inverse, par la commande
+   * d'annulation. La demande dit ce qui va être défait ; le journal se relit ensuite,
+   * l'annulation y apparaît comme une ligne de plus.
+   */
+  async function annuler(id, phrase) {
+    const confirmer = ctx.confirmer || ((m) => globalThis.confirm?.(m) ?? true);
+    if (!confirmer(`Annuler : ${phrase} ?\nL'action inverse sera appliquée.`)) return;
+    S.patchJournal(state, { annulation: id, erreur: "" });
+    render();
+    let refus = "";
+    try {
+      await api.executerCommande("atelier_annuler", { action: id });
+    } catch (err) {
+      if (nonAutorise(err)) return;
+      refus = messageLisible(err);
+    } finally {
+      S.patchJournal(state, { annulation: "" });
+    }
+    await chargerJournal();
+    // La relecture efface les erreurs : le refus de l'annulation, lui, doit rester lisible.
+    if (refus) {
+      S.patchJournal(state, { erreur: refus });
+      render();
+    }
+  }
+
   function veiller(intervalleMs = 30000) {
     if (veille) return;
     veille = setInterval(() => {
@@ -170,6 +197,7 @@ export function createValidationActions(ctx) {
     chargerJournal,
     filtrer,
     recharger: chargerJournal,
+    annuler,
     veiller,
   };
 }

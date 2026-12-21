@@ -9,9 +9,8 @@ const doc = installerDom();
 
 {
   const remplis = [];
-  const a = construireAccueil({ projets: [], valeur: "", remplir: (t) => remplis.push(t), doc });
+  const a = construireAccueil({ projets: [{ slug: "a", title: "Atlas" }], valeur: "a", remplir: (t) => remplis.push(t), doc });
   verifier(a.textContent.includes("Par où commencer ?"), "l'accueil pose la question");
-  verifier(a.textContent.includes("Un projet sera créé avec votre premier message."), "sans projet, il dit qu'un projet sera créé");
   const departs = a.querySelectorAll("button");
   egal(departs.length, DEPARTS.length, "un bouton par départ");
   departs[1].click();
@@ -38,6 +37,8 @@ const doc = installerDom();
 {
   const a = construireAccueil({ projets: [], valeur: "", remplir: () => {}, doc });
   verifier(a.querySelector("select") === null, "sans projet, il n'y a rien à choisir");
+  verifier(a.textContent.includes("Un projet sera créé avec votre premier message."), "sans projet, il dit qu'un projet sera créé");
+  egal(a.querySelectorAll("button").length, 0, "sans structure ni dépôt, l'accueil ne propose pas de départ générique");
 }
 
 bilan("accueil");

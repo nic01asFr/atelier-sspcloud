@@ -90,7 +90,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--esp-1);
-  flex: 1 1 11rem;
+  flex: 1 1 15rem;
   min-width: 0;
 }
 

@@ -46,6 +46,45 @@ function section(doc, titre, id) {
   return s;
 }
 
+/** Une section de lignes « libellé : valeur » ; `null` = non lu, `[]` = `texteVide`. */
+function sectionDeLignes(doc, titre, id, lignes, texteVide) {
+  const s = section(doc, titre, id);
+  if (!lignes) {
+    s.appendChild(vide(doc, "Non lu."));
+  } else if (!lignes.length) {
+    s.appendChild(vide(doc, texteVide));
+  } else {
+    const dl = el(doc, "dl", "fiche-valeurs");
+    for (const [libelle, valeur] of lignes) {
+      dl.appendChild(el(doc, "dt", "", libelle));
+      dl.appendChild(el(doc, "dd", "", valeur));
+    }
+    s.appendChild(dl);
+  }
+  return s;
+}
+
+/** Une section de lignes de liste (titre, précision) ; `null` = non lu. */
+function sectionDeListe(doc, titre, id, elements, texteVide, enLigne) {
+  const s = section(doc, titre, id);
+  if (!elements) {
+    s.appendChild(vide(doc, "Non lu."));
+  } else if (!elements.length) {
+    s.appendChild(vide(doc, texteVide));
+  } else {
+    const liste = el(doc, "ul", "fiche-liste");
+    for (const e of elements) {
+      const [principal, precision] = enLigne(e);
+      const li = el(doc, "li", "fiche-creation");
+      li.appendChild(el(doc, "span", "fiche-ligne-titre", principal));
+      if (precision) li.appendChild(el(doc, "span", "fiche-ligne-meta", precision));
+      liste.appendChild(li);
+    }
+    s.appendChild(liste);
+  }
+  return s;
+}
+
 function vide(doc, texte) {
   return el(doc, "p", "fiche-vide", texte);
 }
@@ -58,9 +97,11 @@ function vide(doc, texte) {
  * @param {{ connecteurs: object[], heriteDuPool: boolean } | null} p.connecteurs
  * @param {{ nom: string, titre?: string, etat?: string, mode?: string, ouvrir?: string }[] | null} p.creations
  * @param {{ nouvelle: () => void, ouvrir: (id: string) => void, services: () => void }} p.actions
+ * @param {{ depot: [string, string][] | null, structure: [string, string][] | null, bureaux: { titre: string, connecteur: string, marques: string[] }[] | null, liens: { projet: string, mot: string }[] | null, alertes?: number, aValider?: number } | null} [p.details]
+ *   ce que la carte, le dépôt et le catalogue disent du projet ; `null` d'une lecture = « Non lu », et sans `details` les sections ne se montrent pas
  * @param {Document} [p.doc]
  */
-export function construireFiche({ projet, conversations, mode, connecteurs, creations, actions, doc = document }) {
+export function construireFiche({ projet, conversations, mode, connecteurs, creations, actions, details = null, doc = document }) {
   const racine = el(doc, "article", "fiche");
   racine.setAttribute("aria-label", `Projet ${projet.title || projet.slug}`);
 
@@ -88,6 +129,14 @@ export function construireFiche({ projet, conversations, mode, connecteurs, crea
   nouvelle.addEventListener("click", () => actions.nouvelle());
   tete.appendChild(nouvelle);
   racine.appendChild(tete);
+
+  if (details) {
+    const attention = [
+      details.alertes ? `${details.alertes} alerte${details.alertes > 1 ? "s" : ""}` : "",
+      details.aValider ? `${details.aValider} proposition${details.aValider > 1 ? "s" : ""} à valider` : "",
+    ].filter(Boolean);
+    if (attention.length) racine.appendChild(el(doc, "p", "fiche-attention", `À traiter : ${attention.join(" · ")}`));
+  }
 
   // ── Les conversations ──
   const conv = section(doc, "Conversations", "fiche-conversations");
@@ -138,6 +187,16 @@ export function construireFiche({ projet, conversations, mode, connecteurs, crea
   services.addEventListener("click", () => actions.services());
   conf.appendChild(services);
   racine.appendChild(conf);
+
+  if (details) {
+    racine.appendChild(sectionDeLignes(doc, "Dépôt", "fiche-depot", details.depot, "Pas de dépôt pour ce projet."));
+    racine.appendChild(sectionDeLignes(doc, "Structure et déploiement", "fiche-structure", details.structure, "Rien de lu."));
+    racine.appendChild(sectionDeListe(doc, "Bureaux et pages", "fiche-bureaux", details.bureaux, "Aucun bureau ni page : les connecteurs du projet n'en déclarent pas.", (b) => [
+      b.titre,
+      [b.connecteur, ...(b.marques || [])].filter(Boolean).join(" · "),
+    ]));
+    racine.appendChild(sectionDeListe(doc, "Projets liés", "fiche-liens", details.liens, "Aucun projet lié pour l'instant.", (l) => [l.projet, l.mot]));
+  }
 
   // ── Ce que le projet a produit ──
   const crea = section(doc, "Créations", "fiche-creations");

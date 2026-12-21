@@ -27,11 +27,14 @@ const nav = index.slice(index.indexOf('<nav id="app-nav"'), index.indexOf("</nav
 const vues = (morceau) => [...morceau.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]);
 
 egal(vues(nav), ["code", "assistant", "agent", "connecteurs", "memoire"], "la navigation ne compte que les cinq piliers");
-verifier(vues(entete).includes("a-valider"), "« À valider » est dans la barre, hors du rail des piliers");
+verifier(vues(entete).includes("a-valider"), "« À traiter » est dans la barre, hors des cinq piliers");
 verifier(
-  index.indexOf('id="app-nav"') > index.indexOf("</header>") && index.indexOf('class="hub-vues"') > index.indexOf('id="app-nav"'),
-  "le rail est sous la barre, à côté des vues",
+  index.indexOf('id="app-nav"') > index.indexOf('class="brand-sm"') &&
+    index.indexOf('id="app-nav"') < index.indexOf('class="entete-actions"') &&
+    index.indexOf('id="app-nav"') < index.indexOf("</header>"),
+  "les piliers sont dans la barre du haut, entre la marque et les actions",
 );
+verifier(!index.slice(index.indexOf('class="hub-corps"')).includes('id="app-nav"'), "plus de rail à gauche : les vues prennent toute la largeur");
 verifier(
   [...nav.matchAll(/<button[^>]*data-view="[^"]+"[^>]*>(.*?)<\/button>/gs)].every((m) => m[1].includes('class="nav-lib"') && m[1].includes("<svg")),
   "chaque pilier a une icône et un libellé visible",
@@ -54,8 +57,11 @@ verifier(/id="btn-volet"[^>]*\shidden/.test(entete), "le bouton du volet est cac
 // ── Le feuillet de style : les règles que le reste suppose ──────────────
 const css = lire("css/app.css");
 verifier(/\.hub\.volet-replie \.shell-sidebar/.test(css), "le volet replié masque les colonnes de gauche");
-verifier(/\.app-nav \{[^}]*flex-direction: row;[^}]*order: 2;/.test(css), "sur téléphone, le rail passe sous le contenu");
-verifier(/\.app-nav \.nav-tab \{[^}]*flex: 1 1 auto;[^}]*min-width: var\(--cible\);/.test(css), "chaque pilier prend la place de son libellé, sans passer sous 44 px");
+verifier(/\.app-nav \{[^}]*flex-direction: row;/.test(css), "les piliers se suivent en rangée dans la barre");
+verifier(/\.app-nav \.nav-tab \{[^}]*min-height: var\(--cible\);/.test(css), "chaque pilier de la barre fait au moins 44 px de haut");
+verifier(/\.app-nav \{[^}]*position: fixed;[^}]*bottom: 0;/.test(css), "sur téléphone, les piliers passent en barre fixe en bas");
+verifier(/\.app-nav \.nav-tab \{[^}]*flex: 1 1 0;[^}]*min-width: var\(--cible\);/.test(css), "sur téléphone, chaque pilier partage la barre sans passer sous 44 px");
+verifier(/\.hub-corps \{[^}]*padding-bottom: calc\(56px/.test(css), "sur téléphone, le contenu laisse la place de la barre");
 
 // ── Les touches de déplacement ──────────────────────────────────────────
 egal(indiceSuivant("ArrowDown", -1, 3), 0, "↓ sans focus va au premier geste");

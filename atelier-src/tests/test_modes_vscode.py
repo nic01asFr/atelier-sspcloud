@@ -338,12 +338,15 @@ def test_le_defaut_du_projet_se_regle_par_l_interface(atelier: TestClient) -> No
     assert CLE_BYPASS not in _machine()
 
 
-def test_le_selecteur_propose_les_quatre_modes() -> None:
+def test_la_pastille_du_mode_propose_les_quatre_modes() -> None:
     import re
 
-    page = (Path(__file__).resolve().parents[1] / "mcp_gateway/atelier/web/index.html").read_text(encoding="utf-8")
-    bloc = page[page.index('<select id="composer-mode"') : page.index("</select>", page.index('<select id="composer-mode"'))]
-    assert re.findall(r'<option value="([^"]*)"', bloc) == ["", "plan", "default", "acceptEdits", "bypassPermissions"]
+    web = Path(__file__).resolve().parents[1] / "mcp_gateway/atelier/web"
+    page = (web / "index.html").read_text(encoding="utf-8")
+    assert 'id="btn-composer-mode"' in page and 'id="composer-mode-menu"' in page
+    modes = (web / "js/ui/reglages-du-message.js").read_text(encoding="utf-8")
+    bloc = modes[modes.index("MODES_DE_TRAVAIL = Object.freeze([") :].split("]", 1)[0]
+    assert re.findall(r'"([A-Za-z]+)"', bloc) == ["plan", "default", "acceptEdits", "bypassPermissions"]
     script = (Path(__file__).resolve().parents[1] / "mcp_gateway/atelier/web/js/controllers/composer-input.js").read_text(encoding="utf-8")
     # Le bypass demande une confirmation avant de partir.
     assert 'mode === "bypassPermissions" && !window.confirm(AVERTISSEMENT_BYPASS)' in script

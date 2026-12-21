@@ -76,7 +76,7 @@ test("localiser résout les traductions et les gabarits", () => {
 test("ce qui se lit dans le code est lu dans le code", () => {
   assert.match(lireVersions().chart, /^\d+\.\d+\.\d+$/);
   const vues = lireVues();
-  assert.deepEqual(vues, ["Code", "Assistant", "Connecteurs", "Agents", "À valider", "Journal", "Ma mémoire", "Réglages"]);
+  assert.deepEqual(vues, ["Code", "Assistant", "Agents", "Connecteurs", "Mémoire", "À traiter", "Journal", "Réglages"]);
   assert.ok(lireControles() > 0);
 });
 
