@@ -269,6 +269,13 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
 
+### Bureaux et pages d'un connecteur, sans JSON
+
+- Sur la fiche d'un connecteur du registre, « Bureaux et pages dans le panneau » (`views/bureaux-du-connecteur.js`) liste ce qu'il montre : une fiche par vue (titre, bureau ou page web, portée, service, jeton dit en mots), « Modifier », « Retirer », « Ajouter un bureau ou une page », puis « Échange de fichiers par projet ». Plus de JSON à écrire : la déclaration de l'Atelier (clé `atelier`) se lit et se reconstruit dans `ui/declaration-atelier.js`, et les gestes (`controllers/bureaux-connecteur.js`) écrivent la clé entière par `atelier_connecteur_modifier`, la commande que « Modifier » emploie déjà. La clé reste un geste de la personne.
+- Le jeton se choisit parmi des cas courants (aucun, l'en-tête Authorization du connecteur, un secret en Bearer, un secret en Basic, un secret posé en cookie, « Autre (avancé) »). On ne saisit jamais une valeur : on nomme un secret, qui se range dans Réglages › Secrets, pour les bureaux et applications ; vide, il prend le nom `<connecteur>-<vue>`.
+- Les formulaires ne gardent que ce qu'ils savent écrire ; une clé de vue qu'ils ne connaissent pas est conservée. La validation finale est celle du service (adresse interne, jeton désigné) : son refus se lit dans la fenêtre. « Édition avancée (JSON) » ouvre encore la déclaration brute dans « Modifier ».
+- Pour voir la section sans toucher à l'Atelier déployé : instance locale jetable, `/v1/mcp/overview` et `/v1/mcp/servers` simulés dans la page (la passerelle répond 503 avec `--fake`) ; la page ne lit l'aperçu des connecteurs qu'en passant d'un pilier à l'autre, pas sur un lien direct.
+
 ### La vue Agents : onglets et « Lancer un agent »
 
 - La vue d'ensemble n'est plus une page très longue : trois onglets (`ui/onglets-de-page.js`, ← → Début Fin, un seul onglet dans l'ordre de tabulation, le focus suit) : « En cours et récents » (les agents lancés, avec leur compte quand l'un tourne ou attend), « Tâches automatiques » et « Planificateur » (le planificateur et les mécanismes). La ligne « n propositions attendent votre accord » avec « Ouvrir « À traiter » » ne s'affiche que s'il y en a. `ONGLETS_ACCUEIL`, `ongletAccueil(state)` dans `views/agent.js`.

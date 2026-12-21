@@ -7828,3 +7828,71 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 @media (max-width: 720px) {
   .onglet-page { padding: 0 var(--esp-2); }
 }
+
+/* ── Bureaux et pages d'un connecteur ─────────────────────────────────── */
+.bureaux-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bureaux-vue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.bureaux-vue-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.bureaux-vue-ligne {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  overflow-wrap: anywhere;
+}
+
+.bureaux-vue-gestes,
+.bureaux-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+
+.bureaux-echange {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-1);
+  margin-top: var(--esp-4);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.bureaux-echange-titre {
+  margin: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.bureaux-avance {
+  margin-top: var(--esp-3);
+}
+
+.bureaux-vue-tete .mcp-badge-off {
+  border: 1px solid var(--kit-bord-champ);
+  background: transparent;
+  color: var(--texte-1);
+}

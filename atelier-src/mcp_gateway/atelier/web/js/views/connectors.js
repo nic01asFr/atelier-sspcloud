@@ -3,6 +3,7 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
+import { construireSectionBureaux } from "./bureaux-du-connecteur.js";
 import { formulaireAjout } from "../ui/ajout-connecteur.js";
 import {
   CLE_NOUVEAU_PROFIL,
@@ -1015,6 +1016,23 @@ function renderDetail(entry, kind, state, actions) {
   }
   kvSec.appendChild(ul);
   body.appendChild(kvSec);
+
+  // Ce que le connecteur montre dans le panneau : des formulaires, plus de JSON à écrire.
+  if ((kind === "registry" || entry.kind === "registry") && !socle) {
+    body.appendChild(
+      construireSectionBureaux({
+        entry,
+        actions: {
+          ajouterVue: (e) => actions.ajouterVue?.(e),
+          modifierVue: (e, nom) => actions.modifierVue?.(e, nom),
+          retirerVue: (e, nom) => actions.retirerVue?.(e, nom),
+          declarerLEchange: (e) => actions.declarerLEchange?.(e),
+          retirerLEchange: (e) => actions.retirerLEchange?.(e),
+          avance: (e) => actions.modifierConnecteur?.(e),
+        },
+      }),
+    );
+  }
 
   renderOutilsDuService(state, key, body);
 
