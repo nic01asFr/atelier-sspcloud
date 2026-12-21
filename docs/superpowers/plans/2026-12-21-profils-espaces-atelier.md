@@ -35,7 +35,7 @@
 | R2 : A1/A2 (clé propriétaire et jeton dans l'environnement d'un tour ; `owner_key` lisible) | lire `harness._env`, les permissions de `~/work/.secrets` côté code ; sur le pod : `atelier_journal` et lecture seule, **sans jamais afficher une valeur** | état écrit dans la note, avec la date |
 | R4 : skills de projet sur les trois surfaces | lire `claude_home.py`, `coherence.py` (lignes `commands/skills/plugins/agents`) ; un test de caractérisation de ce qui est synchronisé | tableau « posé par l'Atelier / lu par le CLI » |
 | R5 : réglages d'un agent code | test de caractérisation de ce que `harness` passe en `--settings` pour `kind=code` | les `allow`/`deny` réels listés |
-| R6 : Onyxia pour le pod de l'Atelier | lire `regles_code`, `borne_du_projet` ; test : un `deploiement` visant `atelier-0` expose quoi | liste des outils réellement visibles |
+| R6 : Onyxia pour le pod de l'Atelier | lire `regles_code`, `borne_du_projet` ; test : un `deploiement` visant `atelier-0` expose quoi ; lister ce qu'un octroi de niveau 3 devrait classer | liste des outils réellement visibles et de leur classe |
 
 **Sortie** : un § « Mesures du 21/12 » ajouté à la note de conception (zone libre) et des tests de caractérisation. **Dépend de** : rien.
 
@@ -114,22 +114,25 @@ commandes existantes (un nom de commande inconnu fait échouer). **Dépend de** 
 ## P5 — Le projet « Atelier » (protégée + cadrée)
 
 **Branche** `profils-p5-projet-atelier`. **Fichiers** : `A/projects.py` (création du projet, drapeau `systeme`), commande de
-création (réversible), `A/commandes/structure.py` (bloc `deploiement` lecture seule), `A/onyxia_projet.py` (règles de lecture pour un
-pod d'Atelier : `workload_status`, `workload_logs`, `workload_events`), profil `mainteneur`, `W/js/views/code-tree.js`,
+création (réversible), `A/commandes/structure.py` (octroi Onyxia de niveau 3), `A/onyxia_projet.py` (règles de l'octroi pour le pod
+de l'Atelier), profil `mainteneur`, `W/js/views/code-tree.js`,
 `W/js/ui/fiche-projet.js`, `W/js/controllers/lancer-agent.js`, vue « À traiter ».
 
 1. Création du projet « Atelier » (slug `atelier`, réservé par `PROJETS_SYSTEME`, clone unique du dépôt) ; les deux clones `atelier-sspcloud*`
    restent des projets ordinaires, signalés comme doublons.
-2. Profil `mainteneur` : commandes de configuration en variantes + compositions + consignes. **Onyxia : un mode `lecture` du bloc `deploiement`**
-   (champ nouveau dans `A/commandes/structure.py`, règles de lecture dans `A/onyxia_projet.py`, zone protégée) : `workload_status`, `workload_logs`,
-   `workload_events` seulement, jamais `exec`, `write_file`, `project_bind`, `workload_restart`. Lever explicitement la règle de
-   `outils-profils-…` § 5 « aucun projet ne déclare le pod de l'Atelier » pour ce seul mode.
-   **Condition d'arrêt** : si R2 montre A1/A2 ouverts, livrer en lecture et en proposition seulement.
-3. **Repérage** (cf. note § 7) : épinglé sous la Mémoire (renommée), bandeau permanent, avertissement dans « Lancer un agent »,
+2. Profil `mainteneur` : commandes de configuration en variantes + compositions + consignes.
+3. **Octroi Onyxia de niveau 3** (note § 7 bis) sur le pod de l'Atelier : un octroi **daté et révocable** de la personne (champ et règles
+   dans `A/commandes/structure.py`, `A/onyxia_projet.py`, zone protégée), mêmes arguments imposés que `regles_code`, **chaque outil classé**
+   (défaut engageante : `exec`, `write_file`, redémarrage = aperçu et « Oui »), journal. Refusés même octroyé : mode shell, `kubectl`/`helm`
+   modificateurs par `exec`, exposition publique, `~/work/.secrets/`. Lever explicitement la règle de `outils-profils-…` § 5 « aucun projet
+   ne déclare le pod de l'Atelier » **pour cet octroi seulement**. **Condition d'arrêt** : si R2 montre A1/A2 ouverts, **ne pas livrer
+   l'octroi** ; le projet reste en lecture et en proposition.
+   *Le niveau 1 (projet à pod lié, accès borné par le `deploiement`) ne change pas et n'attend rien de ce lot.*
+4. **Repérage** (cf. note § 7) : épinglé sous la Mémoire (renommée), bandeau permanent, avertissement dans « Lancer un agent »,
    marque « Modifie l'Atelier » dans « À traiter ».
-4. **Délégation** : l'Assistant lance un agent sur ce projet ; branche `agent/…` imposée pour le noyau.
+5. **Délégation** : l'Assistant lance un agent sur ce projet ; branche `agent/…` imposée pour le noyau.
 
-**Preuves** : un agent de ce projet ne modifie pas une zone protégée (CI « Zones ») ; ne redémarre pas le pod sans approbation ; un test
+**Preuves** : un agent de ce projet ne modifie pas une zone protégée (CI « Zones ») ; ne redémarre pas le pod sans aperçu et « Oui » ; l'octroi se révoque et l'accès cesse ; le mode shell reste refusé ; un test
 interface vérifie le bandeau et l'avertissement ; essai sur le pod : création du projet, lecture du journal du pod, **sans
 redémarrage**. **Dépend de** : P1, P2, P4.
 

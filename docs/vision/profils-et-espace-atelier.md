@@ -115,7 +115,7 @@ Expert. Le renommage est un **vocabulaire d'écran et de documentation** : les n
   avec quel plafond.** Les trois sont indépendants : un même profil sert dans plusieurs espaces, un même espace reçoit
   l'Assistant (qui délègue), un agent code (qui travaille) et un agent lancé (borné, sur branche).
 - **Ce que contient un profil** (cible) : (a) outils : commandes `atelier_*` et leurs **variantes** (un gabarit fixé, un
-  argument caché), outils du pool, Onyxia borné ; (b) compositions promises comme outils `composition_*` ; (c) consignes et
+  argument caché), outils du pool, et un **niveau d'accès Onyxia** (§ 7 bis) ; (b) compositions promises comme outils `composition_*` ; (c) consignes et
   savoir (`mcp_instructions`, compilés dans le `CLAUDE.md` et la section de contexte) ; (d) droits : le `deny`/`allow` et le
   mode par défaut, compilés dans `--settings`.
 - **Les compositions sont les recettes déterministes** (créer, structurer, déclarer le déploiement, avec étapes
@@ -194,11 +194,11 @@ refuse tout identifiant hors de cette liste). Le pool et les méta-outils de rec
   vers un répertoire, mais l'Atelier n'en pose pas ; l'effet de `--strict-mcp-config` sur les sous-agents est « non mesuré »).
 - **R5 — le réglage `settings.json` d'un agent code** : `reglages_du_profil` ne s'applique qu'à l'Assistant ; les agents code
   dépendent du `~/work/.claude/settings.json` global pour leurs gardes (`couches-d-un-agent.md` § 3).
-- **R6 — Onyxia pour le pod de l'Atelier lui-même.** Déclarer un `deploiement` donne à l'agent `exec`, `write_file` et `project_bind`
-  sur ce pod (`A/onyxia_projet.py` `regles_code`) ; `Deploiement` n'a **aucun mode lecture seule** (`A/commandes/structure.py`). Le
-  faire pour `atelier-0` donnerait `exec` dans le pod qui porte la clé propriétaire : **exclu**. De plus, `outils-profils-…` § 5 pose
-  qu'aucun projet ne déclare le pod de l'Atelier comme déploiement : cette règle est **levée seulement pour la lecture**, et dit-on ici
-  comment (§ 7).
+- **R6 — Onyxia pour le pod de l'Atelier lui-même.** Le bloc `deploiement` d'un projet donne à l'agent `exec`, `write_file`,
+  `project_bind` et les outils de service, **bornés à ce pod** (`A/onyxia_projet.py` `regles_code`) : c'est ce qu'il faut pour un projet
+  qui a un pod lié. Le déclarer pour le pod de l'Atelier lui-même est le cas à part : l'agent y opère dans le pod qui porte la clé
+  propriétaire, les secrets et la base de la passerelle (A4 de `outils-profils-…`), et `outils-profils-…` § 5 pose qu'**aucun projet ne
+  déclare ce pod**. Il faut donc un régime à part, **explicite et révocable** (§ 7 bis), et non le `deploiement` ordinaire.
 
 ## 7. Le projet « Atelier » : l'espace dédié
 
@@ -217,10 +217,8 @@ commandes qui règlent l'instance (en variantes cadrées) et aux compositions de
 l'Atelier en clone unique ; le slug est **`atelier`**, celui que le code réserve déjà aux projets système. Les deux clones
 `atelier-sspcloud*` du pod restent des projets ordinaires, que la personne range ou garde.
 
-**Onyxia, pour lire le pod de l'Atelier.** Pas par un `deploiement` ordinaire (voir R6). Un **mode `lecture`** du bloc
-`deploiement` (champ nouveau, schéma strict, zone protégée) ne donne que `workload_status`, `workload_logs` et `workload_events`
-bornés à ce pod ; jamais `exec`, `write_file`, `project_bind`, `workload_restart`. Un redémarrage reste un geste de la personne
-(ou une étape `approval`, après R1). Le mode shell et le pilotage du cluster restent refusés. Recommandation : § 14, question 4.
+**Onyxia, pour modifier l'Atelier.** Le projet « Atelier » doit pouvoir **opérer** sur le pod de l'Atelier, pas seulement le lire :
+c'est le niveau 3 d'Onyxia du § 7 bis, un octroi explicite de la personne, avec ses garde-fous.
 
 **Ce que « configurer l'instance » couvre réellement.** L'instance versionnée (`A/instance_git.py`) ne garde que `reglages/ui.json`,
 `projets/index.json`, `connecteurs/pool.json` et `fournisseurs/fournisseurs.json` ; `RESTAURABLES` = UI et projets. Les **profils
@@ -242,6 +240,30 @@ secret, fusionner, redémarrer le pod sans accord, lire ou écrire `~/work/.secr
 - la fenêtre « Lancer un agent » prévient quand la cible est ce projet ;
 - dans « À traiter », les propositions de ce projet portent la marque « Modifie l'Atelier » ;
 - la fiche de projet montre le **profil d'outils** de l'espace, en phrases (« Ce que cet agent peut faire »).
+
+## 7 bis. Onyxia : un niveau d'accès par profil, selon ce qu'on veut faire
+
+L'accès à Onyxia n'est ni toujours ouvert ni toujours en lecture : le **profil** en porte le **niveau**, et l'espace le **périmètre**. C'est
+le modèle « à trois niveaux » déjà décidé (`plan-de-finition.md` lot 3 bis, point 8 ; `cible.md` § 4.3), que cette note reprend et applique :
+
+| Niveau | Pour quoi faire | Périmètre | Ce qui l'accorde | Où c'est |
+|---|---|---|---|---|
+| **0 · aucun** | projet sans pod | rien | défaut | en code |
+| **1 · opérer son service sur son pod** | un projet à **pod lié** : déployer, exécuter, lire et écrire des fichiers, GPU, préchauffer le service, **pour notre service sur ce pod** | le pod, le service, le GPU **déclarés dans le `deploiement` du projet** ; arguments imposés (`regles_code`) | la déclaration du projet (`atelier_projet_deployer_declarer`, engageante) | **en code** |
+| **2 · général cadré** | l'Assistant, qui pilote | tous les outils sauf les réservés (`expose_public`) | sa nature de session | en code |
+| **3 · octroi explicite** | **le projet « Atelier » qui modifie l'Atelier lui-même** (son pod, ses fichiers, son redémarrage) | le pod de l'Atelier, et lui seul | **un octroi de la personne, daté et révocable**, mêmes arguments imposés, chaque outil classé (défaut engageante), journal | **à construire** (P5) |
+
+- **Un projet ordinaire à pod lié (niveau 1)** est le cas courant et **il n'a besoin de rien de plus** : le profil laisse passer l'entrée
+  Onyxia bornée du projet, exactement comme aujourd'hui, et la recette « pod lié » (§ 8) ne fait que **déclarer** ce pod.
+- **Le projet « Atelier » (niveau 3)** opère sur le pod de l'Atelier. Ce qui est **permis** : exécuter, lire, écrire, lister des fichiers,
+  lire l'état et le journal, et **redémarrer** le pod, chacun **classé** (l'écriture, `exec` et le redémarrage sont engageants : aperçu et
+  « Oui » de la personne) ; les modifications sont d'abord **versionnées** (branche, puis PR) quand elles touchent le code. Ce qui reste
+  **refusé** même octroyé : le mode shell, `kubectl`/`helm` qui modifient le cluster par `exec`, l'exposition publique, la lecture de
+  `~/work/.secrets/`.
+- **Pourquoi un octroi, et pas le `deploiement` ordinaire** : ce pod porte la clé propriétaire (R6). L'octroi est la façon d'accorder cet
+  accès **en le sachant** : daté, révocable depuis « Historique de ma configuration », visible dans le bandeau du projet.
+- **Condition** : tant que A1/A2 ne sont pas fermés (R2), l'octroi de niveau 3 n'est **pas** livré ; le projet « Atelier » reste en lecture et
+  en proposition. Le niveau 3 en dépend, pas le niveau 1.
 
 ## 8. Les structures de départ : des compositions, pas un catalogue
 
@@ -307,7 +329,7 @@ Détail, fichiers et preuves : [`../superpowers/plans/2026-12-21-profils-espaces
 | **P2** | Des commandes `atelier_*` dans la liste d'un profil ; **ouverture des compositions du profil** à un agent code (après R1) | **protégée** | « Ce que cet agent peut faire » |
 | **P3** | Les structures en compositions + leur livraison avec l'Atelier ; l'accueil les lit | cadrée | les mêmes cartes, d'une source unique |
 | **P4** | Consignes et savoir générés depuis le profil, pour l'Assistant et les agents code (la source unique du § 3) | **protégée** (`assistant.py`) | des agents qui savent proposer les bonnes structures |
-| **P5** | **Le projet « Atelier »** : création (slug `atelier`), profil `mainteneur`, mode `lecture` d'Onyxia, repérage, délégation de l'Assistant, avertissement au lancement ; **condition d'arrêt R2** | **protégée** + cadrée | l'espace dédié |
+| **P5** | **Le projet « Atelier »** : création (slug `atelier`), profil `mainteneur`, **octroi Onyxia de niveau 3** sur le pod de l'Atelier (§ 7 bis), repérage, délégation de l'Assistant, avertissement au lancement ; **condition d'arrêt R2** | **protégée** + cadrée | l'espace dédié |
 | **P6** | **Configurer l'instance, réversiblement** : profils d'outils, compositions et agents planifiés exportés dans l'instance versionnée ; commande classée de modification d'un profil | cadrée | « Historique de ma configuration » couvre aussi les profils |
 | **S** | **Style, de front** : les travaux de design (défauts notés, fiche de projet, audit) ; puis l'habillage du § 7 | cadrée | une interface plus nette |
 
@@ -319,11 +341,11 @@ Détail, fichiers et preuves : [`../superpowers/plans/2026-12-21-profils-espaces
 2. **Le nom du profil** : reprendre `mainteneur` (déjà dans `outils-profils-…`), ou un nom plus parlant pour la personne ?
 3. **Le vocabulaire** : « profil d'outils » pour le profil de la passerelle, et l'ancien profil d'accès rebaptisé « plafond de la nature
    de session » (§ 4). Convient-il ?
-4. **Onyxia sur le pod de l'Atelier** : lecture seule (recommandé), ou aussi le redémarrage, derrière une approbation ?
+4. **L'octroi Onyxia du projet « Atelier » (niveau 3)** : exécuter, écrire, lire **et redémarrer** le pod de l'Atelier, **chacun derrière
+   aperçu et « Oui »**, sans pouvoir toucher aux secrets, au mode shell ni au pilotage du cluster : est-ce la bonne étendue ?
 5. **Passage d'un profil à un plus large** en cours de conversation : « À valider » (recommandé) ou nouvelle conversation ?
 
-**Sans réponse, le plan retient** : un seul projet ; le nom `mainteneur` ; le vocabulaire proposé ; Onyxia en lecture seule (si la réponse
-est « redémarrage aussi », P5 ajoute une étape `approval` après R1, sans changer le reste) ; élargir passe par « À valider ».
+**Sans réponse, le plan retient** : un seul projet ; le nom `mainteneur` ; le vocabulaire proposé ; l'octroi Onyxia de niveau 3 tel que décrit au § 7 bis, **livré seulement quand R2 est levé** ; élargir passe par « À valider ».
 
 ## 15. Ce que ce document ne dit pas
 
