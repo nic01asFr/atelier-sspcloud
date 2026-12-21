@@ -7,6 +7,11 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { appendMessageBody, replierLesResultats, texteDeLaReponse } from "../ui/message-render.js";
 import { icone } from "../ui/icones.js";
+import { construireAccueil, remplirLeChamp } from "../ui/accueil.js";
+import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
+import { groupesDesModeles, optionsDuMode, pastilleDuMode, pastilleDuModele } from "../ui/reglages-du-message.js";
+import { construireFiche } from "../ui/fiche-projet.js";
+import { debuteUneParole, nomDeLAuteur } from "../ui/auteur-du-message.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
 
@@ -422,14 +427,57 @@ const BAS_DU_FIL = 1e9;
       return;
     }
     if (!state.sessionId) {
-      const hint = document.createElement("p");
-      hint.className = "empty-hint";
-      hint.textContent = S.estAssistant(state)
-        ? LIBELLES_ASSISTANT.vide
-        : S.projetDAccueil(state)
-        ? "Écrivez votre premier message pour démarrer la conversation."
-        : "Écrivez votre premier message — un projet sera créé pour l’accueillir.";
-      thread.replaceChildren(hint);
+      if (S.estAssistant(state)) {
+        const hint = document.createElement("p");
+        hint.className = "empty-hint";
+        hint.textContent = LIBELLES_ASSISTANT.vide;
+        thread.replaceChildren(hint);
+        return;
+      }
+      const fiche = actions.ficheProjet;
+      const projetFiche = fiche?.projetAMontrer();
+      if (projetFiche) {
+        const lues = fiche.donnees(projetFiche.slug);
+        if (!lues) {
+          thread.replaceChildren(squeletteDuFil());
+          return;
+        }
+        thread.replaceChildren(
+          construireFiche({
+            projet: projetFiche,
+            conversations: state.sessions.filter((s) => s.slug === projetFiche.slug),
+            mode: lues.mode,
+            connecteurs: lues.connecteurs,
+            creations: lues.creations,
+            details: lues.details,
+            actions: {
+              nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
+              ouvrir: (id) => actions.ouvrirConversation(id),
+              services: () => actions.choisirLesConnecteurs(),
+            },
+          }),
+        );
+        return;
+      }
+      thread.replaceChildren(
+        construireAccueil({
+          projets: S.codeProjects(state).map((p) => ({ slug: p.slug, title: p.title })),
+          valeur: S.projetDAccueil(state),
+          choisir: (slug) => {
+            actions.accueil?.oublier();
+            S.setPendingProjectSlug(state, slug);
+            render();
+            // Le rendu refait l'accueil : le focus revient sur le choix qu'on vient de faire.
+            requestAnimationFrame(() => $("accueil-projet")?.focus());
+          },
+          remplir: (texte) => remplirLeChamp(texte),
+          ...(actions.accueil?.donnees() || {}),
+          partirDe: (s) => actions.accueil?.partirDe(s),
+          chercherDepot: (t) => actions.accueil?.chercherDepot(t),
+          ouvrirDepot: (n) => actions.accueil?.ouvrirDepot(n),
+          ouvrirReglages: () => actions.accueil?.ouvrirReglages(),
+        }),
+      );
       return;
     }
     if (!state.messages.length && state.chargementFil === state.sessionId) {
@@ -556,9 +604,44 @@ const BAS_DU_FIL = 1e9;
     return div;
   }
 
+  /**
+   * Le nom de qui parle. Au début d'une prise de parole de l'agent, il se voit (le nom du modèle qui
+   * répond) ; ailleurs il n'est dit qu'au lecteur d'écran. Une erreur s'annonce aussi à l'œil.
+   */
+  function poserLAuteur(div, m, rang) {
+    const role = m.role || "system";
+    const visible = role === "assistant" && debuteUneParole(state.messages, rang);
+    const nom = visible
+      ? nomDeLAuteur({
+          assistant: S.estAssistant(state),
+          modele: modeleDeLaConversation(),
+          catalogue: state.modelsCatalog,
+        })
+      : nomDeLOrateur(role, S.estAssistant(state));
+    let label = div.querySelector(":scope > .role");
+    if (!nom) {
+      label?.remove();
+      return;
+    }
+    if (!label) {
+      label = document.createElement("span");
+      if (div.firstChild) div.insertBefore(label, div.firstChild);
+      else div.appendChild(label);
+    }
+    label.className = role === "error" ? "role" : visible ? "role msg-auteur" : "role sr-only";
+    if (label.textContent !== nom) label.textContent = nom;
+  }
+
+  /** Le modèle de la conversation affichée ; vide : celui du service. */
+  function modeleDeLaConversation() {
+    const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
+    return state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
+  }
+
   /** Rafraîchit un message sans le refaire : seul ce qui bouge est redessiné. */
   function majMessage(div, m, rang) {
     div.classList.toggle("msg-streaming", !!m.streaming);
+    poserLAuteur(div, m, rang);
     appendMessageBody(div, m);
     // Le pied se reconstruit, sauf s'il n'a pas bougé : c'est lui qu'on
     // survole, et un bouton remplacé sous le pointeur perdait son clic.
@@ -577,16 +660,9 @@ const BAS_DU_FIL = 1e9;
     const role = m.role || "system";
     div.className = `msg ${role === "user" ? "user" : role === "assistant" ? "assistant" : role === "error" ? "error-msg" : role === "tool" ? "tool" : "system"}`;
     if (m.streaming) div.classList.add("msg-streaming");
-    // Qui parle se voit à la mise en page (la personne à droite, l'agent à
-    // gauche) ; on le dit quand même, en toutes lettres, au lecteur d'écran.
-    // Une erreur, elle, s'annonce aussi à l'œil.
-    const nom = nomDeLOrateur(role, S.estAssistant(state));
-    if (nom) {
-      const label = document.createElement("span");
-      label.className = role === "error" ? "role" : "role sr-only";
-      label.textContent = nom;
-      div.appendChild(label);
-    }
+    // Qui parle : la personne se voit à la mise en page (à droite) ; l'agent se nomme au début de chaque
+    // prise de parole ; ailleurs, le nom n'est dit qu'au lecteur d'écran.
+    poserLAuteur(div, m, rang);
     appendMessageBody(div, m);
     renderMessageActions(div, m, rang);
     const pied = div.querySelector(":scope > .msg-actions");
@@ -610,7 +686,7 @@ const BAS_DU_FIL = 1e9;
       !!input?.value.trim() || (state.composerAttachments?.length > 0);
     if (input) {
       input.disabled = !canSend;
-      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message Claude Code…";
+      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message…";
     }
     if (send) {
       send.disabled = !canSend || !hasContent;
@@ -628,40 +704,10 @@ const BAS_DU_FIL = 1e9;
     if (attach) attach.disabled = !peutJoindre;
     if (attachInput) attachInput.disabled = !peutJoindre;
 
-    // Le modèle appartient à la conversation, comme `/model` dans Claude Code :
-    // il se choisit avant le premier message (il vaut dès le premier tour) et
-    // se change ensuite, pour les tours à venir.
-    const modele = $("composer-model");
-    if (modele) {
-      const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
-      const valeur = state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
-      composerInput?.remplirLesModeles?.(modele, valeur);
-      modele.disabled = !sessionReady || state.busy;
-      modele.hidden = !sessionReady;
-    }
-
-    // Le mode de travail appartient à la conversation. Il se choisit aussi
-    // avant le premier message (lot H : il n'apparaissait qu'après) ; il est
-    // alors posé sur la conversation dès qu'elle naît. Il ne vaut que pour les
-    // tours à venir, ce que dit l'infobulle.
-    const mode = $("composer-mode");
-    if (mode) {
-      // L'Assistant n'a pas de projet : son défaut ne s'appelle pas ainsi.
-      const premier = mode.options?.[0];
-      const ditDefaut = S.estAssistant(state) ? "Mode par défaut" : "Défaut du projet";
-      if (premier && premier.textContent !== ditDefaut) premier.textContent = ditDefaut;
-      const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
-      mode.disabled = !sessionReady || state.busy;
-      mode.hidden = !sessionReady;
-      const valeur = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
-      if (mode.value !== valeur) mode.value = valeur;
-      mode.title = valeur === "plan"
-        ? "Plan — l’agent réfléchit et propose, sans rien modifier. S’applique aux tours à venir."
-        : valeur === "bypassPermissions"
-          ? "Sans garde-fou — l’agent agit sans rien demander, y compris hors du projet. Vaut aussi dans VS Code et au terminal."
-          : "Comment l’agent travaille dans ce fil — le même mode dans VS Code et au terminal. S’applique aux tours à venir.";
-      mode.classList.toggle("composer-mode-danger", valeur === "bypassPermissions");
-    }
+    // Le modèle et le mode appartiennent à la conversation. Ils se choisissent
+    // avant le premier message (ils valent dès le premier tour, la conversation
+    // naît avec eux) et se changent ensuite, pour les tours à venir.
+    renderReglagesDuMessage(sessionReady);
     // Ce que vaut le changement de mode : n'est dit que pour la conversation
     // où on l'a fait, et tant qu'on y reste.
     const mp = state.modeProcessus;
@@ -669,14 +715,79 @@ const BAS_DU_FIL = 1e9;
       $("composer-mode-note"),
       sessionReady && mp && mp.sessionId === state.sessionId ? mp.note : null
     );
-    const modeProjet = $("btn-mode-projet");
-    if (modeProjet) {
-      const valeurMode = $("composer-mode")?.value || "";
-      modeProjet.hidden = !sessionReady || !valeurMode;
-      modeProjet.disabled = state.busy;
-    }
     composerInput?.syncGrow?.();
     composerInput?.renderAttachments?.();
+  }
+
+  /**
+   * Les deux pastilles du composeur, avec leur fenêtre de choix. Une fenêtre
+   * n'est reconstruite que si ce qu'elle montre a changé : un rendu pendant
+   * qu'elle est ouverte ne doit pas lui faire perdre le focus.
+   */
+  function renderReglagesDuMessage(sessionReady) {
+    const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
+    const modele = state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
+    const mode = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
+    const assistant = S.estAssistant(state);
+    composerInput?.chargerLesModeles?.();
+    const occupe = !!state.busy;
+
+    const pm = pastilleDuModele({ modele, catalogue: state.modelsCatalog });
+    poserUnePastille("modele", { texte: pm.texte, titre: pm.titre, visible: sessionReady, occupe, danger: false, defaut: !modele });
+    const menuModele = $("composer-modele-menu");
+    if (menuModele) {
+      const spec = { titre: "Modèle", note: "S'applique aux tours à venir.", groupes: groupesDesModeles(state.modelsCatalog, modele), valeur: modele, pied: [] };
+      if (menuModele.dataset.empreinte !== empreinteDuMenu(spec)) {
+        // Une longue liste de modèles (plusieurs fournisseurs) se cherche en tapant.
+        rendreMenuDeChoix(menuModele, {
+          ...spec,
+          choisir: (v) => composerInput?.appliquerModele?.(v),
+          recherche: { etiquette: "Chercher un modèle", vide: "Aucun modèle ne correspond." },
+        });
+        menuModele.dataset.empreinte = empreinteDuMenu(spec);
+      }
+    }
+
+    const pd = pastilleDuMode({ mode, assistant });
+    poserUnePastille("mode", { texte: pd.texte, titre: pd.titre, visible: sessionReady, occupe, danger: pd.danger, defaut: !mode });
+    const menuMode = $("composer-mode-menu");
+    if (menuMode) {
+      const aUnProjet = !assistant && !!mode;
+      const spec = {
+        titre: "Mode de travail",
+        note: "Le même mode dans VS Code et au terminal. S'applique aux tours à venir.",
+        groupes: [{ titre: "", options: optionsDuMode(assistant) }],
+        valeur: mode,
+        pied: aUnProjet ? [{ texte: "Retenir pour le projet", aide: "Les conversations sans choix propre l'auront par défaut." }] : [],
+      };
+      if (menuMode.dataset.empreinte !== empreinteDuMenu(spec)) {
+        rendreMenuDeChoix(menuMode, {
+          ...spec,
+          choisir: (v) => composerInput?.choisirLeMode?.(v),
+          pied: spec.pied.map((p) => ({ ...p, agir: () => composerInput?.retenirLeModeDuProjet?.() })),
+        });
+        menuMode.dataset.empreinte = empreinteDuMenu(spec);
+      }
+    }
+  }
+
+  /** Le texte, l'infobulle et l'état d'une pastille ; sa fenêtre se ferme si elle disparaît. */
+  function poserUnePastille(cle, { texte, titre, visible, occupe, danger, defaut }) {
+    const bouton = $(`btn-composer-${cle}`);
+    if (!bouton) return;
+    bouton.hidden = !visible;
+    bouton.disabled = occupe;
+    const t = $(`composer-${cle}-texte`);
+    if (t && t.textContent !== texte) t.textContent = texte;
+    bouton.title = titre;
+    bouton.setAttribute("aria-label", `${cle === "modele" ? "Modèle" : "Mode de travail"} : ${texte}`);
+    bouton.classList.toggle("composer-chip-danger", danger);
+    bouton.classList.toggle("composer-chip-defaut", defaut);
+    const menu = $(`composer-${cle}-menu`);
+    if (menu && (!visible || occupe) && !menu.hidden) {
+      menu.hidden = true;
+      bouton.setAttribute("aria-expanded", "false");
+    }
   }
 
   /**
@@ -725,9 +836,12 @@ const BAS_DU_FIL = 1e9;
     }
     const titleEl = $("session-title-display");
     if (titleEl) {
+      const surLaFiche = !enConversation && !!actions.ficheProjet?.projetAMontrer();
       titleEl.textContent = enConversation
         ? (current ? S.sessionLabel(current) : "Conversation")
-        : "Nouvelle conversation";
+        : surLaFiche
+          ? project?.title || slug
+          : "Nouvelle conversation";
       // Le titre se tronque sur une ligne : entier au survol.
       titleEl.title = titleEl.textContent;
     }
@@ -735,33 +849,16 @@ const BAS_DU_FIL = 1e9;
     // Projet : fige en conversation, choisissable sur l'accueil.
     const projectEl = $("session-project-label");
     const selectEl = $("session-project-select");
+    // Le projet se dit sous le titre ; le choisir se fait sur l'accueil, pas dans la barre.
     if (projectEl) {
-      projectEl.hidden = !enConversation;
-      projectEl.textContent = project?.title || slug || "—";
+      projectEl.hidden = false;
+      projectEl.textContent = enConversation
+        ? project?.title || slug || "—"
+        : actions.ficheProjet?.projetAMontrer()
+          ? "Projet"
+          : project?.title || "Projet créé avec votre message";
     }
-    if (selectEl) {
-      selectEl.hidden = enConversation;
-      if (!enConversation) {
-        const avant = selectEl.value;
-        selectEl.innerHTML = "";
-        const neuf = document.createElement("option");
-        neuf.value = "";
-        neuf.textContent = "— créer un projet —";
-        selectEl.appendChild(neuf);
-        for (const p of S.codeProjects(state)) {
-          const opt = document.createElement("option");
-          opt.value = p.slug;
-          opt.textContent = p.title || p.slug;
-          selectEl.appendChild(opt);
-        }
-        const voulu = S.projetDAccueil(state);
-        selectEl.value = [...selectEl.options].some((o) => o.value === voulu)
-          ? voulu
-          : avant && [...selectEl.options].some((o) => o.value === avant)
-            ? avant
-            : "";
-      }
-    }
+    if (selectEl) selectEl.hidden = true;
 
     // L'état et le nombre de tours se lisent déjà dans la liste, en face de
     // chaque conversation ; les répéter ici doublait sans rien apprendre.

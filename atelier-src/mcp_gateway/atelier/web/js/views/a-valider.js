@@ -220,7 +220,7 @@ function rendreProposition(p, state, actions, maintenant) {
  * L'écran entier. `actions` : `statut(v)`, `ouvrir(id|null)`, `accepter(id)`,
  * `refuser(id)`, `motiver(id, texte)`, `preciser(id, chemin, valeur)`, `recharger()`.
  */
-export function rendreAValider(corps, state, actions, { maintenant } = {}) {
+export function rendreAValider(corps, state, actions, { maintenant, sansEnTete = false } = {}) {
   const av = state.aValider || {};
   // Le rendu général repasse toutes les quinze secondes (veille des
   // conversations) : sans changement, on ne reconstruit rien, sinon le champ
@@ -234,18 +234,21 @@ export function rendreAValider(corps, state, actions, { maintenant } = {}) {
   corps.dataset.empreinte = empreinte;
   corps.innerHTML = "";
 
-  const tete = document.createElement("header");
-  tete.className = "agent-detail-head";
-  const h = document.createElement("h2");
-  h.className = "connectors-title";
-  h.textContent = "À valider";
-  const lead = document.createElement("p");
-  lead.className = "connectors-lead";
-  lead.textContent =
-    "Tout ce qui attend votre accord : corrections proposées par les gardiens, propositions des agents, installations. Accepter est réservé à vous ; refuser se fait en un clic.";
-  tete.appendChild(h);
-  tete.appendChild(lead);
-  corps.appendChild(tete);
+  // Dans « À traiter », le titre de la page est celui de l'écran entier : la file n'en a pas un second.
+  if (!sansEnTete) {
+    const tete = document.createElement("header");
+    tete.className = "agent-detail-head";
+    const h = document.createElement("h2");
+    h.className = "connectors-title";
+    h.textContent = "À valider";
+    const lead = document.createElement("p");
+    lead.className = "connectors-lead";
+    lead.textContent =
+      "Tout ce qui attend votre accord : corrections proposées par les gardiens, propositions des agents, installations. Accepter est réservé à vous ; refuser se fait en un clic.";
+    tete.appendChild(h);
+    tete.appendChild(lead);
+    corps.appendChild(tete);
+  }
 
   const onglets = document.createElement("nav");
   onglets.className = "agent-tabs";

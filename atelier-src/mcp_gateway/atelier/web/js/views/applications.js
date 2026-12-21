@@ -37,6 +37,8 @@ const LIBELLES = {
 // « démarre… » plus de 90 s après une application prête en 1 s (essai du
 // 26/09), puisque la route de démarrage rend la main aussitôt, en
 // `demarrage`, et que rien ne relisait ensuite.
+export const LIBELLES_D_ETAT = LIBELLES;
+
 const TRANSITOIRES = new Set(["demarrage", "redemarrage", "arret"]);
 
 /**
@@ -99,6 +101,11 @@ function el(balise, classe, texte) {
   if (classe) n.className = classe;
   if (texte != null) n.textContent = String(texte);
   return n;
+}
+
+/** Un geste d'une fiche (création ou bureau) : même bouton dans les deux rayons du catalogue. */
+export function boutonDeFiche(libelle, action, options) {
+  return bouton(libelle, action, options);
 }
 
 function bouton(libelle, action, { desactive = false, titre = "" } = {}) {
@@ -183,11 +190,15 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
     const gestes = el("span", "apps-gestes");
     ligne.appendChild(gestes);
 
-    if (actions.montrer && f.etat !== "invalide" && (etat.expose || f.mode !== "serveur")) {
+    // Une fiche au manifeste invalide ne s'ouvre ni ne se démarre : on dit pourquoi.
+    const invalide = f.etat === "invalide";
+    if (invalide) {
+      if (!f.erreur && f.raison) ligne.appendChild(el("div", "apps-erreur", f.raison));
+    } else if (actions.montrer && (etat.expose || f.mode !== "serveur")) {
       gestes.appendChild(
         bouton("Montrer", () => actions.montrer(f), { titre: "Afficher dans le panneau, à côté du fil" }),
       );
-    } else if (f.ouvrir && f.etat !== "invalide") {
+    } else if (f.ouvrir) {
       const lien = el("a", "session-face-link apps-ouvrir", "Ouvrir");
       lien.setAttribute("href", f.ouvrir);
       lien.setAttribute("target", "_blank");
@@ -195,25 +206,38 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
       gestes.appendChild(lien);
     } else {
       gestes.appendChild(
-        bouton("Ouvrir", () => {}, {
-          desactive: true,
-          titre: f.etat === "invalide" ? "Manifeste invalide" : "Pas d'hôte des applications",
-        }),
+        bouton("Ouvrir", () => {}, { desactive: true, titre: "Pas d'hôte des applications" }),
       );
     }
 
-    if (f.mode === "serveur") {
+    // Un geste qui échoue le dit sur la fiche, sans la redessiner : le bouton se rend.
+    let alerte = null;
+    const dire = (message) => {
+      if (!alerte) {
+        alerte = el("div", "apps-erreur", "");
+        alerte.setAttribute("role", "alert");
+        ligne.appendChild(alerte);
+      }
+      alerte.textContent = message;
+    };
+
+    if (f.mode === "serveur" && !invalide) {
       const tourne = ["pret", "demarrage", "redemarrage"].includes(f.etat);
       gestes.appendChild(
         bouton(tourne ? "Arrêter" : "Démarrer", async (b) => {
           b.setAttribute("disabled", "");
           try {
             await (tourne ? actions.arreter(f.nom) : actions.demarrer(f.nom));
-          } finally {
-            await actions.recharger();
+          } catch (err) {
+            b.removeAttribute("disabled");
+            dire(`${tourne ? "Arrêt" : "Démarrage"} impossible : ${err?.message || err}`);
+            return;
           }
+          await actions.recharger();
         }),
       );
+    }
+    if (f.mode === "serveur") {
       gestes.appendChild(
         bouton("Journal", async () => {
           const texte = await actions.journal(f.nom);
@@ -224,7 +248,20 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
       );
     }
     if (f.url) {
-      gestes.appendChild(bouton("Copier l'URL", () => actions.copier(f.url)));
+      const planifier = actions.planifier || ((fn, ms) => setTimeout(fn, ms));
+      gestes.appendChild(
+        bouton("Copier l'URL", async (b) => {
+          try {
+            await actions.copier(f.url);
+            b.textContent = "Copiée";
+          } catch {
+            b.textContent = "Copie impossible";
+          }
+          planifier(() => {
+            b.textContent = "Copier l'URL";
+          }, 2000);
+        }),
+      );
     }
     if (f.erreur) ligne.appendChild(el("div", "apps-erreur", f.erreur));
     liste.appendChild(ligne);

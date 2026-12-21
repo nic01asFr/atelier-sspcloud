@@ -3,9 +3,9 @@
 :root {
   /* Les couleurs vivent dans css/jetons.css, pour les deux thèmes. Ici, ce
      qui ne change pas d'un thème à l'autre (docs/ui/guide-interface.md). */
-  --radius: 6px;
-  --font: "IBM Plex Sans", "Segoe UI", sans-serif;
-  --display: "Fraunces", Georgia, serif;
+  --radius: var(--rayon-grand);
+  --font: var(--ff-texte);
+  --display: var(--ff-titre);
   --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 
   /* Espacements : une échelle de 4 px. */
@@ -17,19 +17,23 @@
   --esp-6: 2rem;
 
   /* Rayons. */
-  --rayon-1: 4px;
-  --rayon-2: 6px;
-  --rayon-3: 10px;
-  --rayon-4: 14px;
-  --rayon-rond: 999px;
+  --rayon-1: var(--rayon-petit);
+  --rayon-2: var(--rayon-moyen);
+  --rayon-3: var(--rayon-grand);
+  --rayon-4: var(--rayon-grand);
+  --rayon-rond: var(--rayon-pastille);
 
-  /* Tailles de texte (la racine vaut 15 px) : rien sous 12 px. */
-  --t-xs: 0.8rem;
-  --t-s: 0.8667rem;
-  --t-m: 0.9333rem;
+  /* Tailles de texte (la racine vaut 16 px) : rien sous 14 px. */
+  --t-xs: 0.875rem;
+  --t-s: 0.875rem;
+  --t-m: 0.9375rem;
   --t-base: 1rem;
   --t-l: 1.125rem;
   --t-xl: 1.375rem;
+
+  /* Cibles : 44 px au bureau ; 32 px seulement pour une ligne de liste dense. */
+  --cible: 44px;
+  --cible-dense: 32px;
 
   --duree: 120ms;
 
@@ -82,7 +86,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: var(--t-base);
   line-height: 1.45;
 }
 
@@ -241,7 +245,7 @@ button:disabled {
   border: 1px solid transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 500;
   padding: 0.35rem 0.75rem;
   border-radius: var(--radius);
@@ -320,7 +324,7 @@ button:disabled {
   gap: 0.35rem;
   margin: 0 0 0.5rem;
   padding: 0.35rem 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .shell-forward {
@@ -329,7 +333,7 @@ button:disabled {
   gap: 0.35rem;
   margin: 0 0 0.5rem 0;
   padding: 0.35rem 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .shell-nav-row {
@@ -380,7 +384,7 @@ button:disabled {
 
 .placeholder-note {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .connectors-panel {
@@ -594,7 +598,7 @@ button:disabled {
 
 .agent-form-label {
   padding-top: 0.45rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -624,7 +628,7 @@ button:disabled {
 
 .agent-form-cron {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-form-actions {
@@ -638,7 +642,7 @@ button:disabled {
 .agent-form-error {
   margin: 0;
   color: var(--erreur);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-daemon-info {
@@ -677,7 +681,7 @@ button:disabled {
 
 .agent-card-desc {
   margin: 0.25rem 0 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -725,7 +729,7 @@ button:disabled {
 }
 
 .agent-daemon-info {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -748,7 +752,7 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-kv li {
@@ -809,7 +813,7 @@ button:disabled {
 }
 
 .agent-queue-sub {
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -823,7 +827,7 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -847,7 +851,7 @@ button:disabled {
   padding: 0.4rem 0.75rem;
   border-radius: var(--radius);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-tab.active {
@@ -936,13 +940,13 @@ button:disabled {
 
 .agent-active-kind {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .agent-active-desc {
   margin: 0.35rem 0 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .agent-head-actions {
@@ -986,7 +990,7 @@ button:disabled {
 
 .agent-profile-desc {
   margin: 0.25rem 0 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -1254,7 +1258,7 @@ button:disabled {
   border-radius: var(--radius);
   cursor: pointer;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .session-row .session-btn:hover,
@@ -1424,7 +1428,7 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -1449,7 +1453,7 @@ button:disabled {
   border-radius: var(--radius);
   color: var(--text);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   padding: 0.4rem 0.6rem;
 }
 
@@ -1500,7 +1504,7 @@ button:disabled {
 .tool-service-name {
   flex: 1;
   min-width: 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1684,7 +1688,7 @@ button:disabled {
 
 .composition-entrees {
   margin: 0 0 0.9rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1791,7 +1795,7 @@ button:disabled {
   color: var(--text);
   padding: 0.55rem 0.7rem;
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   resize: vertical;
 }
 
@@ -1825,7 +1829,7 @@ button:disabled {
   padding: 0.3rem 0.5rem;
   border-radius: var(--radius);
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .composition-item:hover {
@@ -1925,11 +1929,11 @@ button:disabled {
 .agent-note {
   margin-top: 1.25rem;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .session-title-edit {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 400;
   width: 100%;
 }
@@ -1940,7 +1944,7 @@ button:disabled {
   border-radius: var(--radius);
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   padding: 0.2rem 0.45rem;
   cursor: pointer;
   max-width: 16rem;
@@ -1967,7 +1971,7 @@ button:disabled {
 
 .session-list .session-title {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2013,7 +2017,7 @@ button:disabled {
   padding: 0.45rem 0.6rem;
   border-radius: 4px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -2045,7 +2049,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -2083,7 +2087,7 @@ button:disabled {
   border-radius: var(--radius);
   cursor: pointer;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 /* session-row overrides session-list li button when both apply */
@@ -2137,7 +2141,7 @@ button:disabled {
 
 .mcp-empty {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .mcp-del {
@@ -2170,10 +2174,16 @@ button:disabled {
 }
 
 .connectors-sub {
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
   margin: 1rem 0 0.35rem;
   color: var(--texte-3);
+}
+
+/* Un sommaire fait 44 px : son texte se centre au lieu de coller en haut. */
+summary.connectors-sub {
+  display: flex;
+  align-items: center;
 }
 
 .mcp-pool-summary {
@@ -2200,14 +2210,15 @@ button:disabled {
 .btn-sm {
   font-size: var(--t-xs);
   padding: 0.35rem 0.6rem;
-  min-height: 30px;
+  min-width: var(--cible);
+  min-height: var(--cible);
 }
 
 /* Le + ouvre la creation : il doit rester facile a viser. */
 #btn-agent-new,
 #btn-connector-new {
   min-width: 30px;
-  min-height: 30px;
+  min-height: var(--cible);
   font-size: 1rem;
   line-height: 1;
 }
@@ -2278,7 +2289,7 @@ button:disabled {
   padding: 0.45rem 1rem;
   border-bottom: 1px solid var(--line);
   background: var(--bg-sidebar);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .session-bar-label {
@@ -2424,7 +2435,7 @@ button:disabled {
 .msg.tool,
 .msg.error-msg {
   align-self: flex-start;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--muted);
   padding: 0.35rem 0.6rem;
   background: transparent;
@@ -2453,7 +2464,7 @@ button:disabled {
 
 .msg-thinking {
   margin: 0.35rem 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -2479,7 +2490,7 @@ button:disabled {
   background: var(--surface-survol);
   border: 1px solid var(--line);
   border-radius: 6px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .msg-tool-label {
@@ -2531,7 +2542,7 @@ button:disabled {
 
 .md-code-inline {
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.85em;
+  font-size: var(--t-s);
   background: var(--code-fond);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
@@ -2850,12 +2861,12 @@ button:disabled {
   position: absolute;
   top: -0.28rem;
   right: -0.32rem;
-  min-width: 0.95rem;
-  height: 0.95rem;
-  padding: 0 0.22rem;
-  font-size: 0.58rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  font-size: var(--t-s);
   font-weight: 700;
-  line-height: 0.95rem;
+  line-height: 1.25rem;
   text-align: center;
   border-radius: 999px;
   border: 1px solid var(--bg-elev);
@@ -2930,7 +2941,7 @@ button:disabled {
 
 .composer-mcp-empty {
   padding: 0.5rem 0.75rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -2976,23 +2987,6 @@ button:disabled {
 @media (max-width: 720px) {
   .app-shell-head {
     padding: 0.5rem 0.75rem 0.4rem;
-  }
-
-  .app-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .app-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-tab {
-    flex: 0 0 auto;
-    font-size: var(--t-xs);
-    padding: 0.35rem 0.55rem;
   }
 
   .view-code,
@@ -3121,7 +3115,7 @@ button:disabled {
 .msg-attente {
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-style: italic;
 }
 
@@ -3194,7 +3188,7 @@ button:disabled {
 .md-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   line-height: 1.4;
 }
 
@@ -3278,7 +3272,7 @@ button:disabled {
 
 .md-image-hote {
   margin-left: 0.4rem;
-  font-size: 0.85em;
+  font-size: var(--t-s);
   opacity: 0.6;
 }
 
@@ -3348,7 +3342,7 @@ button:disabled {
   border: 1px solid var(--accent-dim);
   border-left-width: 3px;
   border-radius: var(--radius);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 /* Une fois tranchée, la carte cesse d'appeler : elle devient une trace. */
@@ -3482,7 +3476,7 @@ button:disabled {
 .msg-question-texte {
   margin: 0.35rem 0 0.5rem;
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-question-options {
@@ -3515,7 +3509,7 @@ button:disabled {
 }
 
 .msg-question-label {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -3615,7 +3609,7 @@ button:disabled {
 .composer-input-footer .composer-actions button {
   padding: 0.34rem 0.9rem;
   min-width: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   border-radius: 5px;
 }
 
@@ -3685,7 +3679,7 @@ button.session-face-link {
   border-bottom: 1px solid var(--line);
   background: var(--bg-elev);
   padding: 0.6rem 1rem 0.8rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .apps-titre {
@@ -3696,12 +3690,15 @@ button.session-face-link {
   margin-bottom: 0.4rem;
 }
 
+/* Une fiche : le nom sur toute la largeur, ce qu'on en sait dessous, puis ses
+   gestes. Le panneau est une colonne étroite : nom et gestes côte à côte
+   écrasaient le nom (« Tabl… ») et coupaient l'état. */
 .apps-ligne {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 0.15rem 0.75rem;
-  padding: 0.55rem 0;
+  gap: 0.2rem;
+  padding: var(--esp-3) 0;
   border-top: 1px solid var(--line);
 }
 
@@ -3709,9 +3706,7 @@ button.session-face-link {
   grid-column: 1;
   min-width: 0;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Ce qu'on en sait, sous le nom : état, mode, auteur — séparés, pas alignés en colonnes. */
@@ -3719,23 +3714,19 @@ button.session-face-link {
   grid-column: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.5rem;
+  align-items: center;
+  gap: 0.15rem var(--esp-3);
   color: var(--muted);
   font-size: var(--t-xs);
 }
 
-.apps-meta > * + *::before {
-  content: "·";
-  margin-right: 0.5rem;
-}
-
 .apps-gestes {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-column: 1;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.25rem;
+  justify-content: flex-start;
+  gap: var(--esp-2);
+  margin-top: var(--esp-1);
 }
 
 /* Les gestes d'une fiche sont des boutons, pas du texte : « Montrer » en tête. */
@@ -3754,6 +3745,14 @@ button.session-face-link {
 
 .apps-etat {
   color: var(--muted);
+}
+
+/* L'état d'une création est un mot dans une pastille : jamais la couleur seule. */
+.apps-meta .apps-etat {
+  padding: 0 var(--esp-2);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 600;
 }
 
 .apps-etat-pret {
@@ -3848,6 +3847,8 @@ button.session-face-link {
   gap: 0.25rem;
   flex: 0 1 auto;
   min-width: 0;
+  /* Le défilement coupe tout ce qui dépasse : de la place pour l'anneau du focus. */
+  padding: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -3876,7 +3877,8 @@ button.session-face-link {
   border-radius: var(--radius);
   color: var(--muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
+  min-height: var(--cible);
   padding: 0.3rem 0.6rem;
   cursor: pointer;
 }
@@ -3899,15 +3901,15 @@ button.session-face-link {
 .panneau-onglet-fermer {
   display: inline-grid;
   place-items: center;
-  width: 1.4rem;
-  height: 1.4rem;
-  margin-right: 0.2rem;
+  width: var(--cible);
+  height: var(--cible);
+  margin-right: 0;
   padding: 0;
   background: transparent;
   border: 0;
   border-radius: 4px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -3926,8 +3928,8 @@ button.session-face-link {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  min-height: 2rem;
-  font-size: 0.8rem;
+  min-height: var(--cible);
+  font-size: 0.875rem;
 }
 
 .panneau-btn-actif {
@@ -3938,9 +3940,9 @@ button.session-face-link {
   display: inline-grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  min-width: 2rem;
+  width: var(--cible);
+  height: var(--cible);
+  min-width: var(--cible);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -3971,13 +3973,13 @@ button.session-face-link {
   margin: 0;
   padding: 0.4rem 0.75rem;
   color: var(--erreur-texte);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .panneau-catalogue {
   padding: 0.6rem 0.9rem;
   overflow: auto;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .panneau-corps {
@@ -3985,6 +3987,19 @@ button.session-face-link {
   flex: 1;
   min-height: 0;
   background: var(--cadre-app-fond);
+}
+
+/* « Ouverture… » : sous les yeux tant que la page de l'onglet charge. */
+.panneau-chargement {
+  position: absolute;
+  top: var(--esp-4);
+  right: 0;
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
 }
 
 .panneau-corps:empty {
@@ -4016,7 +4031,7 @@ button.session-face-link {
   }
 
   .panneau-btn {
-    min-height: 2.5rem;
+    min-height: var(--cible);
   }
 
   /* Sur un téléphone, les gestes de la barre d'outils ne gardent que leur
@@ -4030,15 +4045,15 @@ button.session-face-link {
   }
 
   .panneau-outils .panneau-btn {
-    min-width: 2.5rem;
+    min-width: var(--cible);
     justify-content: center;
     font-size: 1.1rem;
   }
 
   .panneau-ajouter,
   .panneau-onglet-fermer {
-    width: 2.5rem;
-    height: 2.5rem;
+    width: var(--cible);
+    height: var(--cible);
   }
 }
 
@@ -4066,7 +4081,7 @@ button.session-face-link {
   padding: 0.3rem 0.6rem;
   border-left: 2px solid var(--accent-dim);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   white-space: pre-wrap;
 }
 
@@ -4074,7 +4089,7 @@ button.session-face-link {
 .msg-perimees,
 .msg-decision-pliee {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .msg-perimees > summary,
@@ -4101,9 +4116,10 @@ button.session-face-link {
   grid-template-columns: 1.4rem 1fr 2.25rem;
 }
 
+/* Dans une ligne dense de l'arbre : 32 px, en attendant la refonte de l'arbre. */
 .project-new {
-  min-width: 2.25rem;
-  min-height: 2.25rem;
+  min-width: var(--cible-dense);
+  min-height: var(--cible-dense);
   font-size: 1.15rem;
 }
 
@@ -4129,7 +4145,7 @@ button.session-face-link {
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--accent-dim);
   border-radius: var(--radius);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte p {
@@ -4249,7 +4265,7 @@ button.session-face-link {
   border-left: 3px solid var(--attention);
   border-radius: var(--radius);
   background: var(--bg-elev);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .gardien-alerte-alerte {
@@ -4264,7 +4280,7 @@ button.session-face-link {
 }
 
 .gardien-constats li {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
   padding: 0.2rem 0;
   border-bottom: 1px solid var(--line);
@@ -4280,7 +4296,7 @@ button.session-face-link {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elev);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .gardien-controle-texte,
@@ -4414,7 +4430,7 @@ button.session-face-link {
 .proposition-decision,
 .proposition-resume {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
@@ -4430,14 +4446,14 @@ button.session-face-link {
 
 .proposition-effet {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .proposition-detail select,
 .proposition-detail input,
 .proposition-motif {
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -4467,7 +4483,7 @@ button.session-face-link {
 
 .journal-filtre {
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: inherit;
   background: var(--bg-elev);
   border: 1px solid var(--line);
@@ -4482,7 +4498,7 @@ button.session-face-link {
   gap: 0.6rem;
   padding: 0.35rem 0.1rem;
   border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .journal-ligne-marquee .journal-texte {
@@ -4545,23 +4561,6 @@ button.session-face-link {
   display: none;
 }
 
-/* Sur mobile, la navigation défile : « À valider » et son badge restent
-   collés à droite, visibles sans défiler. */
-@media (max-width: 720px) {
-  .nav-tab-a-valider {
-    position: sticky;
-    right: 0;
-    z-index: 1;
-    order: 99;
-    background: var(--bg-sidebar);
-    box-shadow: -0.6rem 0 0.6rem var(--bg-sidebar);
-  }
-
-  .nav-tab-a-valider.active {
-    background: var(--bg-elev);
-  }
-}
-
 /* ── L'Assistant (vague 3, équipe A) ─────────────────────────────────────── */
 
 .assistant-reglage {
@@ -4569,7 +4568,7 @@ button.session-face-link {
   gap: 0.5rem;
   align-items: flex-start;
   margin: 1rem 0.75rem 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
   cursor: pointer;
 }
@@ -4593,7 +4592,7 @@ button.session-face-link {
 .msg-carte-note,
 .msg-carte-issue {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte-issue-refus,
@@ -4606,7 +4605,7 @@ button.session-face-link {
   grid-template-columns: max-content 1fr;
   gap: 0.15rem 0.75rem;
   margin: 0.4rem 0 0;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .msg-carte-champs dt {
@@ -4652,7 +4651,7 @@ button.session-face-link {
   gap: 0.4rem 0.6rem;
   padding: 0.35rem 0.1rem;
   border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .memoire-texte {
@@ -4677,7 +4676,7 @@ button.session-face-link {
 }
 
 .memoire-attente {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -4701,10 +4700,12 @@ textarea {
   letter-spacing: inherit;
 }
 
-/* Le focus se voit au clavier, jamais à la souris. */
+/* Le focus se voit au clavier, jamais à la souris. Anneau du kit : 3 px, et un liseré
+   de la couleur du fond pour qu'il se lise sur tout fond. */
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--trait-focus) solid var(--focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 var(--trait-epais) var(--kit-fond);
 }
 
 :focus:not(:focus-visible) {
@@ -4730,8 +4731,8 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: var(--cible);
+  min-height: var(--cible);
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--rayon-2);
@@ -4763,7 +4764,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: var(--esp-1);
-  min-height: 30px;
+  min-height: var(--cible);
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--line);
   color: var(--texte-1);
@@ -4778,7 +4779,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: var(--esp-1);
-  min-height: 30px;
+  min-height: var(--cible);
   margin-top: 0;
   padding: 0.3rem 0.8rem;
   font-size: var(--t-s);
@@ -4878,11 +4879,12 @@ button:disabled {
 .project-head {
   grid-template-columns: 28px minmax(0, 1fr) 28px;
   gap: 2px;
-  min-height: 32px;
+  min-height: var(--cible-dense);
 }
 
 .chevron.icon-btn {
-  min-width: 28px;
+  min-width: var(--cible-dense);
+  min-height: var(--cible-dense);
   color: var(--texte-3);
 }
 
@@ -4922,7 +4924,7 @@ button:disabled {
 
 .project-new.icon-btn {
   min-width: 28px;
-  min-height: 28px;
+  min-height: var(--cible);
   font-size: 1rem;
   color: var(--texte-3);
 }
@@ -4937,7 +4939,7 @@ button:disabled {
 }
 
 .session-row {
-  grid-template-columns: minmax(0, 1fr) 28px;
+  grid-template-columns: minmax(0, 1fr) var(--cible);
   gap: 2px;
 }
 
@@ -5212,6 +5214,9 @@ button.session-face-link[aria-expanded="true"] {
 .md-code-block {
   font-family: var(--mono);
   max-height: 24rem;
+  /* Le même fond léger que l'en-tête du bloc et le code en ligne : un bloc à 9 % était un aplat gris lourd en
+     thème clair ; le cadre et la barre de langue suffisent à le détacher du texte. */
+  background: var(--code-fond);
 }
 
 .md-code-inline {
@@ -5310,7 +5315,7 @@ button.session-face-link[aria-expanded="true"] {
   align-items: center;
   gap: var(--esp-2);
   max-width: 100%;
-  min-height: 30px;
+  min-height: var(--cible-dense);
   padding: 0.25rem 0.6rem 0.25rem 0.45rem;
   border: 1px solid var(--line);
   border-radius: var(--rayon-rond);
@@ -5400,7 +5405,7 @@ button.session-face-link[aria-expanded="true"] {
   display: flex;
   align-items: center;
   gap: var(--esp-2);
-  min-height: 28px;
+  min-height: var(--cible-dense);
   padding: 0.2rem 0.45rem;
   border-radius: var(--rayon-2);
   color: var(--texte-2);
@@ -5558,12 +5563,13 @@ button.session-face-link[aria-expanded="true"] {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   margin-top: 0.2rem;
   border: 1px solid var(--texte-3);
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: var(--rayon-petit);
+  font-size: var(--t-s);
+  line-height: 1;
 }
 
 .plan-tache-faite .plan-case {
@@ -5768,7 +5774,7 @@ button.session-face-link[aria-expanded="true"] {
 }
 
 .journal-filtre {
-  min-height: 32px;
+  min-height: var(--cible);
 }
 
 /* ── Moyens écrans : le panneau ouvert ──────────────────────────────── */
@@ -5796,26 +5802,6 @@ button.session-face-link[aria-expanded="true"] {
 /* ── Téléphone ──────────────────────────────────────────────────────── */
 
 @media (max-width: 720px) {
-  /* La navigation passe sous la marque, sur toute la largeur, et défile ;
-     « À valider » reste visible au bout. */
-  .shell-brand-row {
-    flex-wrap: wrap;
-    gap: var(--esp-1) var(--esp-3);
-  }
-
-  .shell-brand-row .app-nav {
-    order: 3;
-    flex: 1 0 100%;
-  }
-
-  #btn-logout {
-    margin-left: auto;
-  }
-
-  .nav-tab-a-valider {
-    box-shadow: -1.5rem 0 1rem var(--bg-sidebar);
-  }
-
   .thread,
   .composer {
     padding-left: var(--esp-3);
@@ -5838,7 +5824,7 @@ button.session-face-link[aria-expanded="true"] {
   .project-new.icon-btn,
   .session-menu-btn.icon-btn {
     min-width: 40px;
-    min-height: 40px;
+    min-height: var(--cible);
   }
 
   .project-head {
@@ -5852,7 +5838,7 @@ button.session-face-link[aria-expanded="true"] {
   .composer #btn-send,
   .composer-stop {
     flex: none;
-    min-height: 2.5rem;
+    min-height: var(--cible);
     padding: 0 1.1rem;
   }
 
@@ -5872,7 +5858,7 @@ button.session-face-link[aria-expanded="true"] {
 .field input[type="search"],
 .journal-filtre,
 .composer-mode {
-  min-height: 34px;
+  min-height: var(--cible);
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: var(--rayon-2);
@@ -6031,7 +6017,7 @@ li[role="button"]:focus-visible {
 
   .composition-step-btn.icon-btn {
     min-width: 40px;
-    min-height: 40px;
+    min-height: var(--cible);
   }
 
   .agent-head-actions {
@@ -6255,12 +6241,12 @@ li[role="button"]:focus-visible {
 
 .reglages-aide {
   color: var(--texte-3);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .reglages-ok {
   color: var(--ok-texte);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   margin: 0.3rem 0;
 }
 
@@ -6295,14 +6281,14 @@ li[role="button"]:focus-visible {
 
 .reglages-adresse {
   margin: 0.25rem 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
 .reglages-modeles summary {
   cursor: pointer;
   color: var(--texte-2);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .reglages-liste-modeles {
@@ -6311,7 +6297,7 @@ li[role="button"]:focus-visible {
   padding: 0;
   display: grid;
   gap: 0.2rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .reglages-tag {
@@ -6320,7 +6306,7 @@ li[role="button"]:focus-visible {
   border: 1px solid var(--accent-dim);
   border-radius: 999px;
   color: var(--accent);
-  font-size: 0.72rem;
+  font-size: var(--t-s);
 }
 
 .reglages-gestes {
@@ -6350,7 +6336,7 @@ li[role="button"]:focus-visible {
 }
 
 .reglages-etiquette {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--texte-2);
 }
 
@@ -6363,7 +6349,7 @@ li[role="button"]:focus-visible {
 .reglages-avance summary {
   cursor: pointer;
   color: var(--texte-3);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 /* ── GitHub dans Réglages : compte, recherche, liste des dépôts ── */
@@ -6416,7 +6402,7 @@ li[role="button"]:focus-visible {
 }
 
 /* Le suivi de l'Atelier, sous son projet (vue Code) */
-.suivi-atelier { margin: 2px 0 6px 22px; font-size: 0.86em; }
+.suivi-atelier { margin: 2px 0 6px 22px; font-size: var(--t-s); }
 .suivi-entete { padding: 2px 6px; color: var(--texte-2); }
 .suivi-corps { padding: 4px 6px 6px; border-left: 2px solid var(--line); }
 .suivi-synthese, .suivi-defauts { list-style: none; margin: 0; padding: 0; }
@@ -6424,17 +6410,17 @@ li[role="button"]:focus-visible {
 .suivi-sous-titre { margin: 8px 0 2px; color: var(--texte-3); }
 .suivi-defaut { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
 .suivi-titre { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.suivi-gravite { font-size: 0.8em; color: var(--texte-3); white-space: nowrap; }
+.suivi-gravite { font-size: var(--t-s); color: var(--texte-3); white-space: nowrap; }
 .suivi-geste { padding: 0 6px; white-space: nowrap; }
 .suivi-note, .suivi-vide, .suivi-erreur { margin: 6px 0 0; color: var(--texte-3); }
 
 /* L'historique de la configuration (Réglages) */
 .historique-liste { list-style: none; margin: 8px 0 0; padding: 0; }
 .historique-ligne { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.historique-date { color: var(--texte-3); white-space: nowrap; font-size: 0.86em; }
+.historique-date { color: var(--texte-3); white-space: nowrap; font-size: var(--t-s); }
 .historique-motif { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .historique-apercu { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.historique-diff { max-height: 220px; overflow: auto; font-size: 0.82em; white-space: pre-wrap; }
+.historique-diff { max-height: 220px; overflow: auto; font-size: var(--t-s); white-space: pre-wrap; }
 
 .banner-version {
   display: flex;
@@ -6495,4 +6481,1598 @@ li[role="button"]:focus-visible {
 .execution-chrono-texte {
   min-width: 0;
   word-break: break-word;
+}
+
+/* ── Planchers du design system maison ──────────────────────────────────
+   Cible : 44 px au bureau. Une règle propre à un contrôle peut fixer plus,
+   jamais moins ; les lignes denses (en-têtes de pli, tours) valent 32 px et
+   sont nommées dans tests/js/maison.suite.mjs. Les liens au fil d'un texte
+   n'ont pas de plancher : ce ne sont pas des cibles isolées. */
+button,
+select,
+summary,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+  min-height: var(--cible);
+}
+
+.icon-btn,
+.composer-tool-btn,
+.composer-mcp-btn {
+  min-width: var(--cible);
+}
+
+/* ── La coque : la fenêtre commune du design system maison ───────────────
+   Une barre de 56 px : la marque, les cinq piliers (Code, Assistant, Agents,
+   Connecteurs, Mémoire), puis « À traiter » et « Moi » (Journal, Réglages,
+   Quitter) ; le contenu prend toute la largeur dessous. Les piliers étaient un
+   rail de 88 px à gauche : la barre libère cette colonne pour le travail.
+   Quand la fenêtre se resserre, les piliers inactifs ne gardent que leur icône
+   (leur nom reste en infobulle et pour les lecteurs d'écran), puis la marque
+   perd son nom. Sous 720 px ils passent en bas, sous le pouce, avec tous leurs
+   libellés. */
+
+.app-shell-head {
+  flex: 0 0 auto;
+  padding: 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+}
+
+.shell-brand-row {
+  gap: var(--esp-3);
+  height: 56px;
+  margin: 0;
+}
+
+.shell-brand-row .brand-sm {
+  flex: none;
+  margin: 0;
+  font: 700 var(--t-l) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.marque {
+  display: grid;
+  grid-template-columns: repeat(2, 7px);
+  gap: 2px;
+  flex: none;
+}
+
+.marque i {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--kit-accent);
+}
+
+.marque i:nth-child(4) {
+  background: var(--kit-alerte);
+}
+
+.entete-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  margin-left: auto;
+  flex: none;
+}
+
+.entete-affichage {
+  margin-left: 0;
+}
+
+.hub-corps {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.hub-vues {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--esp-1);
+  min-width: 0;
+  padding: 0;
+  margin-left: var(--esp-2);
+  border: 0;
+  background: transparent;
+}
+
+.app-nav .nav-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 500;
+  line-height: 1.2;
+  box-shadow: none;
+}
+
+.app-nav .nav-tab:hover {
+  background: var(--kit-surface-2);
+  color: var(--kit-texte);
+}
+
+.app-nav .nav-tab[aria-current="page"] {
+  background: var(--kit-accent-fond);
+  color: var(--kit-accent);
+  font-weight: 700;
+}
+
+.app-nav .icone {
+  font-size: 20px;
+}
+
+/* Fenêtre resserrée : seul le pilier actif garde son nom. */
+@media (max-width: 1100px) and (min-width: 721px) {
+  .app-nav .nav-tab:not([aria-current="page"]) .nav-lib {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app-nav .nav-tab:not([aria-current="page"]) {
+    padding: 0;
+    min-width: var(--cible);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .shell-brand-row .brand-sm {
+    display: none;
+  }
+}
+
+.nav-tab-a-valider,
+.zone-moi {
+  flex: none;
+}
+
+.nav-tab-moi {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+}
+
+.nav-tab-moi[aria-expanded="true"] {
+  background: var(--surface-active);
+  color: var(--texte-1);
+}
+
+.menu-deroulant {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  min-width: 13rem;
+  padding: var(--esp-1);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-2);
+  background: transparent;
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item.active {
+  background: var(--surface-active);
+}
+
+.menu-item.active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.menu-separateur {
+  width: 100%;
+  margin: var(--esp-1) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 721px) {
+  .hub.volet-replie .view-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hub.volet-replie .view-code.panneau-ouvert {
+    grid-template-columns: minmax(22rem, 1fr) minmax(320px, 46%);
+  }
+
+  .hub.volet-replie .shell-sidebar,
+  .hub.volet-replie .sidebar,
+  .hub.volet-replie .agent-sidebar {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Pas de panneau à replier : la colonne est déjà une page (liste, détail). */
+  #btn-volet {
+    display: none;
+  }
+
+  .app-shell-head {
+    padding: 0 var(--esp-3);
+  }
+
+  .shell-brand-row {
+    gap: var(--esp-2);
+  }
+
+  /* Les piliers passent en bas, sous le pouce : cinq sections, tous les
+     libellés visibles. La barre est fixe ; le contenu lui laisse sa hauteur. */
+  .app-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    margin: 0;
+    padding: 2px var(--esp-1) max(2px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--kit-bord);
+    background: var(--kit-surface);
+  }
+
+  .hub-corps {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-nav .nav-tab {
+    display: grid;
+    flex: 1 1 0;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-width: var(--cible);
+    min-height: 56px;
+    padding: var(--esp-1);
+    font-size: var(--t-s);
+  }
+}
+
+/* ── Le compositeur : une rangée, puis deux sur téléphone ────────────────
+   Pièce jointe et connecteurs à gauche, modèle et mode ensuite, « Envoyer »
+   à droite. Les sélecteurs se partagent la place et coupent leur texte d'une
+   ellipse au lieu de pousser « Envoyer » à la ligne. Sur téléphone : pièce
+   jointe, connecteurs et « Envoyer » sur la première rangée, modèle et mode
+   côte à côte sur la seconde. */
+
+.composer .composer-input-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.composer .composer-input-footer .composer-mode {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(18rem, 100%);
+  margin-left: 0;
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font-size: var(--t-m);
+  text-overflow: ellipsis;
+}
+
+.composer .composer-input-footer .composer-mode.composer-mode-danger {
+  border-color: var(--erreur);
+  color: var(--erreur);
+}
+
+.composer .composer-input-footer .composer-actions {
+  margin-left: auto;
+}
+
+.composer-mcp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  padding: 0 var(--esp-3);
+}
+
+.composer-mcp-btn-texte {
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.composer-mode-projet {
+  margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .composer .composer-input-footer {
+    padding: var(--esp-2);
+  }
+
+  /* Les pastilles du modèle et du mode se réduisent à leur icône : voir plus bas. */
+}
+
+/* « Connecteurs » garde son libellé tant que la rangée tient sur une ligne (la rangée
+   complète : 406 px avec les deux pastilles réduites) ; il ne se réduit à l'icône que
+   sur un petit téléphone, où elle se couperait. */
+@media (max-width: 480px) {
+  .composer-mcp-btn-texte {
+    display: none;
+  }
+
+  .composer-mcp-btn {
+    padding: 0;
+    width: var(--cible);
+  }
+}
+
+/* ── La barre de la conversation ─────────────────────────────────────────
+   Une rangée de 56 px, comme la barre de l'Atelier : le titre, et sous lui le
+   projet ; à droite les gestes (Échanges, Panneau, VS Code, détails), sans
+   cadre au repos. Sur téléphone, le retour aux conversations s'y loge au lieu
+   d'occuper une rangée à lui seul. Sur l'accueil (pas encore de projet), le
+   choix du projet se met à côté du titre. */
+
+.session-bar {
+  flex-wrap: nowrap;
+  min-height: 56px;
+  padding: 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+  gap: var(--esp-3);
+}
+
+.session-bar-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.session-bar-main:has(.session-project-select:not([hidden])) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--esp-3);
+}
+
+.session-bar .session-display-title {
+  max-width: 100%;
+  font: 700 var(--t-l) / 1.25 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.session-bar .session-project {
+  display: block;
+  max-width: 100%;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  line-height: 1.25;
+}
+
+.session-bar .session-project[hidden] {
+  display: none;
+}
+
+.session-bar .session-bar-actions {
+  gap: var(--esp-1);
+}
+
+.session-bar .session-face-link,
+.session-bar button.session-face-link {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.session-bar .session-face-link:hover,
+.session-bar button.session-face-link:hover {
+  background: var(--kit-surface-2);
+  color: var(--kit-texte);
+}
+
+.session-bar button.session-face-link[aria-expanded="true"] {
+  background: var(--kit-accent-fond);
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .session-bar {
+    padding: 0 var(--esp-2) 0 0;
+    gap: var(--esp-1);
+  }
+
+  /* Le retour est un bouton-icône : le libellé reste pour le lecteur d'écran. */
+  .session-bar .shell-back {
+    flex: none;
+    justify-content: center;
+    width: var(--cible);
+    min-width: var(--cible);
+    margin: 0;
+    padding: 0;
+  }
+
+  .session-bar .shell-back span:not(.icone) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .session-bar .session-project {
+    display: block;
+  }
+
+  .session-bar .session-face-link,
+  .session-bar button.session-face-link {
+    padding: 0 var(--esp-2);
+    font-size: var(--t-s);
+  }
+}
+
+/* ── L'accueil d'une conversation ────────────────────────────────────────
+   Avant le premier message : où ira la conversation, et quelques départs
+   qui remplissent le champ sans l'envoyer. */
+
+.accueil {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--esp-3);
+  max-width: 40rem;
+  margin: auto;
+  padding: var(--esp-6) var(--esp-4);
+  text-align: center;
+}
+
+.accueil-titre {
+  margin: 0;
+  font: 700 var(--t-xl) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.accueil-sous {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.accueil-departs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--esp-2);
+  margin-top: var(--esp-3);
+}
+
+.accueil-depart {
+  min-height: var(--cible);
+  padding: 0 var(--esp-4);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: 999px;
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+  cursor: pointer;
+}
+
+.accueil-depart:hover {
+  border-color: var(--kit-accent);
+  background: var(--kit-accent-fond);
+}
+
+/* Le choix du projet, sur l'accueil d'une conversation. */
+.accueil-projet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2);
+}
+
+.accueil-projet label {
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.accueil-projet select {
+  max-width: min(100%, 24rem);
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+/* ── La fiche d'un projet ─────────────────────────────────────────────── */
+.fiche {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-5);
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--esp-5) var(--esp-4);
+}
+
+.fiche-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.fiche-titres {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+
+.fiche-titre {
+  margin: 0;
+  font: 700 var(--t-xl) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.fiche-meta {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-chemin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--esp-2);
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-chemin code {
+  overflow-wrap: anywhere;
+}
+
+.fiche-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-4);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-grand);
+  background: var(--kit-surface);
+}
+
+.fiche-section-titre {
+  margin: 0;
+  font: 700 var(--t-l) / 1.2 var(--display);
+}
+
+.fiche-vide {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.fiche-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  width: 100%;
+  padding: var(--esp-2) var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fiche-ligne:hover {
+  background: var(--kit-surface-2);
+}
+
+.fiche-creation {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.fiche-ligne-titre {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fiche-ligne-meta {
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-valeurs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--esp-2) var(--esp-4);
+  margin: 0;
+}
+
+.fiche-valeurs dt {
+  color: var(--texte-2);
+  font-weight: 600;
+}
+
+.fiche-valeurs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fiche-gerer {
+  align-self: flex-start;
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .fiche {
+    padding: var(--esp-4) var(--esp-3);
+  }
+
+  .fiche-valeurs {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .fiche-valeurs dd {
+    margin-bottom: var(--esp-2);
+  }
+}
+
+/* ── L'arbre des projets (lot 4) ──────────────────────────────────────── */
+/* Quatre colonnes : repli, nom, nouvelle conversation, menu du projet. */
+.project-head {
+  grid-template-columns: 28px minmax(0, 1fr) 28px 28px;
+}
+
+.project-menu-btn.icon-btn {
+  min-width: 28px;
+  min-height: var(--cible);
+  font-size: 1rem;
+  color: var(--texte-3);
+  opacity: 0;
+}
+
+.project-head:hover .project-menu-btn,
+.project-head:focus-within .project-menu-btn,
+.project-menu-btn[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.project-menu-btn.icon-btn:hover {
+  color: var(--accent);
+}
+
+@media (hover: none) {
+  .project-menu-btn.icon-btn {
+    opacity: 1;
+  }
+}
+
+/* Le projet dont la fiche est ouverte se voit, et ne repose pas que sur la couleur : fond et trait. */
+.project-title.active {
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-accent-fond, var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.fiche-ouvrir {
+  margin-left: var(--esp-2);
+  color: var(--kit-accent);
+  font-weight: 600;
+}
+
+/* ── Les profils d'outils (Connecteurs) ───────────────────────────────── */
+.profil-fiche,
+.profil-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.profil-connecteurs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profil-connecteurs li {
+  padding: var(--esp-1) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: 999px;
+  background: var(--kit-surface-2, var(--kit-surface));
+  font-size: var(--t-m);
+}
+
+.profil-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.profil-champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.profil-champ label {
+  font-weight: 600;
+}
+
+.profil-champ input,
+.profil-champ textarea {
+  width: 100%;
+  max-width: 36rem;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+}
+
+.profil-choix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.profil-case {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  cursor: pointer;
+}
+
+.profil-case input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.profil-choix .empty-hint,
+.profil-fiche .empty-hint {
+  text-align: left;
+}
+
+/* ── Le journal, par jour (lot 6) ─────────────────────────────────────── */
+.journal-jour {
+  margin-top: var(--esp-4);
+}
+
+.journal-jour-titre {
+  margin: 0 0 var(--esp-1);
+  padding-bottom: var(--esp-1);
+  border-bottom: 2px solid var(--kit-bord);
+  font: 700 var(--t-l) / 1.2 var(--display);
+}
+
+/* L'heure (ou la plage d'une répétition) tient sur une colonne fixe, alignée d'une ligne à l'autre. */
+.journal-quand {
+  flex: 0 0 8.5rem;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-s);
+}
+
+.journal-fois {
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--kit-bord);
+  border-radius: 999px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  white-space: nowrap;
+}
+
+.journal-resultat,
+.journal-source {
+  font-size: var(--t-s);
+}
+
+.journal-ligne-annulee .journal-texte {
+  text-decoration: line-through;
+  color: var(--texte-2);
+}
+
+.journal-annuler {
+  flex: 0 0 auto;
+}
+
+/* ── Ma mémoire : écrire soi-même (lot 6) ─────────────────────────────── */
+.memoire-partie-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.memoire-ajout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+}
+
+.memoire-ajout label {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+
+.memoire-ajout .memoire-champ {
+  flex: 1 1 18rem;
+}
+
+/* ── « À traiter » : propositions, réponses, agents (lot 7) ───────────── */
+.a-traiter-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.a-traiter-ligne {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+
+.a-traiter-ligne-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.a-traiter-ligne-titre {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.a-traiter-nom {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.a-traiter-erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+
+/* ── Le modèle et le mode : deux pastilles, chacune avec sa fenêtre de choix ──
+   Comme « Connecteurs » : une icône, la valeur, un chevron. Deux sélecteurs
+   permanents répétaient « par défaut » et prenaient une rangée ; la valeur ne
+   se dit plus qu'une fois, et chaque option s'explique dans sa fenêtre. Sur
+   téléphone, la pastille se réduit à son icône (sauf « sans garde-fou »). */
+
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+}
+
+.composer-chip-texte {
+  max-width: 11rem;
+  overflow: hidden;
+  font-size: var(--t-m);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-code.panneau-ouvert .composer-chip-texte {
+  max-width: 7rem;
+}
+
+/* Le fil rétréci par le panneau : une pastille à sa valeur par défaut ne garde
+   que son icône (la valeur est dans l'infobulle) ; un choix fait se lit encore. */
+.view-code.panneau-ouvert .composer-chip-defaut {
+  width: var(--cible);
+  padding: 0;
+}
+
+.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-texte,
+.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-chevron {
+  display: none;
+}
+
+/* « Connecteurs » de même : l'icône et le nombre de connecteurs actifs suffisent. */
+.view-code.panneau-ouvert .composer-mcp-btn-texte {
+  display: none;
+}
+
+.view-code.panneau-ouvert .composer-mcp-btn {
+  width: var(--cible);
+  padding: 0;
+}
+
+.composer-chip-chevron {
+  display: inline-flex;
+  font-size: 0.9rem;
+  opacity: 0.7;
+}
+
+.composer-chip-danger,
+.composer-chip-danger:hover:not(:disabled),
+.composer-chip-danger[aria-expanded="true"] {
+  border-color: var(--erreur);
+  color: var(--erreur-texte);
+}
+
+.composer-choix {
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 18rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  max-height: min(28rem, 60vh);
+  overflow-y: auto;
+  padding: var(--esp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-moyen);
+  background: var(--bg);
+  box-shadow: var(--ombre-2);
+}
+
+.composer-choix[hidden] {
+  display: none;
+}
+
+.choix-tete {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3) 0;
+  font-weight: 700;
+}
+
+.choix-note {
+  margin: 0;
+  padding: 0 var(--esp-3) var(--esp-2);
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-groupe + .choix-groupe {
+  margin-top: var(--esp-1);
+  padding-top: var(--esp-1);
+  border-top: 1px solid var(--line);
+}
+
+.choix-groupe-titre {
+  margin: 0;
+  padding: var(--esp-1) var(--esp-3);
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 600;
+}
+
+.choix-item {
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.choix-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.choix-titre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.choix-aide {
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.choix-coche {
+  flex: none;
+  width: 1.25rem;
+  color: var(--kit-accent);
+}
+
+.choix-item[aria-checked="true"] {
+  background: var(--kit-accent-fond);
+}
+
+.choix-item-danger .choix-titre {
+  color: var(--erreur-texte);
+}
+
+.choix-pied .choix-titre {
+  font-weight: 500;
+}
+
+/* Téléphone : pièce jointe, connecteurs, modèle et mode ne gardent que leur icône
+   (la valeur est dans l'infobulle et le nom du bouton), « Envoyer » à droite ; la
+   fenêtre devient une feuille, au-dessus de la barre des piliers. */
+@media (max-width: 720px) {
+  .composer-chip-texte,
+  .composer-chip-chevron {
+    display: none;
+  }
+
+  .composer-chip {
+    width: var(--cible);
+    padding: 0;
+  }
+
+  /* Sans garde-fou se lit toujours : le mot reste, la couleur ne suffit pas. */
+  .composer-chip-danger {
+    width: auto;
+    padding: 0 var(--esp-3);
+  }
+
+  .composer-chip-danger .composer-chip-texte {
+    display: inline;
+  }
+
+  .composer-choix {
+    position: fixed;
+    right: var(--esp-2);
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--esp-2));
+    left: var(--esp-2);
+    min-width: 0;
+    max-width: none;
+    max-height: 60vh;
+  }
+}
+
+/* ── L'accueil : structures de départ et dépôts GitHub ───────────────────
+   Avant le premier message, sans projet choisi : une carte par structure
+   que l'Atelier sait cadrer, puis les dépôts du compte GitHub connecté. */
+.accueil:has(.accueil-bloc) {
+  max-width: 56rem;
+  width: 100%;
+  align-items: stretch;
+  text-align: left;
+}
+
+.accueil:has(.accueil-bloc) .accueil-titre,
+.accueil:has(.accueil-bloc) .accueil-sous {
+  text-align: center;
+}
+
+.accueil-bloc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  margin-top: var(--esp-3);
+}
+
+.accueil-bloc-titre {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--esp-3);
+}
+
+.accueil-structure {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accueil-structure:hover,
+.accueil-structure:focus-visible {
+  border-color: var(--kit-accent);
+  background: var(--kit-accent-fond);
+}
+
+.accueil-structure > svg {
+  flex: none;
+  width: 24px;
+  aspect-ratio: 1;
+  margin-top: 2px;
+  color: var(--kit-accent);
+}
+
+.accueil-structure-texte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+
+.accueil-structure-titre {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.accueil-structure-aide,
+.accueil-structure-note {
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-recherche {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+.accueil-depots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accueil-depot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2) var(--esp-3);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.accueil-depot-tete {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-width: 0;
+}
+
+.accueil-depot-etat {
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: 999px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.accueil-depot-detail {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  overflow-wrap: anywhere;
+}
+
+.accueil-depot > button {
+  margin-left: auto;
+  min-height: var(--cible);
+}
+
+.accueil-github > .ghost {
+  align-self: flex-start;
+}
+
+.accueil-note {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.accueil-erreur {
+  margin: 0;
+  color: var(--erreur-texte);
+  font-size: var(--t-m);
+}
+
+@media (max-width: 720px) {
+  .accueil-grille { grid-template-columns: 1fr; }
+  .accueil-depot > button { margin-left: 0; width: 100%; }
+}
+
+/* ── Les onglets d'une page (vue Agents) ─────────────────────────────────
+   Une rangée soulignée : l'onglet ouvert porte le trait d'accent et un texte
+   plein, jamais la couleur seule (le trait et le poids de la police). */
+.onglets-page {
+  display: flex;
+  gap: var(--esp-1);
+  margin: var(--esp-3) 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  overflow-x: auto;
+}
+
+.onglet-page {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--texte-2);
+  font: inherit;
+  font-size: var(--t-m);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.onglet-page:hover {
+  color: var(--texte-1);
+  background: var(--kit-accent-fond);
+}
+
+.onglet-page.actif {
+  border-bottom-color: var(--kit-accent);
+  color: var(--texte-1);
+  font-weight: 700;
+}
+
+.onglet-page-compte {
+  min-width: 1.5rem;
+  padding: 0 var(--esp-2);
+  border-radius: 999px;
+  background: var(--kit-accent-fond);
+  color: var(--texte-1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  text-align: center;
+}
+
+.agent-onglet-corps {
+  margin-top: 0;
+}
+
+.onglets-page { scrollbar-width: thin; }
+
+@media (max-width: 720px) {
+  .onglet-page { padding: 0 var(--esp-2); }
+}
+
+/* ── Bureaux et pages d'un connecteur ─────────────────────────────────── */
+.bureaux-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bureaux-vue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+}
+
+.bureaux-vue-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.bureaux-vue-ligne {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  overflow-wrap: anywhere;
+}
+
+.bureaux-vue-gestes,
+.bureaux-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+
+.bureaux-echange {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-1);
+  margin-top: var(--esp-4);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.bureaux-echange-titre {
+  margin: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+
+.bureaux-avance {
+  margin-top: var(--esp-3);
+}
+
+.bureaux-vue-tete .mcp-badge-off {
+  border: 1px solid var(--kit-bord-champ);
+  background: transparent;
+  color: var(--texte-1);
+}
+
+/* ── La fiche d'un connecteur : onglets Accès et Réglages ─────────────── */
+.fiche-acces-noms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: var(--esp-2) 0 var(--esp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-acces-nom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--esp-2);
+}
+
+.fiche-acces-quoi {
+  margin: var(--esp-2) 0 0;
+  font-weight: 600;
+}
+
+.fiche-zone-sensible {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-2);
+  margin-top: var(--esp-5);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.fiche-connecteur-acces .empty-hint {
+  text-align: left;
+  padding: 0;
+}
+
+
+/* ── Qui répond : le nom du modèle, au début de sa prise de parole ────── */
+.msg .role.msg-auteur {
+  display: block;
+  margin: 0 0 var(--esp-1);
+  font-size: var(--t-s);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--texte-2);
+}
+
+
+/* ── Recherche dans une longue liste de choix ─────────────────────────── */
+.choix-recherche {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--cible);
+  margin: 0 0 var(--esp-1);
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-moyen);
+  background: var(--bg);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+.choix-recherche:focus-visible {
+  outline: 2px solid var(--kit-accent);
+  outline-offset: 1px;
+}
+
+.choix-item[hidden],
+.choix-groupe[hidden],
+.choix-vide[hidden] {
+  display: none;
+}
+
+.choix-vide {
+  margin: 0;
+  padding: var(--esp-3);
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+
+/* ── Cibles de 44 px là où l'audit en a trouvé de plus petites ─────────── */
+.connectors-title[role="button"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--cible);
+}
+
+#btn-connector-new,
+#btn-agent-new {
+  min-width: var(--cible);
+}
+
+.assistant-reglage {
+  align-items: center;
+  min-height: var(--cible);
+}
+
+.assistant-reglage input {
+  inline-size: 1.25rem;
+  aspect-ratio: 1;
+  margin-top: 0;
+  accent-color: var(--kit-accent);
+}
+
+.reglages-modeles a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cible);
+}
+
+/* ── La fiche d'un projet : ce qui demande l'attention, puis le dépôt, la structure, les bureaux ── */
+.fiche-attention {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--kit-accent);
+  border-radius: var(--rayon-moyen);
+  background: var(--surface-2);
+  color: var(--texte-1);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+/* ── Le pied du composeur : la rangée se coupe, les pastilles par défaut se réduisent ──
+   « Modèle par défaut » et « Défaut du projet » ne gardent que leur icône quand la
+   rangée ne tient plus sur une ligne ; « Connecteurs » garde son libellé, et un choix
+   fait (autre qu'un défaut) se lit encore. Le nom du bouton (aria-label) et son
+   infobulle disent la valeur ; la fenêtre de choix la coche. Seuil mesuré : la rangée
+   complète (pièce jointe 44, Connecteurs 138, Modèle par défaut 202, Défaut du projet 187,
+   Envoyer 104, quatre écarts de 8) tient dans 707 px ; on se réduit un peu avant la coupure.
+   Hors téléphone seulement : sous 720 px la fenêtre de choix est une feuille `position:
+   fixed`, qu'un conteneur ancrerait au pied. Là, la règle du téléphone fait déjà de même. */
+@media (min-width: 721px) {
+  .composer-input-footer {
+    container-type: inline-size;
+    container-name: composer-pied;
+  }
+}
+
+@container composer-pied (max-width: 730px) {
+  .composer-chip-defaut {
+    justify-content: center;
+    width: var(--cible);
+    padding: 0;
+  }
+
+  .composer-chip-defaut .composer-chip-texte,
+  .composer-chip-defaut .composer-chip-chevron {
+    display: none;
+  }
+}
+
+/* ── L'arbre des projets : une liste dense, 32 px au plus bas ──────────────
+   Le repli, « nouvelle conversation » et le menu du projet faisaient 28 px de large. */
+@media (min-width: 721px) {
+  .project-head {
+    grid-template-columns: var(--cible-dense) minmax(0, 1fr) var(--cible-dense) var(--cible-dense);
+  }
+
+  .project-new.icon-btn,
+  .project-menu-btn.icon-btn {
+    min-width: var(--cible-dense);
+  }
 }

@@ -65,7 +65,7 @@ export function panneauDuGpu(etat, actions, options = {}) {
     const li = el("li", "gpu-file-ligne");
     if (options.surligner && entree.run_id === options.surligner) li.classList.add("gpu-file-courante");
     const texte = el("div", "gpu-file-texte");
-    texte.appendChild(el("strong", "", `${entree.position}. « ${entree.projet} »`));
+    texte.appendChild(el("strong", "", entree.projet ? `${entree.position}. « ${entree.projet} »` : `${entree.position}.`));
     const quand = depuisLisible(entree.depuis, maintenant);
     texte.appendChild(
       el("span", "agent-queue-sub", `Étape « ${entree.step_id} »${quand ? " · attend " + quand : ""}`)

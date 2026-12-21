@@ -1,4 +1,4 @@
-// La liste « Services du projet » dit ce que l'agent reçoit.
+// La liste « Connecteurs du projet » dit ce que l'agent reçoit.
 //
 // Constat du 03/10 : la fenêtre cochait Onyxia pour `depth-models`, alors que
 // l'agent n'avait aucun outil Onyxia (pas de déploiement déclaré). Ce qu'il faut tenir :

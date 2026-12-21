@@ -7,12 +7,13 @@ import { readQuery, writeQuery as writeQueryState } from "./core/router.js";
 import { bindContextMenu } from "./ui/context-menu.js";
 import { bindModal } from "./ui/modal.js?v=modal2";
 import { refreshMcpOverview, refreshPiloteOverview } from "./services/catalog.js";
-import { createShellView } from "./views/shell.js?v=vague3";
+import { createShellView } from "./views/shell.js?v=coque";
 import { createCodeTreeView } from "./views/code-tree.js";
 import { createCodeChatView } from "./views/code-chat.js";
 import { createConnectorsView } from "./views/connectors.js?v=modal";
 import { createAgentView } from "./views/agent.js?v=vague2";
-import { rendreAValider } from "./views/a-valider.js";
+import { rendreATraiter } from "./views/a-traiter.js";
+import { createATraiterActions } from "./controllers/a-traiter.js";
 import { rendreJournal } from "./views/journal.js";
 import { createMemoireActions, rendreMemoire } from "./views/memoire.js";
 import { createReglagesActions, rendreReglages } from "./views/reglages.js";
@@ -23,6 +24,10 @@ import { createFilsView } from "./views/fils.js";
 import { createAssistantView, createAssistantActions } from "./views/assistant.js";
 import { createCartesActions } from "./views/assistant-cartes.js";
 import { createProjectActions } from "./controllers/projects.js";
+import { createAccueilActions } from "./controllers/accueil.js";
+import { createLancerAgentActions } from "./controllers/lancer-agent.js";
+import { createBureauxConnecteurActions } from "./controllers/bureaux-connecteur.js";
+import { createGithubActions } from "./views/github.js";
 import { createSessionActions } from "./controllers/sessions.js";
 import { createChatController } from "./controllers/chat.js";
 import { createConnectorActions } from "./controllers/connectors.js?v=modal";
@@ -36,6 +41,9 @@ import { createComposerInputController } from "./controllers/composer-input.js";
 import { createAuthController } from "./controllers/auth.js";
 import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
+import { createFicheProjet } from "./controllers/fiche-projet.js";
+import { createVolet } from "./controllers/volet.js";
+import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
 import { surveillerLaVersion, afficherLaBanniere } from "./services/version-interface.js";
@@ -53,8 +61,11 @@ function createApp() {
   let chat = null;
   // La veille des exécutions naît après les contrôleurs qu'elle relit.
   let veilleDesExecutions = null;
+  // Le panneau de gauche naît plus bas ; le rendu le sollicite dès qu'il existe.
+  let volet = null;
   const render = () => {
     shell.renderApp();
+    volet?.appliquer();
     // Hors du fil : le panneau et les échanges ne se redessinent que dans
     // ce qui change, et ne recréent jamais un cadre ouvert.
     ctx.views.panneau?.renderPanneau();
@@ -95,6 +106,10 @@ function createApp() {
     commitRenameProject: projectActions.commitRename,
   };
 
+  // La fiche d'un projet : la page qu'ouvre un clic sur son nom dans l'arbre.
+  const ficheProjet = createFicheProjet({ state, render, writeQuery, api });
+  treeActions.ouvrirFiche = ficheProjet.ouvrir;
+
   const codeTree = createCodeTreeView({
     state,
     render,
@@ -106,6 +121,15 @@ function createApp() {
   // pouvoir reprendre un fil, ce qui demande d'envoyer, donc de connaître
   // un contrôleur qui n'existe pas encore ici.
   const filActions = {};
+  filActions.ficheProjet = ficheProjet;
+  filActions.accueil = createAccueilActions({
+    state,
+    render,
+    writeQuery,
+    api,
+    github: createGithubActions({ state, api, render }),
+    ouvrirReglages: () => navigateView("reglages"),
+  });
   const codeChat = createCodeChatView({
     state,
     render,
@@ -143,6 +167,16 @@ function createApp() {
   connectorActionsHolder.accorderSecret = (entry) => accords.accorderSecret(entry);
   connectorActionsHolder.renouvelerSecret = (entry) => accords.renouvelerSecret(entry);
   connectorActionsHolder.modifierConnecteur = (entry) => accords.modifierConnecteur(entry);
+  Object.assign(
+    connectorActionsHolder,
+    createBureauxConnecteurActions({
+      state,
+      api,
+      render,
+      openModal,
+      apresConnecteur: () => refreshMcpOverview(state).catch(() => {}),
+    }),
+  );
 
   const agentActionsHolder = {};
   const automatesHolder = {};
@@ -164,7 +198,7 @@ function createApp() {
     // Un réparateur a déposé sa proposition : on l'ouvre dans la file.
     ouvrirProposition: (id) => {
       S.patchAValider(state, { statut: "en_attente", ouverte: id });
-      navigateView("a-valider");
+      ouvrirLesPropositions();
     },
     ouvrirConversation: (projet, id) => {
       if (projet) S.setSlug(state, projet);
@@ -181,7 +215,7 @@ function createApp() {
     logout: (msg) => logout(msg),
   });
 
-  agentActionsHolder.ouvrirAValider = () => navigateView("a-valider");
+  agentActionsHolder.ouvrirAValider = () => ouvrirLesPropositions();
   // Les accords réservés à la personne : activer un agent, accorder un secret.
   const accords = createAccordsActions({
     state,
@@ -209,6 +243,14 @@ function createApp() {
     accords,
   });
   Object.assign(agentActionsHolder, agentActions);
+  // « Lancer un agent » : la mission, l'aperçu, puis le départ (commande engageante, accord de la personne).
+  const lancerAgent = createLancerAgentActions({
+    state,
+    api,
+    render,
+    relire: () => automatesActions.rafraichir(),
+  });
+  agentActionsHolder.lancerUnAgent = () => lancerAgent.lancer();
 
   // « Reprendre ici » : on ne corrige pas un message — une session Claude ne
   // se rembobine pas — on repart d'avant lui dans une conversation qui garde
@@ -231,9 +273,31 @@ function createApp() {
 
   const panneau = createPanneauView({ state, api, render });
   const fils = createFilsView({ state, api });
-  const aValider = { render: () => rendreAValider($("a-valider-corps"), state, validation) };
+  // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.
+  const aTraiter = createATraiterActions({
+    state,
+    api,
+    executions: connectorActions,
+    render,
+    renderBadge: () => shell.renderBadge(),
+    logout: (msg) => logout(msg),
+    propositions: validation,
+    agents: automatesActions,
+    // Aller lire la composition dont l'exécution attend : sa fiche, et l'exécution ouverte.
+    ouvrirComposition: async (run) => {
+      navigateView("connecteurs");
+      if (run?.composition_id) await connectorActions.selectComposition(run.composition_id);
+      if (run?.id) await connectorActions.ouvrirExecution(run.id, { basculer: false });
+    },
+  });
+  const aValider = { render: () => rendreATraiter($("a-valider-corps"), state, aTraiter.actions()) };
   const journal = { render: () => rendreJournal($("journal-corps"), state, validation) };
-  const memoireActions = createMemoireActions({ state, api, render, naviguer: (v) => navigateView(v) });
+  const memoireActions = createMemoireActions({
+    state,
+    api,
+    render,
+    naviguer: (v) => (v === "a-valider" ? ouvrirLesPropositions() : navigateView(v)),
+  });
   const memoire = { render: () => rendreMemoire($("memoire-corps"), state, memoireActions) };
   const reglagesActions = createReglagesActions({ state, api, render });
   const historique = creerHistorique({ rerender: () => reglages.render() });
@@ -294,6 +358,10 @@ function createApp() {
     },
   });
 
+  // Le panneau de gauche se replie ; le menu « Moi » porte Journal, Réglages et la sortie.
+  volet = createVolet({ vue: () => S.vueAffichee(state) });
+  const menuMoi = createMenuDeroulant({ idBouton: "btn-moi", idMenu: "moi", idZone: "moi-zone" });
+
   const auth = createAuthController({
     state,
     render,
@@ -307,6 +375,8 @@ function createApp() {
     apresEntree: () => {
       validation.rafraichirCompte();
       validation.veiller();
+      aTraiter.rafraichir();
+      aTraiter.veiller();
       chargerLaVue(state.view);
       veillerLesGardiens();
       veillerLaVersion();
@@ -345,6 +415,7 @@ function createApp() {
       validation.rafraichirCompte();
     } else if (view === "a-valider") {
       validation.charger();
+      aTraiter.rafraichir();
     } else if (view === "journal") {
       validation.chargerJournal();
     } else if (view === "memoire") {
@@ -355,6 +426,12 @@ function createApp() {
     }
   }
 
+  /** « À traiter », sur l'onglet des propositions : là où mènent « Voir sa proposition » et les rappels. */
+  function ouvrirLesPropositions() {
+    S.patchATraiter(state, { onglet: "propositions" });
+    navigateView("a-valider");
+  }
+
   function navigateView(view) {
     S.setView(state, S.normalizeView(view));
     writeQuery();
@@ -362,6 +439,7 @@ function createApp() {
     if (state.token) chargerLaVue(state.view);
     if (state.view === "connecteurs" && state.token) {
       connectorActions.chargerCompositions().then(render);
+      connectorActions.profils.charger().then(render);
       refreshMcpOverview(state).then(() => {
         if (!state.selectedConnectorId) {
           S.setShellMode(state, "connecteurs", "detail");
@@ -391,6 +469,17 @@ function createApp() {
     navigateView,
   });
   Object.assign(composerMcpHolder, composerMcpCtrl);
+
+  // Les gestes de la fiche d'un projet : une conversation neuve, une conversation ouverte, les connecteurs.
+  filActions.nouvelleConversation = (slug) => {
+    ficheProjet.fermer();
+    sessionActions.newSessionForSlug(slug);
+  };
+  filActions.ouvrirConversation = (id) => {
+    ficheProjet.fermer();
+    sessionActions.selectSession(id);
+  };
+  filActions.choisirLesConnecteurs = () => composerMcpCtrl.onAdvanced();
 
   function bind() {
     $("login-form").addEventListener("submit", auth.onLogin);
@@ -471,7 +560,7 @@ function createApp() {
         $("composer").requestSubmit();
       }
     });
-    for (const btn of $("app-nav").querySelectorAll("[data-view]")) {
+    for (const btn of document.querySelectorAll("#hub [data-view]")) {
       btn.addEventListener("click", () =>
         navigateView(btn.getAttribute("data-view"))
       );
@@ -480,6 +569,8 @@ function createApp() {
     bindContextMenu(state);
     reglagesFil.bind();
     theme.bind();
+    volet.bind();
+    menuMoi.bind();
     notifications.bind();
     installerRaccourcis({
       state,
@@ -490,6 +581,7 @@ function createApp() {
         reglagesFil.fermer({ rendreLeFocus: true });
         theme.fermer({ rendreLeFocus: true });
         notifications.fermer({ rendreLeFocus: true });
+        menuMoi.fermer({ rendreLeFocus: true });
       },
     });
   }

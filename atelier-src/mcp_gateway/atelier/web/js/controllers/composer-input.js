@@ -5,7 +5,7 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { bindAutoGrowTextarea, syncAutoGrowTextarea } from "../ui/auto-grow-textarea.js";
 import { noteDuMode } from "../ui/mode-processus.js";
-import { optionsDuModele } from "../ui/choix-du-modele.js";
+import { createMenuDeroulant } from "../ui/menu-deroulant.js";
 import { tourDeLaConversation } from "../ui/etat-du-tour.js";
 
 const MAX_TEXTAREA_PX = 160;
@@ -186,30 +186,11 @@ export function createComposerInputController(ctx) {
     try {
       S.setModelsCatalog(state, await api.listModels(state.token));
     } catch {
-      /* le sélecteur garde « Modèle par défaut » */
+      /* la pastille garde « Modèle par défaut » */
     } finally {
       state.modelsCatalogEnCours = false;
     }
     if (state.modelsCatalog) render();
-  }
-
-  /** Remplit le sélecteur ; ne reconstruit les options que si elles ont changé. */
-  function remplirLesModeles(select, valeur) {
-    chargerLesModeles();
-    const options = optionsDuModele(state.modelsCatalog, valeur);
-    const signature = options.map((o) => `${o.value}\u0000${o.label}`).join("\u0001");
-    if (select.dataset.signature !== signature) {
-      select.replaceChildren(
-        ...options.map((o) => {
-          const opt = document.createElement("option");
-          opt.value = o.value;
-          opt.textContent = o.label;
-          return opt;
-        })
-      );
-      select.dataset.signature = signature;
-    }
-    if (select.value !== valeur) select.value = valeur;
   }
 
   /** Pose le modèle sur la conversation, ou le retient jusqu'au premier message. */
@@ -233,10 +214,6 @@ export function createComposerInputController(ctx) {
     }
   }
 
-  async function onModelChange(ev) {
-    await appliquerModele(ev.target.value);
-  }
-
   function bind() {
     const input = $("composer-input");
     grow = bindAutoGrowTextarea(input, { maxHeight: MAX_TEXTAREA_PX });
@@ -244,9 +221,31 @@ export function createComposerInputController(ctx) {
     $("btn-stop")?.addEventListener("click", onStop);
     $("btn-composer-attach")?.addEventListener("click", onAttachClick);
     $("composer-attach-input")?.addEventListener("change", onAttachFiles);
-    $("composer-model")?.addEventListener("change", onModelChange);
-    $("composer-mode")?.addEventListener("change", onModeChange);
-    $("btn-mode-projet")?.addEventListener("click", onModeProjet);
+    lierLesFenetres();
+  }
+
+  /**
+   * Les fenêtres de choix des deux pastilles : un menu chacune (flèches, Échap,
+   * clic ailleurs). Ouvrir l'une referme l'autre ; un choix rend le focus à sa pastille.
+   */
+  function lierLesFenetres() {
+    const menus = ["modele", "mode"].map((cle) => ({
+      cle,
+      menu: createMenuDeroulant({
+        idBouton: `btn-composer-${cle}`,
+        idMenu: `composer-${cle}-menu`,
+        idZone: `composer-${cle}-zone`,
+      }),
+    }));
+    for (const { cle, menu } of menus) {
+      menu.bind();
+      $(`btn-composer-${cle}`)?.addEventListener("click", () => {
+        for (const autre of menus) if (autre.cle !== cle) autre.menu.fermer();
+      });
+      $(`composer-${cle}-menu`)?.addEventListener("click", (e) => {
+        if (e.target?.closest?.(".menu-item")) $(`btn-composer-${cle}`)?.focus();
+      });
+    }
   }
 
   const AVERTISSEMENT_BYPASS =
@@ -260,10 +259,9 @@ export function createComposerInputController(ctx) {
   }
 
   /** Le mode de travail se pose sur la conversation, pas sur le message. */
-  async function onModeChange(ev) {
-    const mode = ev.target.value;
+  async function choisirLeMode(mode) {
     if (mode === "bypassPermissions" && !window.confirm(AVERTISSEMENT_BYPASS)) {
-      // Refusé : le sélecteur reprend la valeur d'avant au prochain rendu.
+      // Refusé : la pastille garde la valeur d'avant.
       render();
       return;
     }
@@ -304,9 +302,10 @@ export function createComposerInputController(ctx) {
   }
 
   /** Le mode affiché devient le défaut du projet (conversations sans choix propre). */
-  async function onModeProjet() {
+  async function retenirLeModeDuProjet() {
     const slug = slugCourant();
-    const mode = $("composer-mode")?.value || "";
+    const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
+    const mode = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
     if (!slug || !mode) return;
     if (mode === "bypassPermissions" && !window.confirm(
       "Sans garde-fou pour tout le projet : chaque conversation sans choix propre agira " +
@@ -328,7 +327,9 @@ export function createComposerInputController(ctx) {
     renderAttachments,
     clearAttachments,
     deposerLesFichiersEnAttente,
-    remplirLesModeles,
+    chargerLesModeles,
     appliquerModele,
+    choisirLeMode,
+    retenirLeModeDuProjet,
   };
 }

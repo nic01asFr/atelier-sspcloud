@@ -38,6 +38,24 @@ export function origineLisible(el, maintenant) {
   return morceaux.join(" · ");
 }
 
+/** Les parties où la personne peut écrire elle-même ce qu'elle veut qu'on retienne. */
+export const PARTIES_A_ECRIRE = ["profil", "preference"];
+export const LONGUEUR_MAX = 300;
+
+/**
+ * Une erreur de la mémoire, en mots : ni « wikichat » (le nom du service qui la tient),
+ * ni un code brut seul.
+ */
+export function messageDeLaMemoire(brut) {
+  const t = String(brut || "").trim();
+  if (!t) return "";
+  const code = /HTTP\s*(\d{3})/i.exec(t)?.[1];
+  if (/wikichat/i.test(t) && code) {
+    return `La mémoire ne répond pas pour l’instant (erreur ${code}). Réessayez dans un moment.`;
+  }
+  return t.replace(/wikichat/gi, "la mémoire");
+}
+
 function bouton(libelle, classe, onClick) {
   const b = document.createElement("button");
   b.type = "button";
@@ -86,6 +104,42 @@ function ligne(el, m, actions, maintenant) {
   return li;
 }
 
+/** Écrire soi-même ce qu'on veut qu'on retienne : une ligne, 300 signes au plus. */
+function formulaireAjout(m, actions, partie) {
+  const form = document.createElement("form");
+  form.className = "memoire-ajout";
+  const etiquette = document.createElement("label");
+  etiquette.setAttribute("for", "memoire-ajout-texte");
+  etiquette.textContent = partie.type === "profil" ? "Ce qu'il faut savoir de vous" : "Une préférence à retenir";
+  const champ = document.createElement("input");
+  champ.type = "text";
+  champ.id = "memoire-ajout-texte";
+  champ.className = "memoire-champ";
+  champ.maxLength = LONGUEUR_MAX;
+  champ.value = m.ajout?.texte || "";
+  champ.addEventListener("input", () => {
+    m.ajout.texte = champ.value;
+  });
+  form.appendChild(etiquette);
+  form.appendChild(champ);
+  // Ouvert par un geste, le formulaire prend le focus une fois ; un rendu de plus ne le reprend pas.
+  if (m.ajout?.focus) {
+    m.ajout.focus = false;
+    queueMicrotask(() => champ.focus());
+  }
+  const ok = document.createElement("button");
+  ok.type = "submit";
+  ok.className = "primary btn-sm";
+  ok.textContent = "Retenir";
+  form.appendChild(ok);
+  form.appendChild(bouton("Annuler", "ghost btn-sm", () => actions.fermerAjout()));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    actions.ajouter(partie.type, m.ajout?.texte ?? champ.value);
+  });
+  return form;
+}
+
 /**
  * L'écran « Ma mémoire ». `actions` : `charger()`, `editer(id|null)`,
  * `corriger(id, texte)`, `demanderOubli(id|null)`, `oublier(id)`, `voirAValider()`.
@@ -110,8 +164,11 @@ export function rendreMemoire(corps, state, actions, { maintenant } = {}) {
   if (m.erreur) {
     const p = document.createElement("p");
     p.className = "agent-form-error";
-    p.textContent = m.erreur;
+    p.setAttribute("role", "alert");
+    p.textContent = messageDeLaMemoire(m.erreur);
     corps.appendChild(p);
+    p.appendChild(document.createTextNode(" "));
+    p.appendChild(bouton("Réessayer", "ghost btn-sm", () => actions.charger()));
   }
   if (!m.charge) {
     const p = document.createElement("p");
@@ -136,9 +193,16 @@ export function rendreMemoire(corps, state, actions, { maintenant } = {}) {
     const section = document.createElement("section");
     section.className = "memoire-partie";
     section.dataset.type = partie.type;
+    const entete = document.createElement("div");
+    entete.className = "memoire-partie-tete";
     const h3 = document.createElement("h3");
     h3.textContent = partie.titre;
-    section.appendChild(h3);
+    entete.appendChild(h3);
+    if (actions.ajouter && PARTIES_A_ECRIRE.includes(partie.type) && m.ajout?.type !== partie.type) {
+      entete.appendChild(bouton("Ajouter", "ghost btn-sm", () => actions.ouvrirAjout(partie.type)));
+    }
+    section.appendChild(entete);
+    if (m.ajout?.type === partie.type) section.appendChild(formulaireAjout(m, actions, partie));
     const siens = elements.filter((e) => e.type === partie.type);
     if (!siens.length) {
       const p = document.createElement("p");
@@ -190,16 +254,22 @@ export function createMemoireActions({ state, api, render, naviguer }) {
 
   async function geste(nom, args) {
     const etat = m();
+    let refus = "";
     try {
       await api.executerCommande(nom, args);
       etat.erreur = "";
     } catch (err) {
-      etat.erreur = err?.message || String(err);
+      refus = err?.message || String(err);
     }
     etat.enEdition = null;
     etat.brouillon = null;
     etat.aOublier = null;
     await charger();
+    // La relecture efface les erreurs : le refus du geste, lui, doit rester lisible.
+    if (refus) {
+      etat.erreur = refus;
+      render();
+    }
   }
 
   return {
@@ -228,6 +298,27 @@ export function createMemoireActions({ state, api, render, naviguer }) {
     },
     oublier(id) {
       return geste("atelier_memoire_oublier", { id });
+    },
+    ouvrirAjout(type) {
+      const etat = m();
+      etat.ajout = { type, texte: "", focus: true };
+      etat.enEdition = null;
+      etat.aOublier = null;
+      render();
+    },
+    fermerAjout() {
+      m().ajout = null;
+      render();
+    },
+    ajouter(type, texte) {
+      const propre = String(texte || "").trim();
+      if (!propre) {
+        m().erreur = "Écrivez ce qu’il faut retenir.";
+        render();
+        return Promise.resolve();
+      }
+      m().ajout = null;
+      return geste("atelier_memoire_retenir", { type, texte: propre });
     },
     voirAValider() {
       if (naviguer) naviguer("a-valider");

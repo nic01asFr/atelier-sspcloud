@@ -118,8 +118,7 @@ async function attendre() {
   porte(texte(casse), "manifeste invalide", "un manifeste faux se voit");
   porte(texte(casse), "<b>port</b>", "l'erreur est du texte, balises comprises");
   egal(casse.querySelectorAll("b").length, 0, "l'erreur ne crée pas d'élément");
-  const ouvrirCasse = boutonNomme(casse, "Ouvrir");
-  verifier(ouvrirCasse && ouvrirCasse.hasAttribute("disabled"), "un manifeste faux ne s'ouvre pas");
+  verifier(!boutonNomme(casse, "Ouvrir") && !boutonNomme(casse, "Démarrer") && !boutonNomme(casse, "Montrer"), "un manifeste faux n'offre ni d'ouvrir, ni de démarrer, ni de montrer");
   egal(boutonNomme(casse, "Démarrer"), undefined, "ni ne se démarre");
 }
 

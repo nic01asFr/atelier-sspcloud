@@ -130,7 +130,7 @@
 
 .variante-obsolete .btn-sm,
 .variante-obsolete .primary.btn-sm {
-  min-height: 40px;
+  min-height: var(--cible);
   padding-inline: 0.9rem;
 }
 

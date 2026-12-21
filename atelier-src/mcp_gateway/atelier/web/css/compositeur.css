@@ -7,6 +7,9 @@
 .compositeur {
   min-width: 0;
   max-width: 100%;
+  /* Le compositeur vit dans une colonne de détail, souvent étroite sur un grand écran : ses mises en page
+     se règlent sur la largeur de sa colonne (`@container`), pas sur celle de la fenêtre. */
+  container-type: inline-size;
 }
 
 /* Un champ masqué par `hidden` doit l'être même quand sa classe fixe un affichage. */
@@ -42,7 +45,7 @@
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-  min-height: 40px;
+  min-height: var(--cible);
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--bordure-champ);
   border-radius: var(--rayon-2);
@@ -56,6 +59,12 @@
   font-family: var(--mono);
   font-size: var(--t-s);
   resize: vertical;
+}
+
+/* Une description se lit comme une phrase, pas comme du code. */
+.compositeur textarea.champ-prose {
+  font-family: inherit;
+  font-size: var(--t-m);
 }
 
 .compositeur input:focus-visible,
@@ -87,7 +96,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--esp-1) var(--esp-2);
-  min-height: 40px;
+  min-height: var(--cible);
   margin: 0 0 var(--esp-2);
 }
 
@@ -101,7 +110,7 @@
 .composition-case > label {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--cible);
   color: var(--texte-1);
   font-size: var(--t-m);
   cursor: pointer;
@@ -116,7 +125,7 @@
 
 .compositeur .ghost.btn-sm,
 .compositeur .primary.btn-sm {
-  min-height: 40px;
+  min-height: var(--cible);
   padding: 0.4rem 0.9rem;
   width: auto;
   margin-top: 0;
@@ -124,7 +133,7 @@
 
 .compositeur .icon-btn {
   min-width: 40px;
-  min-height: 40px;
+  min-height: var(--cible);
   color: var(--texte-2);
 }
 
@@ -136,7 +145,7 @@
 .compositeur .composition-lien {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--cible);
   padding: 0 var(--esp-1);
   font-size: var(--t-s);
 }
@@ -167,9 +176,21 @@
   grid-column: 1 / -1;
 }
 
+/* Les champs prennent toute la largeur de la colonne ; la case et le bouton restent
+   ensemble sur la ligne du dessous. Réglé sur la largeur de la colonne du compositeur : dans une colonne de
+   détail de 36 rem sur un écran de 1280 px, trois champs côte à côte ne tenaient plus (étiquettes coupées en
+   « Descriptio / n de l'entrée », champs de 4 caractères). */
+@container (max-width: 44rem) {
+  .composition-entree-ligne {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .composition-entree-ligne > .composition-champ {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 760px) {
-  /* Les champs prennent toute la largeur ; la case et le bouton restent
-     ensemble sur la ligne du dessous. */
   .composition-entree-ligne {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -282,7 +303,7 @@
 .composition-reglages > summary {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--cible);
   padding: 0 var(--esp-3);
   color: var(--texte-2);
   font-size: var(--t-s);
@@ -428,7 +449,7 @@
 .composition-essai-resultat > summary {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--cible);
   cursor: pointer;
   color: var(--texte-2);
 }

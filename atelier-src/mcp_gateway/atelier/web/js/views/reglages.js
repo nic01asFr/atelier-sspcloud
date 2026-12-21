@@ -143,7 +143,10 @@ function carte(f, r, actions) {
   if (f.modeles.length) c.appendChild(listeDesModeles(f));
 
   if (f.source === "sspcloud") {
-    c.appendChild(el("p", "reglages-aide", "Le fournisseur de l’Atelier : sa clé se règle à l’installation."));
+    // Le détail dit déjà que la clé se règle à l'installation quand elle manque : ne pas le redire.
+    if (!/se règle à l.installation/.test(detail)) {
+      c.appendChild(el("p", "reglages-aide", "Le fournisseur de l’Atelier : sa clé se règle à l’installation."));
+    }
     return c;
   }
   if (r.cleDe === f.id) {
