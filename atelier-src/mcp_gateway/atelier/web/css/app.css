@@ -7185,20 +7185,23 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   min-width: 0;
 }
 
-/* Les cartes : deux ou trois colonnes sur un bureau, une seule sur un téléphone. */
+/* Les cartes se rangent en colonnes, sans trous sous les plus courtes : trois colonnes sur un
+   bureau, deux sur un écran moyen, une sur un téléphone. Chaque colonne se lit de haut en bas. */
 .fiche-grille {
-  display: grid;
-  grid-auto-flow: dense;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: var(--esp-2);
-  align-items: start;
+  column-width: 19rem;
+  column-gap: var(--esp-2);
 }
 
-/* La configuration a des valeurs longues (mode, liste de connecteurs) : deux colonnes quand il y en a trois. */
-@media (min-width: 1000px) {
-  .fiche-grille > #fiche-configuration-carte {
-    grid-column: span 2;
-  }
+.fiche-grille > .fiche-carte {
+  break-inside: avoid;
+  margin-bottom: var(--esp-2);
+}
+
+/* Sans création, la rangée tient sur une ligne : le titre et son constat côte à côte. */
+.fiche-creations:has(> .fiche-vide) {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: var(--esp-1) var(--esp-3);
 }
 
 .fiche-valeurs {
@@ -7237,7 +7240,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     margin-bottom: var(--esp-2);
   }
 
-  .fiche-grille,
+  .fiche-grille {
+    column-width: auto;
+  }
+
   .fiche-creations-liste {
     grid-template-columns: 1fr;
   }
