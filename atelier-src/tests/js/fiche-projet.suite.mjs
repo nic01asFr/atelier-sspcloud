@@ -30,7 +30,7 @@ verifier(dateLisible("2026-12-20T10:00:00+00:00").includes("2026"), "une date se
     conversations,
     mode: { mode: "acceptEdits", effectif: "acceptEdits", source: "projet" },
     connecteurs: { connecteurs: [{ id: "atelier", name: "Accès aux outils", active: true }, { id: "x", name: "X", active: false }], heriteDuPool: true },
-    creations: [{ nom: "carte", etat: "en marche" }],
+    creations: [{ nom: "carte", titre: "Carte des écoles", etat: "pret", mode: "serveur", ouvrir: "/v1/apps/atlas/carte/ouvrir" }, { nom: "casse", etat: "invalide", ouvrir: "/x" }],
     actions,
     doc,
   });
@@ -48,7 +48,12 @@ verifier(dateLisible("2026-12-20T10:00:00+00:00").includes("2026"), "une date se
   verifier(f.textContent.includes("Accès aux outils") && !f.textContent.includes(", X"), "seuls les connecteurs actifs sont nommés");
   verifier(f.textContent.includes("tout ce qui est branché"), "un projet qui hérite du pool le dit");
   verifier(f.textContent.includes("(réglé pour ce projet)"), "un mode réglé pour le projet le dit");
-  verifier(f.textContent.includes("carte"), "les créations sont listées");
+  verifier(f.textContent.includes("Carte des écoles"), "une création se nomme par son titre");
+  verifier(f.textContent.includes("serveur · prête"), "son mode et son état se disent en clair");
+  const liens = f.querySelectorAll("a");
+  egal(liens.length, 1, "un lien Ouvrir pour la création ouvrable, aucun pour un manifeste invalide");
+  egal(liens[0].getAttribute("href"), "/v1/apps/atlas/carte/ouvrir", "le lien mène à l'ouverture de la création");
+  verifier(liens[0].getAttribute("aria-label").includes("Carte des écoles"), "le lien dit ce qu'il ouvre");
 }
 {
   const f = construireFiche({ projet: { slug: "vide", title: "" }, conversations: [], mode: null, connecteurs: null, creations: [], actions, doc });

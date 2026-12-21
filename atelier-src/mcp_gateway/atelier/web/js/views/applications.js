@@ -37,6 +37,8 @@ const LIBELLES = {
 // « démarre… » plus de 90 s après une application prête en 1 s (essai du
 // 26/09), puisque la route de démarrage rend la main aussitôt, en
 // `demarrage`, et que rien ne relisait ensuite.
+export const LIBELLES_D_ETAT = LIBELLES;
+
 const TRANSITOIRES = new Set(["demarrage", "redemarrage", "arret"]);
 
 /**
