@@ -76,6 +76,35 @@ que Claude Code lit.
 consignes (`mcp_instructions`) **[lu]** (`MG/profiles.py`, `MG/mcp/instructions.py`). Il lui manque d'être **choisi par
 l'espace** et de pouvoir contenir des commandes `atelier_*`.
 
+## 3 bis. Configurer, pas construire : ce qui est donnée, ce qui est jointure
+
+Les concepts et les briques existent tous. Ce qui reste est de **paramétrer l'ensemble** pour obtenir les comportements voulus, et de
+**poser le moins de code possible**, seulement là où une jointure manque. Le partage :
+
+| C'est de la **configuration** (donnée livrée avec l'Atelier, aucun mécanisme neuf) | Où elle vit |
+|---|---|
+| Les **profils** : libellé, consignes (`mcp_instructions`), méthode d'exposition (`tool_exposure`), méta-outils, services | `atelier-src/mcp/catalog.yaml` (`bundles:`, aujourd'hui un seul, « Atelier ») ; profils personnels en base |
+| Les **variantes** d'outils (un gabarit fixé, un argument caché) | base de la passerelle, par les outils de variantes existants |
+| Les **compositions** : les structures de départ et les recettes (avec étapes `approval`) | base de la passerelle |
+| Les **consignes et le savoir** | `mcp_instructions` des profils, `consignes/socle.md`, section de contexte générée |
+| Le **projet** : profil, pod lié (`deploiement`), connecteurs choisis, drapeau `systeme` | `.atelier/projet.json`, `connecteurs-choisis.json` |
+| Les **droits et modes** par nature de session | `--settings`, `modes_permission.py` (existants) |
+| Les **agents planifiés** | définitions du Pilote et `A/agents_parametres.py` |
+
+| C'est de la **jointure** (le code strictement nécessaire, listé au § 13) | Pourquoi |
+|---|---|
+| un projet désigne un profil, et `profil_effectif` le lit ; le nom entre dans l'empreinte | aujourd'hui seuls `code` et `assistant` existent, figés |
+| des commandes `atelier_*` et des compositions dans la liste d'un profil restreint | `_restreint` les refuse toutes |
+| la mémorisation du profil dans un run de composition (R1) | une approbation fait perdre le profil |
+| l'octroi Onyxia de niveau 3 | un régime qui n'existe pas |
+| la livraison et l'export (compositions, profils) | les compositions n'ont pas de livraison ; l'instance ne les versionne pas |
+
+**« Conforme » se vérifie par un test, pas par une relecture.** Un **test de conformité** relit la configuration livrée (profils,
+compositions, consignes, projet « Atelier ») et échoue si : un outil nommé n'existe pas ; une commande est utilisée hors de sa classe ;
+un secret ou un motif de jeton y figure ; un profil plus étroit élargit celui dont il hérite ; le socle dépasse 1 300 mots ; un mot de
+l'écran est contredit (le prompt interdit « gabarit » qu'il doit employer) ; une zone protégée est visée par une recette d'agent.
+C'est la garantie que la configuration reste fidèle quand l'Atelier évolue.
+
 ## 4. Ce qui est déjà décidé ailleurs, et que ce document reprend sans le redire
 
 | Décision | Où | Statut |

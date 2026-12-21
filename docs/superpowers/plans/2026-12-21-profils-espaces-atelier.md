@@ -4,6 +4,28 @@
 > **Rien ne se construit avant l'accord de Nicolas sur la note de conception.** Ce plan dit comment, dans quel ordre, avec
 > quelles preuves. `A/` = `atelier-src/mcp_gateway/atelier/`, `MG/` = `atelier-src/mcp_gateway/`, `W/` = `A/web/`.
 
+## Configuration d'abord, jointures ensuite
+
+Ce plan **configure** l'Atelier avec ce qui existe ; le code ne sert qu'aux jointures (note § 3 bis). Deux familles de lots :
+
+| Famille | Lots | Nature |
+|---|---|---|
+| **Jointures** (code minimal, une par lot) | P1, P2 (+ correction R1), l'octroi de P5, la livraison de P3 et l'export de P6 | zone protégée pour la plupart : branches de personne |
+| **Configuration** (données livrées, relues comme du code) | C1 profils, C2 compositions, C3 consignes, C4 projet « Atelier » | `catalog.yaml`, compositions livrées, `mcp_instructions`, `projet.json` |
+| **Conformité** | C0 : le **test de conformité** | écrit d'abord, avant toute configuration |
+
+- **C0 · test de conformité** (avant tout) : relit la configuration livrée et échoue sur un outil inexistant, une classe contournée, un secret, un
+  profil enfant plus large que son parent, un socle au-delà de 1 300 mots, un mot de l'écran contredit, une recette qui vise une zone protégée.
+- **C1 · profils** dans `catalog.yaml` : un par rôle (Assistant, agent code, lecteur, `mainteneur`, …), chacun avec ses consignes, ses méta-outils,
+  ses services ; les profils actuels `code` et `assistant` y sont **décrits sans changer leur comportement**. Dépend de P1/P2 pour être **appliqués**.
+- **C2 · compositions** : les six structures de départ (+ variantes), avec étapes `approval` seulement après la correction R1.
+- **C3 · consignes** : le texte qui dit quoi proposer est **dans les profils et les compositions** (descriptions), compilé dans les contextes ;
+  `socle.md` reste au plafond.
+- **C4 · projet « Atelier »** : sa fiche (`projet.json`, profil `mainteneur`, drapeau `systeme`), sans autre code que la création.
+
+La table des lots P0 à P6 ci-dessous reste le **découpage des jointures** ; C0 à C4 s'intercalent : C0 dès P0, C1 avec P1/P2, C2 avec P3, C3 avec P4,
+C4 avec P5.
+
 ## Bases : sur quoi chaque lot s'appuie
 
 - **P0 à P4, P6** : sur `main` (backend, protégé ou cadré).
