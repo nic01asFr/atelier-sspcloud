@@ -155,15 +155,24 @@ bloque, message dans le fil pour ce qui concerne un tour.
   à droite Échanges, Panneau, VS Code, détails techniques, sans cadre au repos. Sur téléphone
   le retour aux conversations y est un bouton-icône (le libellé reste pour le lecteur d'écran).
   Sur l'accueil, le choix du projet se met à côté du titre.
-- **Le compositeur** : le champ, puis une rangée : pièce jointe, connecteurs (icône prise,
-  libellé « Connecteurs » et nombre de connecteurs actifs), modèle, mode, « Envoyer » à droite.
-  Sur téléphone : pièce jointe, connecteurs et « Envoyer » d'abord, modèle et mode côte à côte
-  dessous ; les sélecteurs coupent leur texte d'une ellipse. Le champ s'appelle « Message… » :
-  il ne nomme aucun produit.
+- **Le compositeur** : le champ, puis une seule rangée de pastilles : pièce jointe, connecteurs
+  (icône prise, libellé « Connecteurs » et nombre de connecteurs actifs), **modèle**, **mode de
+  travail**, « Envoyer » à droite. Le modèle et le mode sont deux pastilles comme « Connecteurs » :
+  une icône, la valeur (« Modèle par défaut », « Défaut du projet » tant que rien n'est choisi, puis
+  le nom du modèle ou du mode), un chevron. Chacune ouvre sa fenêtre de choix. Sur téléphone, les
+  quatre pastilles ne gardent que leur icône (la valeur est dans l'infobulle et le nom du bouton) ;
+  seul « Sans garde-fou » garde son mot. Le champ s'appelle « Message… » : il ne nomme aucun produit.
+- **Les fenêtres de choix** (`ui/menu-de-choix.js`, `ui/reglages-du-message.js`) : un menu commun
+  (flèches, Début, Fin, Échap, clic ailleurs ; le focus va à la valeur courante, et revient à la
+  pastille après un choix). Chaque option a son titre, une ligne qui l'explique, et une coche si c'est
+  la valeur courante. La fenêtre du mode dit ce que fait chaque mode (« Plan : réfléchit et propose, ne
+  modifie rien ») et marque « Sans garde-fou » en rouge ; en pied, « Retenir pour le projet ». Une seule
+  fenêtre est ouverte à la fois ; sur téléphone, c'est une feuille au-dessus de la barre des piliers.
 - **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
-  Le sélecteur groupe par fournisseur (`optgroup` : « Fournisseur de l'Atelier », « Albert API »,
-  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier suit son nom
-  (« qwen3-6-35b-moe · recommandé »). Le défaut se nomme : « qwen3-6-35b-moe · défaut ».
+  La fenêtre du modèle groupe par fournisseur (« Fournisseur de l'Atelier », « Albert API »,
+  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier s'écrit sous son nom
+  (« recommandé »). Le défaut se nomme et dit ce qu'il désigne aujourd'hui : « Modèle par défaut —
+  Aujourd'hui : qwen3-6-35b-moe ».
 
 ## Le fil de conversation
 
@@ -255,6 +264,24 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - Ce qui compte comme « attend la personne » est dit à un seul endroit : `attendLaPersonne` (une question, une approbation, un pod qui demande une décision, une file de GPU dont l'alerte est partie). Une attente qui se règle seule ne remplit pas la file.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
+
+### Le panneau et les applications
+
+Relevé sur un panneau garni (cinq créations dont une cassée, une qui démarre, des bureaux), sur une
+instance locale jetable dont les routes du panneau et des applications sont simulées.
+
+- **Une fiche** (création ou bureau, le même gabarit dans les deux rayons du catalogue) : le nom sur
+  toute la largeur, dessous ce qu'on en sait (l'état en mot dans une pastille, le mode, l'auteur ; pour un
+  bureau : « un par projet », « commun à tous les projets », « commun, ouvre la scène du projet »), puis
+  les gestes. Nom et gestes côte à côte écrasaient le nom dans la colonne étroite.
+- **Un geste qui échoue le dit** : « Démarrage impossible : port 8000 déjà pris » sur la fiche (`role="alert"`),
+  et le bouton se rend. Jusqu'ici l'échec disparaissait sans un mot. « Copier l'URL » dit « Copiée ».
+- **Un manifeste invalide** n'offre ni Ouvrir ni Démarrer ni Montrer ; il dit pourquoi, et garde « Journal ».
+- **Les onglets** : une seule tabulation pour l'ensemble, ← → Début Fin les parcourent en boucle (le focus suit),
+  l'onglet activé reste visible dans la rangée ; « Ouverture de « … »… » se lit tant que la page charge ; cibles de
+  44 px (Replier, « + », croix d'onglet, gestes).
+- **Le fil rétréci par le panneau** : les pastilles du composeur à leur valeur par défaut, et « Connecteurs »,
+  ne gardent que leur icône ; un choix fait se lit encore.
 
 ### Les écrans des compositions
 

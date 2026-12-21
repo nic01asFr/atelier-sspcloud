@@ -42,7 +42,7 @@
 
 import { icone } from "../ui/icones.js";
 import * as S from "../state.js";
-import { rendrePanneauApplications } from "./applications.js";
+import { boutonDeFiche, rendrePanneauApplications } from "./applications.js";
 
 const BAC_A_SABLE =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-same-origin";
@@ -159,6 +159,28 @@ export function titreDeLOnglet(vue, projetDeLaConversation) {
 export function sEpingleAuProjet(vue, projetDeLaConversation) {
   if (!vue || estUnService(vue) || estLeNavigateur(vue)) return false;
   return !vue.projet || !projetDeLaConversation || vue.projet === projetDeLaConversation;
+}
+
+/**
+ * L'onglet où mène une touche de déplacement (← → Début Fin, en boucle), ou
+ * null si la touche ne déplace pas.
+ */
+export function ongletVoisin(vues, idCourant, touche) {
+  const n = (vues || []).length;
+  const i = (vues || []).findIndex((v) => v.id === idCourant);
+  if (n < 2 || i < 0) return null;
+  if (touche === "ArrowRight") return vues[(i + 1) % n];
+  if (touche === "ArrowLeft") return vues[(i - 1 + n) % n];
+  if (touche === "Home") return vues[0];
+  if (touche === "End") return vues[n - 1];
+  return null;
+}
+
+/** Ce qu'un service dit de sa portée : un bureau par projet, un bureau commun qui suit le projet, ou un seul pour tous. */
+export function porteeDuService(fiche) {
+  if (fiche.par_projet) return "un par projet";
+  if (fiche.suit_le_projet) return "commun, ouvre la scène du projet";
+  return "commun à tous les projets";
 }
 
 /** L'état de l'écran d'une conversation (repli si `api` ne le porte pas). */
@@ -313,7 +335,11 @@ export function createPanneauView(ctx) {
     local.erreur = "";
     // Montrée à nouveau après une modification : on la recharge.
     const cadre = iframes.get(vue.id);
-    if (deja && recharger && cadre) cadre.src = adresseDeLaVue(vue);
+    if (deja && recharger && cadre) {
+      cadre.dataset.charge = "1";
+      cadre.src = adresseDeLaVue(vue);
+    }
+    local.defiler = true;
     rendre();
   }
 
@@ -391,6 +417,12 @@ export function createPanneauView(ctx) {
       f.setAttribute("referrerpolicy", "no-referrer");
       f.setAttribute("allow", "clipboard-write; fullscreen");
       f.title = vue.titre || vue.nom;
+      // « Ouverture… » se dit tant que la page n'est pas là : le cadre est vide et opaque.
+      f.dataset.charge = "1";
+      f.addEventListener("load", () => {
+        delete f.dataset.charge;
+        rendre();
+      });
       f.src = adresseDeLaVue(vue);
       iframes.set(vue.id, f);
     }
@@ -454,15 +486,23 @@ export function createPanneauView(ctx) {
           liste.appendChild(el("p", "apps-note", "Aucun connecteur actif ne propose de bureau."));
         }
         for (const f of fiches) {
+          // La même fiche que dans « Créations » : nom, ce qu'on en sait, gestes dessous.
           const ligne = el("div", "apps-ligne");
           ligne.dataset.service = `${f.connecteur}/${f.nom}`;
           ligne.appendChild(el("span", "apps-nom", f.titre || f.nom));
-          ligne.appendChild(el("span", "apps-etat", f.genre === "bureau" ? "bureau" : "éditeur"));
-          const b = bouton("Montrer", "Afficher dans le panneau, à côté du fil", () =>
-            montrer(vueDeService(f, dansLAssistant() ? "" : projetDeLaConversation()), { recharger: false }),
+          const meta = el("span", "apps-meta");
+          meta.appendChild(el("span", "apps-mode", f.genre === "bureau" ? "bureau" : "éditeur"));
+          meta.appendChild(el("span", "apps-auteur", porteeDuService(f)));
+          ligne.appendChild(meta);
+          const gestes = el("span", "apps-gestes");
+          gestes.appendChild(
+            boutonDeFiche(
+              "Montrer",
+              () => montrer(vueDeService(f, dansLAssistant() ? "" : projetDeLaConversation()), { recharger: false }),
+              { desactive: !etat.expose, titre: "Afficher dans le panneau, à côté du fil" },
+            ),
           );
-          if (!etat.expose) b.setAttribute("disabled", "");
-          ligne.appendChild(b);
+          ligne.appendChild(gestes);
           liste.appendChild(ligne);
         }
         zone.replaceChildren(liste);
@@ -589,11 +629,27 @@ export function createPanneauView(ctx) {
         }
         if (v.epingle === "projet") b.classList.add("panneau-onglet-projet");
         if (v.par === "agent") b.classList.add("panneau-onglet-agent");
+        b.dataset.vue = v.id;
+        // Une seule tabulation pour l'ensemble des onglets ; ← → Début Fin les parcourent.
+        b.setAttribute("tabindex", actif ? "0" : "-1");
         b.addEventListener("click", () => {
           local.actif = v.id;
           local.catalogue = false;
           local.erreur = "";
+          local.defiler = true;
           if (estLeNavigateur(v)) local.signal = false;
+          rendre();
+        });
+        b.addEventListener("keydown", (ev) => {
+          const cible = ongletVoisin(local.vues, v.id, ev.key);
+          if (!cible) return;
+          ev.preventDefault();
+          local.actif = cible.id;
+          local.catalogue = false;
+          local.erreur = "";
+          local.defiler = true;
+          local.focusOnglet = cible.id;
+          if (estLeNavigateur(cible)) local.signal = false;
           rendre();
         });
         // Fermer se fait sur l'onglet lui-même, comme partout.
@@ -607,6 +663,15 @@ export function createPanneauView(ctx) {
         return groupe;
       }),
     );
+
+    const ongletActif = [...onglets.querySelectorAll("button")].find((b) => b.getAttribute("aria-selected") === "true");
+    if (local.defiler && ongletActif?.scrollIntoView) ongletActif.scrollIntoView({ inline: "nearest", block: "nearest" });
+    local.defiler = false;
+    if (local.focusOnglet) {
+      const voulu = [...onglets.querySelectorAll("button")].find((b) => b.dataset?.vue === local.focusOnglet);
+      voulu?.focus();
+      local.focusOnglet = null;
+    }
 
     const active = local.vues.find((v) => v.id === local.actif) || null;
     const outils = document.getElementById("panneau-outils");
@@ -624,7 +689,11 @@ export function createPanneauView(ctx) {
       gestes.push(
         bouton("Recharger", estUnService(active) || estLeNavigateur(active) ? "Recharger cet onglet" : "Recharger cette création", () => {
           const f = iframes.get(active.id);
-          if (f) f.src = adresseDeLaVue(active);
+          if (f) {
+            f.dataset.charge = "1";
+            f.src = adresseDeLaVue(active);
+            rendre();
+          }
         }, "ghost panneau-btn", "relancer"),
         bouton("Détacher", "Ouvrir dans un onglet du navigateur", () => detacher(active), "ghost panneau-btn", "detacher"),
       );
@@ -667,6 +736,21 @@ export function createPanneauView(ctx) {
         f.remove();
         iframes.delete(id);
       }
+    }
+    // « Ouverture… » sous les yeux tant que la page de l'onglet affiché charge.
+    const affiche = !montrerCatalogue && iframes.get(local.actif);
+    const attente = corps.querySelector(".panneau-chargement");
+    if (affiche && affiche.dataset.charge === "1") {
+      const vueActive = local.vues.find((v) => v.id === local.actif);
+      const texteAttente = `Ouverture de « ${titreDeLOnglet(vueActive, projetDeLaConversation())} »…`;
+      if (attente) attente.textContent = texteAttente;
+      else {
+        const p = el("p", "panneau-chargement", texteAttente);
+        p.setAttribute("role", "status");
+        corps.appendChild(p);
+      }
+    } else if (attente) {
+      attente.remove();
     }
     const note = document.getElementById("panneau-note");
     note.textContent = local.erreur;
