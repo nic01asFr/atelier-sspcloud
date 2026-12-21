@@ -704,7 +704,7 @@ const BAS_DU_FIL = 1e9;
     const occupe = !!state.busy;
 
     const pm = pastilleDuModele({ modele, catalogue: state.modelsCatalog });
-    poserUnePastille("modele", { texte: pm.texte, titre: pm.titre, visible: sessionReady, occupe, danger: false });
+    poserUnePastille("modele", { texte: pm.texte, titre: pm.titre, visible: sessionReady, occupe, danger: false, defaut: !modele });
     const menuModele = $("composer-modele-menu");
     if (menuModele) {
       const spec = { titre: "Modèle", note: "S'applique aux tours à venir.", groupes: groupesDesModeles(state.modelsCatalog, modele), valeur: modele, pied: [] };
@@ -715,7 +715,7 @@ const BAS_DU_FIL = 1e9;
     }
 
     const pd = pastilleDuMode({ mode, assistant });
-    poserUnePastille("mode", { texte: pd.texte, titre: pd.titre, visible: sessionReady, occupe, danger: pd.danger });
+    poserUnePastille("mode", { texte: pd.texte, titre: pd.titre, visible: sessionReady, occupe, danger: pd.danger, defaut: !mode });
     const menuMode = $("composer-mode-menu");
     if (menuMode) {
       const aUnProjet = !assistant && !!mode;
@@ -738,7 +738,7 @@ const BAS_DU_FIL = 1e9;
   }
 
   /** Le texte, l'infobulle et l'état d'une pastille ; sa fenêtre se ferme si elle disparaît. */
-  function poserUnePastille(cle, { texte, titre, visible, occupe, danger }) {
+  function poserUnePastille(cle, { texte, titre, visible, occupe, danger, defaut }) {
     const bouton = $(`btn-composer-${cle}`);
     if (!bouton) return;
     bouton.hidden = !visible;
@@ -748,6 +748,7 @@ const BAS_DU_FIL = 1e9;
     bouton.title = titre;
     bouton.setAttribute("aria-label", `${cle === "modele" ? "Modèle" : "Mode de travail"} : ${texte}`);
     bouton.classList.toggle("composer-chip-danger", danger);
+    bouton.classList.toggle("composer-chip-defaut", defaut);
     const menu = $(`composer-${cle}-menu`);
     if (menu && (!visible || occupe) && !menu.hidden) {
       menu.hidden = true;

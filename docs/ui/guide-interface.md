@@ -265,6 +265,24 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - On répond là où l'on lit : l'onglet « Réponses attendues » rend la carte de pause des exécutions, avec les gestes du contrôleur des exécutions ; la liste est relue après chaque geste qui la change.
 - Une file qui s'ajoute se branche en trois pièces : sa règle de comptage (`ui/a-traiter.js`), sa lecture (`controllers/a-traiter.js`, une source en panne ne cache pas les autres), son onglet (`views/a-traiter.js`).
 
+### Le panneau et les applications
+
+Relevé sur un panneau garni (cinq créations dont une cassée, une qui démarre, des bureaux), sur une
+instance locale jetable dont les routes du panneau et des applications sont simulées.
+
+- **Une fiche** (création ou bureau, le même gabarit dans les deux rayons du catalogue) : le nom sur
+  toute la largeur, dessous ce qu'on en sait (l'état en mot dans une pastille, le mode, l'auteur ; pour un
+  bureau : « un par projet », « commun à tous les projets », « commun, ouvre la scène du projet »), puis
+  les gestes. Nom et gestes côte à côte écrasaient le nom dans la colonne étroite.
+- **Un geste qui échoue le dit** : « Démarrage impossible : port 8000 déjà pris » sur la fiche (`role="alert"`),
+  et le bouton se rend. Jusqu'ici l'échec disparaissait sans un mot. « Copier l'URL » dit « Copiée ».
+- **Un manifeste invalide** n'offre ni Ouvrir ni Démarrer ni Montrer ; il dit pourquoi, et garde « Journal ».
+- **Les onglets** : une seule tabulation pour l'ensemble, ← → Début Fin les parcourent en boucle (le focus suit),
+  l'onglet activé reste visible dans la rangée ; « Ouverture de « … »… » se lit tant que la page charge ; cibles de
+  44 px (Replier, « + », croix d'onglet, gestes).
+- **Le fil rétréci par le panneau** : les pastilles du composeur à leur valeur par défaut, et « Connecteurs »,
+  ne gardent que leur icône ; un choix fait se lit encore.
+
 ### Les écrans des compositions
 
 - Les états d'une composition que l'écran dit sont ceux que le moteur écrit : `production` (active), `validated` (validée), `temporary` et `draft` (brouillon). Un état que le moteur n'écrit pas ne doit pas avoir de rang à lui ; un état inconnu s'affiche tel quel plutôt que de se perdre.
