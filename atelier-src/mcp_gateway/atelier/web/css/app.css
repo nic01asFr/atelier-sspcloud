@@ -7028,30 +7028,40 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 /* ── La fiche d'un projet ─────────────────────────────────────────────── */
+/* La fiche est une page, pas une conversation : elle ne se range pas dans la colonne de lecture du fil. */
+.thread:has(> .fiche) {
+  padding-inline: var(--esp-3);
+}
+
 .fiche {
   display: flex;
   flex-direction: column;
-  gap: var(--esp-5);
+  gap: var(--esp-2);
   width: 100%;
-  max-width: 52rem;
+  max-width: 72rem;
   margin: 0 auto;
-  padding: var(--esp-5) var(--esp-4);
+  padding: var(--esp-4);
 }
 
 .fiche-tete {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--esp-3);
 }
 
 .fiche-titres {
   display: flex;
-  flex: 1 1 18rem;
-  flex-direction: column;
-  gap: var(--esp-1);
+  flex: 1 1 22rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--esp-3);
   min-width: 0;
+}
+
+.fiche-titres .fiche-titre {
+  flex: 1 0 100%;
 }
 
 .fiche-titre {
@@ -7069,23 +7079,32 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 .fiche-chemin {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 0;
   align-items: baseline;
   gap: var(--esp-2);
+  min-width: 0;
   margin: 0;
   color: var(--texte-2);
   font-size: var(--t-s);
 }
 
+/* Le chemin tient sur une ligne ; l'infobulle le donne en entier. */
 .fiche-chemin code {
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fiche-chemin-libelle {
+  flex: none;
 }
 
 .fiche-section {
   display: flex;
   flex-direction: column;
   gap: var(--esp-2);
-  padding: var(--esp-4);
+  padding: var(--esp-3);
   border: 1px solid var(--kit-bord);
   border-radius: var(--rayon-grand);
   background: var(--kit-surface);
@@ -7093,7 +7112,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 .fiche-section-titre {
   margin: 0;
-  font: 700 var(--t-l) / 1.2 var(--display);
+  font: 700 var(--t-base) / 1.2 var(--display);
 }
 
 .fiche-vide {
@@ -7111,32 +7130,11 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   list-style: none;
 }
 
-.fiche-ligne {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--esp-2);
-  width: 100%;
-  padding: var(--esp-2) var(--esp-3);
-  border: 0;
-  border-radius: var(--rayon-moyen);
-  background: transparent;
-  color: var(--texte-1);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.fiche-ligne:hover {
-  background: var(--kit-surface-2);
-}
-
 .fiche-creation {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--esp-2);
-  padding: var(--esp-2) var(--esp-3);
+  gap: 0 var(--esp-2);
 }
 
 .fiche-ligne-titre {
@@ -7150,10 +7148,63 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   font-size: var(--t-s);
 }
 
+/* Les créations : ce que le projet a produit, en tête, chacune avec un « Ouvrir » franc. */
+.fiche-creations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--kit-accent);
+  border-radius: var(--rayon-grand);
+  background: var(--kit-surface);
+}
+
+.fiche-creations-liste {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-creation-carte {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  padding: var(--esp-1) var(--esp-2) var(--esp-1) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface-2);
+}
+
+.fiche-creation-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Les cartes : deux ou trois colonnes sur un bureau, une seule sur un téléphone. */
+.fiche-grille {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--esp-2);
+  align-items: start;
+}
+
+/* La configuration a des valeurs longues (mode, liste de connecteurs) : deux colonnes quand il y en a trois. */
+@media (min-width: 1000px) {
+  .fiche-grille > #fiche-configuration-carte {
+    grid-column: span 2;
+  }
+}
+
 .fiche-valeurs {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: var(--esp-2) var(--esp-4);
+  gap: var(--esp-1) var(--esp-3);
   margin: 0;
 }
 
@@ -7174,7 +7225,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 @media (max-width: 720px) {
   .fiche {
-    padding: var(--esp-4) var(--esp-3);
+    padding: var(--esp-3);
   }
 
   .fiche-valeurs {
@@ -7184,6 +7235,11 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
   .fiche-valeurs dd {
     margin-bottom: var(--esp-2);
+  }
+
+  .fiche-grille,
+  .fiche-creations-liste {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -7225,9 +7281,21 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 .fiche-ouvrir {
-  margin-left: var(--esp-2);
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-width: var(--cible);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--kit-accent);
+  border-radius: var(--rayon-moyen);
   color: var(--kit-accent);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.fiche-ouvrir:hover {
+  background: var(--kit-accent-fond, var(--surface-2));
 }
 
 /* ── Les profils d'outils (Connecteurs) ───────────────────────────────── */
@@ -8017,7 +8085,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 /* ── La fiche d'un projet : ce qui demande l'attention, puis le dépôt, la structure, les bureaux ── */
 .fiche-attention {
   margin: 0;
-  padding: var(--esp-2) var(--esp-3);
+  padding: var(--esp-1) var(--esp-3);
   border: 1px solid var(--line);
   border-left: 4px solid var(--kit-accent);
   border-radius: var(--rayon-moyen);
