@@ -36,6 +36,7 @@ import { createComposerInputController } from "./controllers/composer-input.js";
 import { createAuthController } from "./controllers/auth.js";
 import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
+import { createFicheProjet } from "./controllers/fiche-projet.js";
 import { createVolet } from "./controllers/volet.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
@@ -100,6 +101,10 @@ function createApp() {
     commitRenameProject: projectActions.commitRename,
   };
 
+  // La fiche d'un projet : la page qu'ouvre un clic sur son nom dans l'arbre.
+  const ficheProjet = createFicheProjet({ state, render, writeQuery, api });
+  treeActions.ouvrirFiche = ficheProjet.ouvrir;
+
   const codeTree = createCodeTreeView({
     state,
     render,
@@ -111,6 +116,7 @@ function createApp() {
   // pouvoir reprendre un fil, ce qui demande d'envoyer, donc de connaître
   // un contrôleur qui n'existe pas encore ici.
   const filActions = {};
+  filActions.ficheProjet = ficheProjet;
   const codeChat = createCodeChatView({
     state,
     render,
@@ -400,6 +406,17 @@ function createApp() {
     navigateView,
   });
   Object.assign(composerMcpHolder, composerMcpCtrl);
+
+  // Les gestes de la fiche d'un projet : une conversation neuve, une conversation ouverte, les connecteurs.
+  filActions.nouvelleConversation = (slug) => {
+    ficheProjet.fermer();
+    sessionActions.newSessionForSlug(slug);
+  };
+  filActions.ouvrirConversation = (id) => {
+    ficheProjet.fermer();
+    sessionActions.selectSession(id);
+  };
+  filActions.choisirLesConnecteurs = () => composerMcpCtrl.onAdvanced();
 
   function bind() {
     $("login-form").addEventListener("submit", auth.onLogin);

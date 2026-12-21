@@ -21,6 +21,7 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
     state.montrerArchives ? "A" : "",
     state.editingProjectSlug || "",
     state.editingSessionId || "",
+    state.ficheProjet || "",
     [...state.expandedSlugs].sort().join(","),
   ];
   const session = (x) =>
@@ -240,14 +241,12 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
 ${project.path} (${project.slug})`;
       titleBtn.classList.toggle("project-archived", !!project.archived);
       titleBtn.classList.toggle("project-systeme", !!project.systeme);
-      titleBtn.addEventListener("click", () => {
-        S.ensureExpanded(state, project.slug);
-        S.setSlug(state, project.slug);
-        // Le clic dans la liste l'emporte sur un choix plus ancien du menu.
-        S.setPendingProjectSlug(state, null);
-        writeQuery();
-        render();
-      });
+      // La fiche ouverte marque son projet : où l'on est se voit dans l'arbre.
+      const surLaFiche = state.ficheProjet === project.slug && !state.sessionId;
+      titleBtn.classList.toggle("active", surLaFiche);
+      if (surLaFiche) titleBtn.setAttribute("aria-current", "page");
+      // Un clic sur le nom d'un projet ouvre sa fiche : le projet est l'objet central.
+      titleBtn.addEventListener("click", () => actions.ouvrirFiche(project.slug));
       titleBtn.addEventListener("dblclick", (e) => {
         e.preventDefault();
         actions.startRenameProject(project);
@@ -266,9 +265,23 @@ ${project.path} (${project.slug})`;
     newSession.setAttribute("aria-label", `Nouvelle conversation dans ${project.title || project.slug}`);
     newSession.addEventListener("click", () => actions.newSessionForSlug(project.slug));
 
+    // Le menu du projet, au clavier et au toucher : le clic droit n'est pas le seul chemin.
+    const plus = document.createElement("button");
+    plus.type = "button";
+    plus.className = "ghost project-menu-btn icon-btn";
+    plus.appendChild(icone("points"));
+    plus.title = "Plus d'actions";
+    plus.setAttribute("aria-label", `Plus d'actions pour ${project.title || project.slug}`);
+    plus.setAttribute("aria-haspopup", "menu");
+    plus.addEventListener("click", () => {
+      const r = plus.getBoundingClientRect();
+      openProjectMenu(r.left, r.bottom, project);
+    });
+
     head.appendChild(chevron);
     head.appendChild(titleBtn);
     head.appendChild(newSession);
+    head.appendChild(plus);
     block.appendChild(head);
 
     if (expanded && project.systeme) block.appendChild(suivi.bloc(project));
@@ -315,6 +328,7 @@ ${project.path} (${project.slug})`;
 
   function openProjectMenu(x, y, project) {
     showContextMenu(state, x, y, [
+      { label: "Ouvrir la fiche du projet", action: () => actions.ouvrirFiche(project.slug) },
       {
         label: "Nouvelle conversation",
         action: () => actions.newSessionForSlug(project.slug),

@@ -6695,3 +6695,493 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     padding: var(--esp-1);
   }
 }
+
+/* ── Le compositeur : une rangée, puis deux sur téléphone ────────────────
+   Pièce jointe et connecteurs à gauche, modèle et mode ensuite, « Envoyer »
+   à droite. Les sélecteurs se partagent la place et coupent leur texte d'une
+   ellipse au lieu de pousser « Envoyer » à la ligne. Sur téléphone : pièce
+   jointe, connecteurs et « Envoyer » sur la première rangée, modèle et mode
+   côte à côte sur la seconde. */
+
+.composer .composer-input-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.composer .composer-input-footer .composer-mode {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(18rem, 100%);
+  margin-left: 0;
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font-size: var(--t-m);
+  text-overflow: ellipsis;
+}
+
+.composer .composer-input-footer .composer-mode.composer-mode-danger {
+  border-color: var(--erreur);
+  color: var(--erreur);
+}
+
+.composer .composer-input-footer .composer-actions {
+  margin-left: auto;
+}
+
+.composer-mcp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  width: auto;
+  padding: 0 var(--esp-3);
+}
+
+.composer-mcp-btn-texte {
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.composer-mode-projet {
+  margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .composer .composer-input-footer {
+    padding: var(--esp-2);
+  }
+
+  .composer-mcp-btn-texte {
+    display: none;
+  }
+
+  .composer-mcp-btn {
+    padding: 0;
+    width: var(--cible);
+  }
+
+  /* Pièce jointe, connecteurs et « Envoyer » ; puis la rupture ; puis les réglages. */
+  .composer .composer-input-footer .composer-actions {
+    order: 1;
+  }
+
+  .composer .composer-input-footer::after {
+    content: "";
+    order: 2;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .composer .composer-input-footer .composer-mode {
+    order: 3;
+    flex: 1 1 0;
+    max-width: none;
+    font-size: var(--t-s);
+  }
+
+  .composer .composer-input-footer .composer-mode-projet {
+    order: 4;
+    flex: 1 0 100%;
+  }
+}
+
+/* ── La barre de la conversation ─────────────────────────────────────────
+   Une rangée de 56 px, comme la barre de l'Atelier : le titre, et sous lui le
+   projet ; à droite les gestes (Échanges, Panneau, VS Code, détails), sans
+   cadre au repos. Sur téléphone, le retour aux conversations s'y loge au lieu
+   d'occuper une rangée à lui seul. Sur l'accueil (pas encore de projet), le
+   choix du projet se met à côté du titre. */
+
+.session-bar {
+  flex-wrap: nowrap;
+  min-height: 56px;
+  padding: 0 var(--esp-4);
+  border-bottom: 1px solid var(--kit-bord);
+  background: var(--kit-surface);
+  gap: var(--esp-3);
+}
+
+.session-bar-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.session-bar-main:has(.session-project-select:not([hidden])) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--esp-3);
+}
+
+.session-bar .session-display-title {
+  max-width: 100%;
+  font: 700 var(--t-l) / 1.25 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.session-bar .session-project {
+  display: block;
+  max-width: 100%;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  line-height: 1.25;
+}
+
+.session-bar .session-project[hidden] {
+  display: none;
+}
+
+.session-bar .session-bar-actions {
+  gap: var(--esp-1);
+}
+
+.session-bar .session-face-link,
+.session-bar button.session-face-link {
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.session-bar .session-face-link:hover,
+.session-bar button.session-face-link:hover {
+  background: var(--kit-surface-2);
+  color: var(--kit-texte);
+}
+
+.session-bar button.session-face-link[aria-expanded="true"] {
+  background: var(--kit-accent-fond);
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .session-bar {
+    padding: 0 var(--esp-2) 0 0;
+    gap: var(--esp-1);
+  }
+
+  /* Le retour est un bouton-icône : le libellé reste pour le lecteur d'écran. */
+  .session-bar .shell-back {
+    flex: none;
+    justify-content: center;
+    width: var(--cible);
+    min-width: var(--cible);
+    margin: 0;
+    padding: 0;
+  }
+
+  .session-bar .shell-back span:not(.icone) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .session-bar .session-project {
+    display: block;
+  }
+
+  .session-bar .session-face-link,
+  .session-bar button.session-face-link {
+    padding: 0 var(--esp-2);
+    font-size: var(--t-s);
+  }
+}
+
+/* ── L'accueil d'une conversation ────────────────────────────────────────
+   Avant le premier message : où ira la conversation, et quelques départs
+   qui remplissent le champ sans l'envoyer. */
+
+.accueil {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--esp-3);
+  max-width: 40rem;
+  margin: auto;
+  padding: var(--esp-6) var(--esp-4);
+  text-align: center;
+}
+
+.accueil-titre {
+  margin: 0;
+  font: 700 var(--t-xl) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.accueil-sous {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.accueil-departs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--esp-2);
+  margin-top: var(--esp-3);
+}
+
+.accueil-depart {
+  min-height: var(--cible);
+  padding: 0 var(--esp-4);
+  border: 1px solid var(--kit-bord-champ);
+  border-radius: 999px;
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+  cursor: pointer;
+}
+
+.accueil-depart:hover {
+  border-color: var(--kit-accent);
+  background: var(--kit-accent-fond);
+}
+
+/* Le choix du projet, sur l'accueil d'une conversation. */
+.accueil-projet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2);
+}
+
+.accueil-projet label {
+  color: var(--texte-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+}
+
+.accueil-projet select {
+  max-width: min(100%, 24rem);
+  padding: 0 var(--esp-3);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+/* ── La fiche d'un projet ─────────────────────────────────────────────── */
+.fiche {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-5);
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--esp-5) var(--esp-4);
+}
+
+.fiche-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.fiche-titres {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  gap: var(--esp-1);
+  min-width: 0;
+}
+
+.fiche-titre {
+  margin: 0;
+  font: 700 var(--t-xl) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.fiche-meta {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-chemin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--esp-2);
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-chemin code {
+  overflow-wrap: anywhere;
+}
+
+.fiche-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-4);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-grand);
+  background: var(--kit-surface);
+}
+
+.fiche-section-titre {
+  margin: 0;
+  font: 700 var(--t-l) / 1.2 var(--display);
+}
+
+.fiche-vide {
+  margin: 0;
+  color: var(--texte-2);
+  font-size: var(--t-m);
+}
+
+.fiche-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  width: 100%;
+  padding: var(--esp-2) var(--esp-3);
+  border: 0;
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fiche-ligne:hover {
+  background: var(--kit-surface-2);
+}
+
+.fiche-creation {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.fiche-ligne-titre {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fiche-ligne-meta {
+  color: var(--texte-2);
+  font-size: var(--t-s);
+}
+
+.fiche-valeurs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--esp-2) var(--esp-4);
+  margin: 0;
+}
+
+.fiche-valeurs dt {
+  color: var(--texte-2);
+  font-weight: 600;
+}
+
+.fiche-valeurs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fiche-gerer {
+  align-self: flex-start;
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .fiche {
+    padding: var(--esp-4) var(--esp-3);
+  }
+
+  .fiche-valeurs {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .fiche-valeurs dd {
+    margin-bottom: var(--esp-2);
+  }
+}
+
+/* ── L'arbre des projets (lot 4) ──────────────────────────────────────── */
+/* Quatre colonnes : repli, nom, nouvelle conversation, menu du projet. */
+.project-head {
+  grid-template-columns: 28px minmax(0, 1fr) 28px 28px;
+}
+
+.project-menu-btn.icon-btn {
+  min-width: 28px;
+  min-height: var(--cible);
+  font-size: 1rem;
+  color: var(--texte-3);
+  opacity: 0;
+}
+
+.project-head:hover .project-menu-btn,
+.project-head:focus-within .project-menu-btn,
+.project-menu-btn[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.project-menu-btn.icon-btn:hover {
+  color: var(--accent);
+}
+
+@media (hover: none) {
+  .project-menu-btn.icon-btn {
+    opacity: 1;
+  }
+}
+
+/* Le projet dont la fiche est ouverte se voit, et ne repose pas que sur la couleur : fond et trait. */
+.project-title.active {
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-accent-fond, var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.fiche-ouvrir {
+  margin-left: var(--esp-2);
+  color: var(--kit-accent);
+  font-weight: 600;
+}
+

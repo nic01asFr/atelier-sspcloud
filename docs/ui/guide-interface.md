@@ -146,6 +146,22 @@ apparaîtra là, en texte courant, alignée à gauche. Chargement de plus de
 en français, jamais un code brut (`causeLisible`) ; bandeau pour ce qui
 bloque, message dans le fil pour ce qui concerne un tour.
 
+## La conversation : barre, compositeur, modèles
+
+- **La barre de la conversation** : une rangée de 56 px. Le titre, et sous lui le projet ;
+  à droite Échanges, Panneau, VS Code, détails techniques, sans cadre au repos. Sur téléphone
+  le retour aux conversations y est un bouton-icône (le libellé reste pour le lecteur d'écran).
+  Sur l'accueil, le choix du projet se met à côté du titre.
+- **Le compositeur** : le champ, puis une rangée : pièce jointe, connecteurs (icône prise,
+  libellé « Connecteurs » et nombre de connecteurs actifs), modèle, mode, « Envoyer » à droite.
+  Sur téléphone : pièce jointe, connecteurs et « Envoyer » d'abord, modèle et mode côte à côte
+  dessous ; les sélecteurs coupent leur texte d'une ellipse. Le champ s'appelle « Message… » :
+  il ne nomme aucun produit.
+- **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
+  Le sélecteur groupe par fournisseur (`optgroup` : « Fournisseur de l'Atelier », « Albert API »,
+  « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier suit son nom
+  (« qwen3-6-35b-moe · recommandé »). Le défaut se nomme : « qwen3-6-35b-moe · défaut ».
+
 ## Le fil de conversation
 
 - Un tour : message de la personne (bulle à droite) ; « Voir les étapes (n) »
@@ -195,3 +211,17 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 Le futur bouton micro (dictée) se place à gauche d'« Envoyer », au gabarit de
 la pièce jointe (`composer-tool-btn`, icône `micro`). L'emplacement est noté
 dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
+
+### L'accueil d'une conversation et la fiche d'un projet
+
+- Sans conversation ouverte ni projet choisi, le fil montre l'accueil (`ui/accueil.js`) : une question, une ligne qui dit où ira la conversation, le choix du projet (libellé « Projet », défaut « Nouveau projet, créé avec votre message »), et des départs qui remplissent le champ sans l'envoyer. Le choix du projet ne se fait plus dans la barre : la barre dit seulement où l'on est.
+- Un clic sur le nom d'un projet dans l'arbre ouvre sa **fiche** (`ui/fiche-projet.js`, lue par `controllers/fiche-projet.js`) : en-tête (nom, marques, dates, dossier, « Nouvelle conversation »), Conversations, Configuration (mode de travail, connecteurs actifs), Créations. Les trois lectures (mode, connecteurs, créations) sont indépendantes ; celle qui échoue se dit « Non lu », les autres s'affichent.
+- La fiche et une conversation ne coexistent pas : ouvrir une conversation (`setSessionId`) efface `state.ficheProjet`. La fiche se relit à chaque ouverture.
+- Pour ajouter une section à la fiche : une donnée de plus dans `construireFiche`, sa lecture dans `lire` du contrôleur, et un cas « vide » et « non lu » dans `fiche-projet.suite.mjs`.
+
+### L'arbre des projets et le menu contextuel
+
+- Le projet dont la fiche est ouverte porte `aria-current="page"` et la classe `active` (fond et trait à gauche : le marquage ne repose pas sur la couleur). `state.ficheProjet` fait partie de l'empreinte de l'arbre : sans cela, le marquage resterait sur l'ancien projet.
+- Chaque rangée de projet a quatre colonnes : repli, nom (ouvre la fiche), nouvelle conversation, « … » (menu du projet). Le « … » n'apparaît qu'au survol ou au focus, toujours au toucher.
+- Tout geste de l'arbre a un équivalent clavier : le menu contextuel (`ui/context-menu.js`) prend le focus, se parcourt aux flèches, Début et Fin, se ferme à Échap (le focus revient au « … » qui l'avait ouvert) ou à Tab. Un nouveau menu passe par `showContextMenu` et n'a rien d'autre à faire pour être conforme.
+- Les créations de la fiche reprennent les libellés d'état du panneau des créations (`LIBELLES_D_ETAT` de `views/applications.js`) : un état se dit de la même façon partout.

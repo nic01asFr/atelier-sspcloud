@@ -197,16 +197,30 @@ export function createComposerInputController(ctx) {
   function remplirLesModeles(select, valeur) {
     chargerLesModeles();
     const options = optionsDuModele(state.modelsCatalog, valeur);
-    const signature = options.map((o) => `${o.value}\u0000${o.label}`).join("\u0001");
+    const signature = options.map((o) => `${o.value}\u0000${o.label}\u0000${o.groupe || ""}`).join("\u0001");
     if (select.dataset.signature !== signature) {
-      select.replaceChildren(
-        ...options.map((o) => {
-          const opt = document.createElement("option");
-          opt.value = o.value;
-          opt.textContent = o.label;
-          return opt;
-        })
-      );
+      // Le défaut et les modèles hors catalogue restent en tête, sans groupe ;
+      // les modèles du catalogue se rangent sous leur fournisseur.
+      const noeuds = [];
+      const groupes = new Map();
+      for (const o of options) {
+        const opt = document.createElement("option");
+        opt.value = o.value;
+        opt.textContent = o.label;
+        if (!o.groupe) {
+          noeuds.push(opt);
+          continue;
+        }
+        let g = groupes.get(o.groupe);
+        if (!g) {
+          g = document.createElement("optgroup");
+          g.label = o.groupe;
+          groupes.set(o.groupe, g);
+          noeuds.push(g);
+        }
+        g.appendChild(opt);
+      }
+      select.replaceChildren(...noeuds);
       select.dataset.signature = signature;
     }
     if (select.value !== valeur) select.value = valeur;
