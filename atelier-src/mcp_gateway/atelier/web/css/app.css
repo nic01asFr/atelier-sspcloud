@@ -4918,7 +4918,7 @@ button:disabled {
 }
 
 .session-row {
-  grid-template-columns: minmax(0, 1fr) 28px;
+  grid-template-columns: minmax(0, 1fr) var(--cible);
   gap: 2px;
 }
 
@@ -6478,12 +6478,14 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 /* ── La coque : la fenêtre commune du design system maison ───────────────
-   Une barre de 56 px (marque, nom, actions) ; un rail de sections à gauche,
-   icône et libellé ; le contenu. Sous 720 px le rail passe en bas, sous le
-   pouce. Cinq piliers (Code, Assistant, Agents, Connecteurs, Mémoire) ;
-   « À valider » et « Moi » (Journal, Réglages, Quitter) sont dans la barre.
-   Même gabarit que la fenêtre d'app de la référence (rail de 72 px, porté à
-   88 px : « Connecteurs » ne tient pas dans 72 px à 14 px). */
+   Une barre de 56 px : la marque, les cinq piliers (Code, Assistant, Agents,
+   Connecteurs, Mémoire), puis « À traiter » et « Moi » (Journal, Réglages,
+   Quitter) ; le contenu prend toute la largeur dessous. Les piliers étaient un
+   rail de 88 px à gauche : la barre libère cette colonne pour le travail.
+   Quand la fenêtre se resserre, les piliers inactifs ne gardent que leur icône
+   (leur nom reste en infobulle et pour les lecteurs d'écran), puis la marque
+   perd son nom. Sous 720 px ils passent en bas, sous le pouce, avec tous leurs
+   libellés. */
 
 .app-shell-head {
   flex: 0 0 auto;
@@ -6551,25 +6553,29 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 .app-nav {
   display: flex;
-  flex: none;
-  flex-direction: column;
+  flex: 1 1 auto;
+  flex-direction: row;
   flex-wrap: nowrap;
+  align-items: center;
   gap: var(--esp-1);
-  width: 88px;
-  padding: var(--esp-2) var(--esp-1);
-  border-right: 1px solid var(--kit-bord);
-  background: var(--kit-surface);
+  min-width: 0;
+  padding: 0;
+  margin-left: var(--esp-2);
+  border: 0;
+  background: transparent;
 }
 
 .app-nav .nav-tab {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  padding: var(--esp-2) 0;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  padding: 0 var(--esp-3);
   border: 0;
   border-radius: var(--rayon-moyen);
   color: var(--texte-2);
-  font-size: var(--t-s);
+  font-size: var(--t-m);
   font-weight: 500;
   line-height: 1.2;
   box-shadow: none;
@@ -6587,7 +6593,30 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 }
 
 .app-nav .icone {
-  font-size: 22px;
+  font-size: 20px;
+}
+
+/* Fenêtre resserrée : seul le pilier actif garde son nom. */
+@media (max-width: 1100px) and (min-width: 721px) {
+  .app-nav .nav-tab:not([aria-current="page"]) .nav-lib {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app-nav .nav-tab:not([aria-current="page"]) {
+    padding: 0;
+    min-width: var(--cible);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .shell-brand-row .brand-sm {
+    display: none;
+  }
 }
 
 .nav-tab-a-valider,
@@ -6674,25 +6703,34 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
     gap: var(--esp-2);
   }
 
-  /* Le rail passe sous le contenu : cinq sections, tous les libellés visibles. */
-  .hub-corps {
-    flex-direction: column;
-  }
-
+  /* Les piliers passent en bas, sous le pouce : cinq sections, tous les
+     libellés visibles. La barre est fixe ; le contenu lui laisse sa hauteur. */
   .app-nav {
-    flex-direction: row;
-    order: 2;
-    width: auto;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    margin: 0;
     padding: 2px var(--esp-1) max(2px, env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--kit-bord);
-    border-right: 0;
+    background: var(--kit-surface);
+  }
+
+  .hub-corps {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   }
 
   .app-nav .nav-tab {
-    flex: 1 1 auto;
+    display: grid;
+    flex: 1 1 0;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
     min-width: var(--cible);
     min-height: 56px;
     padding: var(--esp-1);
+    font-size: var(--t-s);
   }
 }
 

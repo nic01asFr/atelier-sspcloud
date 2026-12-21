@@ -74,16 +74,19 @@ général de `app.css`.
 ## La coque
 
 La coque suit la **fenêtre commune** du design system (fenêtre d'app de la
-référence) : une barre de 56 px, un rail de sections à gauche, le contenu.
+référence) : une barre de 56 px qui porte aussi les sections, le contenu dessous
+sur toute la largeur.
 
 - **La barre** : le bouton du panneau de gauche, la marque (quatre carrés) et
-  « Atelier », puis à droite « À valider » avec son badge, Affichage (thème), la
-  cloche (notifications) et le menu « Moi » (Journal, Réglages, Quitter).
-- **Le rail** (`#app-nav`, 88 px au lieu des 72 px de la référence : « Connecteurs »
-  ne tient pas dans 72 px à 14 px) : les **cinq piliers** Code, Assistant, Agents,
-  Connecteurs, Mémoire, icône au-dessus du libellé, `aria-current="page"` sur le
-  pilier ouvert. Avec « Ouvrir l'Atelier sur l'Assistant », Assistant passe devant et
-  Code devient « Projets ».
+  « Atelier », les **cinq piliers**, puis à droite « À traiter » avec son badge,
+  Affichage (thème), la cloche (notifications) et le menu « Moi » (Journal,
+  Réglages, Quitter).
+- **Les piliers** (`#app-nav`, dans la barre ; c'était un rail de 88 px à gauche,
+  rendu au contenu) : Code, Assistant, Agents, Connecteurs, Mémoire, icône à côté du
+  libellé, `aria-current="page"` sur le pilier ouvert. Sous 1 100 px, seul le pilier
+  ouvert garde son nom (les autres : icône, nom en infobulle et pour les lecteurs
+  d'écran) ; sous 900 px, la marque perd aussi son nom. Avec « Ouvrir l'Atelier sur
+  l'Assistant », Assistant passe devant et Code devient « Projets ».
 - Huit vues, toutes joignables ; `data-view` marque ce qui y mène. Thème et
   notifications rejoindront Réglages quand celui-ci sera en sections.
 
@@ -92,9 +95,9 @@ de gauche ; le bouton de l'en-tête la replie et la déplie, et le choix est ret
 sur l'appareil (`localStorage`, `atelier.volet-replie`) : il tient à la taille
 de l'écran, pas à la personne. Le bouton n'est montré que là où la colonne existe.
 
-**Téléphone (≤ 720 px).** Le rail passe sous le contenu, cinq sections dont tous les
-libellés restent visibles (chacune prend la place du sien, 56 px de haut) ;
-« À valider », la cloche, le thème et « Moi » restent en haut. La colonne de
+**Téléphone (≤ 720 px).** Les piliers passent en barre fixe sous le contenu, cinq
+sections dont tous les libellés restent visibles (chacune prend la place du sien,
+56 px de haut) ; « À traiter », la cloche, le thème et « Moi » restent en haut. La colonne de
 gauche est déjà une page (liste, puis détail) : pas de bouton de repli.
 
 ## Composants
@@ -201,7 +204,7 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 - De 721 à 1280 px avec le panneau ouvert : la liste des conversations se
   retire, fil et panneau se partagent l'écran ; tout niveau accepte de se
   réduire (`min-width: 0`).
-- Téléphone (≤ 720 px) : rail en bas ; bascule liste / détail ;
+- Téléphone (≤ 720 px) : piliers en barre fixe en bas ; bascule liste / détail ;
   le panneau en feuille plein écran.
 - Panneau de gauche replié (≥ 721 px) : la page prend toute la largeur ; avec le
   panneau d'applications ouvert, le fil et lui se partagent l'écran.
