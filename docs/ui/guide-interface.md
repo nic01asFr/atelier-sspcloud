@@ -159,15 +159,34 @@ bloque, message dans le fil pour ce qui concerne un tour.
   (icône prise, libellé « Connecteurs » et nombre de connecteurs actifs), **modèle**, **mode de
   travail**, « Envoyer » à droite. Le modèle et le mode sont deux pastilles comme « Connecteurs » :
   une icône, la valeur (« Modèle par défaut », « Défaut du projet » tant que rien n'est choisi, puis
-  le nom du modèle ou du mode), un chevron. Chacune ouvre sa fenêtre de choix. Sur téléphone, les
-  quatre pastilles ne gardent que leur icône (la valeur est dans l'infobulle et le nom du bouton) ;
-  seul « Sans garde-fou » garde son mot. Le champ s'appelle « Message… » : il ne nomme aucun produit.
+  le nom du modèle ou du mode), un chevron. Chacune ouvre sa fenêtre de choix. **Quand la rangée
+  ne tient plus sur une ligne**, « Modèle par défaut » et « Défaut du projet » ne gardent que leur
+  icône (44 px) ; « Connecteurs » garde son libellé, et un choix fait (autre qu'un défaut) se lit
+  encore. La règle est une requête de conteneur sur le pied du compositeur (`container-name:
+  composer-pied`, seuil 730 px de contenu : la rangée complète en fait 707), pas une détection
+  de retour à la ligne en JS. Elle ne vaut qu'au-dessus de 720 px : un conteneur ancrerait la
+  fenêtre de choix du téléphone (`position: fixed`) à son pied. Sur téléphone, les deux pastilles
+  gardent leur icône ; « Connecteurs » aussi, mais seulement sous 480 px, où la rangée se couperait.
+  Le nom du bouton (`aria-label` « Modèle : Modèle par défaut ») et son infobulle disent la valeur
+  même quand le libellé est masqué, et la fenêtre la coche. « Sans garde-fou » garde toujours son
+  mot. Le champ s'appelle « Message… » : il ne nomme aucun produit. Suite : `composeur-pastilles.suite.mjs`.
 - **Les fenêtres de choix** (`ui/menu-de-choix.js`, `ui/reglages-du-message.js`) : un menu commun
   (flèches, Début, Fin, Échap, clic ailleurs ; le focus va à la valeur courante, et revient à la
-  pastille après un choix). Chaque option a son titre, une ligne qui l'explique, et une coche si c'est
+  pastille après un choix). À partir de 8 options (`SEUIL_DE_RECHERCHE`), un champ « Chercher un
+  modèle » ouvre la fenêtre (le focus y va au pointeur fin, sinon à la valeur courante) : il filtre
+  sur le titre, la ligne d'aide et le fournisseur, sans casse ni accents, tous les mots devant se
+  retrouver ; Entrée choisit la première option restante, les flèches sautent les options masquées,
+  « Aucun modèle ne correspond. » le dit quand rien ne reste. Un menu qui passe `recherche` (le
+  choix du modèle) en reçoit un ; celui du mode, de quatre options, n'en a pas. Chaque option a son titre, une ligne qui l'explique, et une coche si c'est
   la valeur courante. La fenêtre du mode dit ce que fait chaque mode (« Plan : réfléchit et propose, ne
   modifie rien ») et marque « Sans garde-fou » en rouge ; en pied, « Retenir pour le projet ». Une seule
   fenêtre est ouverte à la fois ; sur téléphone, c'est une feuille au-dessus de la barre des piliers.
+- **L'auteur d'un message** (`ui/auteur-du-message.js`) : au début d'une réponse de l'agent, le nom
+  du modèle (« Claude », ou le nom court du modèle de la conversation) se lit au-dessus du texte ;
+  les messages qui suivent sans interruption de la personne ne le répètent pas (leur nom reste pour
+  le lecteur d'écran). Les rôles « outil » et « système » ne coupent pas une réponse. Le bloc de
+  code du fil prend le même fond léger que son bandeau de langage (`--code-fond`), non plus le gris
+  appuyé.
 - **Les noms de modèle** (`ui/choix-du-modele.js`) : le nom, jamais « fournisseur · nom » collés.
   La fenêtre du modèle groupe par fournisseur (« Fournisseur de l'Atelier », « Albert API »,
   « Compte Claude », un fournisseur ajouté…) ; le rôle d'un modèle de l'Atelier s'écrit sous son nom
@@ -231,7 +250,8 @@ dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
 - **Avec un projet choisi** : les départs d'un projet, qui remplissent le champ sans l'envoyer ; aucun s'il vient d'être créé depuis une structure (son premier message est déjà là).
 - Grist, QGIS et Blender n'ont pas de gabarit à eux côté service (application, donnees, service-mcp, document, vide) : leurs cartes prennent le plus proche et leur connecteur, et le premier message oriente l'agent. Ajouter une structure : une entrée dans `STRUCTURES` (et un gabarit du service), rien d'autre.
 - Pour voir l'accueil garni sans toucher à l'Atelier déployé : instance locale jetable, `/v1/github` et `/v1/github/depots` simulés dans la page.
-- Un clic sur le nom d'un projet dans l'arbre ouvre sa **fiche** (`ui/fiche-projet.js`, lue par `controllers/fiche-projet.js`) : en-tête (nom, marques, dates, dossier, « Nouvelle conversation »), Conversations, Configuration (mode de travail, connecteurs actifs), Créations. Les trois lectures (mode, connecteurs, créations) sont indépendantes ; celle qui échoue se dit « Non lu », les autres s'affichent.
+- Un clic sur le nom d'un projet dans l'arbre ouvre sa **fiche** (`ui/fiche-projet.js`, lue par `controllers/fiche-projet.js`) : en-tête (nom, marques, dates, dossier, « Nouvelle conversation »), Conversations, Configuration (mode de travail, connecteurs actifs), Créations. Les lectures (mode, connecteurs, créations, puis dépôt, carte du projet et catalogue des connecteurs) sont indépendantes ; celle qui échoue se dit « Non lu », les autres s'affichent.
+- **Ce que la fiche dit en plus, sans route nouvelle** (`ui/fiche-details.js`, fonctions pures ; lectures dans `controllers/fiche-projet.js`) : « À traiter : n alertes · n propositions à valider » sous l'en-tête quand il y en a ; **Dépôt** (branche, enregistrements, fichiers modifiés non enregistrés, dépôt distant, d'après `GET /v1/projects/<slug>/git` dont l'adresse du distant est déjà privée de ses secrets) ; **Structure et déploiement** (structure appliquée, pod Onyxia, service, GPU déclarés, d'après `atelier_carte` forme `projet`) ; **Bureaux et pages** (les vues déclarées par les connecteurs actifs du projet, ou par tout le catalogue si le projet hérite du pool) ; **Projets liés** (relation, proche, mêmes connecteurs). Suites : `fiche-projet-details` et `fiche-projet-lecture`. Pas encore sur la fiche, faute de lecture existante : le dépôt GitHub du projet côté wikichat (forme inconnue), l'état du GPU.
 - La fiche et une conversation ne coexistent pas : ouvrir une conversation (`setSessionId`) efface `state.ficheProjet`. La fiche se relit à chaque ouverture.
 - Pour ajouter une section à la fiche : une donnée de plus dans `construireFiche`, sa lecture dans `lire` du contrôleur, et un cas « vide » et « non lu » dans `fiche-projet.suite.mjs`.
 

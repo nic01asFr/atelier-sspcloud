@@ -153,7 +153,11 @@ export function lireVersions(chartDir = CHART_DIR) {
 /** Les vues de l'interface, lues dans les onglets de son index.html. */
 export function lireVues(webDir = WEB_DIR) {
   const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
-  const vues = [...html.matchAll(/class="nav-tab[^"]*"\s+data-view="[^"]+">([^<]+)</g)].map((m) => m[1].trim());
+  // Les vues sont les boutons à `data-view` de la navigation, de la zone d'actions et du menu « Moi ». Leur libellé est le texte
+  // du bouton, sans ses icônes ni son badge.
+  const vues = [...html.matchAll(/<button\b[^>]*\bdata-view="[^"]+"[^>]*>([\s\S]*?)<\/button>/g)]
+    .map((m) => m[1].replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
   if (!vues.length) throw new Error("aucune vue trouvée dans web/index.html");
   return vues;
 }
