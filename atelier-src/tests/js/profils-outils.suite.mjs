@@ -43,7 +43,7 @@ const perso = { kind: "custom", id: "carto", label: "Cartographie", description:
   const btn = (t) => f.querySelectorAll("button").find((b) => b.textContent === t);
   verifier(f.textContent.includes("QGIS"), "la fiche nomme les connecteurs");
   verifier(f.textContent.includes("Limité à 2 outils"), "la limite d'outils se dit, en lecture");
-  verifier(f.textContent.includes("règle le profil de l'interface") && f.textContent.includes("gateway_use_profile"), "la fiche dit ce que « Activer » règle : l'interface, pas les clients distants, qui choisissent le leur");
+  verifier(f.textContent.includes("règle le profil de l'interface") && f.textContent.includes("par sa définition"), "la fiche dit ce que « Activer » règle : l'interface, pas les clients distants ; un agent le reçoit par sa définition");
   btn("Activer ce profil").click();
   btn("Modifier").click();
   btn("Supprimer").click();

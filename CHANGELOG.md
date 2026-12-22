@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un agent porte un profil.** `atelier_agent_creer` et `atelier_agent_modifier` acceptent `profils` (des boîtes
+  à outils de la passerelle). À chaque lancement, ce que le profil ne donne pas est retiré à l'agent
+  (`permissions.deny`), y compris la porte vers tous les outils (`gateway_call_tool`). Sans profil, rien ne change.
+  La fiche d'un profil ne dit plus qu'un client distant le choisit lui-même.
+
 - **Un client distant peut lier sa session à un profil perso, et la limite d'outils l'atteint.** Essai sur le
   pod : un profil limité à `webtools` et activé laissait un client distant à 421 outils, car
   `gateway_use_profile` réécrivait le profil de l'interface au lieu de lier la session du client. La session se
