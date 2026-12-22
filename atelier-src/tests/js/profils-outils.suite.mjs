@@ -80,6 +80,83 @@ const perso = { kind: "custom", id: "carto", label: "Cartographie", description:
   egal(vu.at(-1), "annuler", "Annuler annule");
 }
 
+// ── Le formulaire, avec les outils : par service, par outil, par composition ──
+const services = [
+  { key: "meta:compositions", group: "Compositions", tools: [{ name: "composition_veille", short: "veille" }, { name: "composition_carte", short: "carte", label: "carte, variante de render" }] },
+  { key: "wikichat", label: "Mémoire", tools: [{ name: "wikichat__recall", short: "recall", description: "Retrouver une note" }, { name: "wikichat__remember", short: "remember" }] },
+  { key: "qgis", label: "QGIS", tools: [{ name: "qgis__lire", short: "lire" }] },
+];
+{
+  const vu = [];
+  const valeurs = { nom: "N", description: "", choisis: new Set(["org:wikichat"]), outils: null };
+  const retour = (nom) => (valeurs.outils = nom);
+  const form = formulaireDeProfil({
+    nouveau: true,
+    valeurs,
+    disponibles,
+    outils: services,
+    actions: {
+      changer() {},
+      basculer: (c) => {
+        vu.push(["service", c]);
+        valeurs.choisis.has(c) ? valeurs.choisis.delete(c) : valeurs.choisis.add(c);
+      },
+      basculerOutil: (n) => {
+        vu.push(["outil", n]);
+        valeurs.outils = new Set(["wikichat__remember", "composition_veille", "composition_carte"]);
+      },
+      reglerService: (noms, coche) => vu.push(["service-tout", noms, coche]),
+      enregistrer() {},
+      annuler() {},
+    },
+    doc,
+  });
+  const outil = (nom) => form.querySelectorAll("input").find((i) => i.dataset.outil === nom);
+  verifier(outil("wikichat__recall") && outil("wikichat__remember"), "un connecteur choisi montre ses outils, un par un");
+  const bloc = (cle) => form.querySelectorAll(".profil-outils").find((b) => b.dataset.service === cle);
+  egal(bloc("org:wikichat").hidden, false, "les outils d'un connecteur choisi se voient");
+  egal(bloc("org:qgis").hidden, true, "ceux d'un connecteur non choisi se cachent : rien à cocher pour un service qu'on ne propose pas");
+  verifier(outil("composition_veille") && outil("composition_carte"), "les compositions se cochent aussi, à part");
+  egal(outil("wikichat__recall").checked, true, "sans limite, tout est coché");
+  verifier(form.textContent.includes("Aucune limite"), "l'état « aucune limite » se dit");
+  verifier(form.textContent.includes("2 sur 2"), "le compte d'un service se dit « n sur m »");
+  verifier(form.textContent.includes("carte, variante de render"), "une composition garde son libellé");
+  outil("wikichat__recall").dispatchEvent(new EvenementSimule("change", { bubbles: true }));
+  egal(vu.at(-1), ["outil", "wikichat__recall"], "cocher un outil le dit, par son nom complet");
+  egal(outil("wikichat__recall").checked, false, "l'écran suit la limite que le geste a posée");
+  egal(outil("wikichat__remember").checked, true, "les autres restent cochés");
+  verifier(form.textContent.includes("Limite active") && form.textContent.includes("1 sur 2"), "une limite se dit, avec le compte à jour");
+  verifier(form.textContent.includes("ajouté plus tard"), "et dit ce qui arrive à un outil ajouté plus tard");
+  const tout = form.querySelectorAll("button").filter((b) => b.textContent === "Tout décocher");
+  verifier(tout.length >= 1, "un service offre « Tout décocher »");
+  tout[0].click();
+  egal(vu.at(-1)[0], "service-tout", "« Tout décocher » règle le service entier");
+  egal(vu.at(-1)[2], false, "dans le sens demandé");
+}
+{
+  // Les outils ne sont pas lus : le formulaire reste ce qu'il était et le dit.
+  const form = formulaireDeProfil({
+    nouveau: false,
+    valeurs: { nom: "N", description: "", choisis: new Set(["org:qgis"]), outils: null },
+    disponibles,
+    outils: null,
+    actions: { changer() {}, basculer() {}, enregistrer() {}, annuler() {} },
+    doc,
+  });
+  egal(form.querySelectorAll("input").filter((i) => i.dataset.outil).length, 0, "sans outils lus, rien à cocher un par un");
+  verifier(form.textContent.includes("limite actuelle est conservée"), "et le formulaire dit que la limite actuelle est conservée");
+}
+{
+  // La fiche en lecture : combien d'outils sont proposés, par service et pour les compositions.
+  const profil = { kind: "custom", id: "p", label: "P", org_servers: ["wikichat", "qgis"], registry_servers: [], tool_allowlist: ["wikichat__recall", "composition_veille"], editable: true };
+  const f = ficheDeProfil({ profil, actif: false, disponibles, outils: services, actions: { activer() {}, modifier() {}, supprimer() {} }, doc });
+  verifier(f.textContent.includes("Mémoire") && f.textContent.includes("1 sur 2"), "la fiche dit combien d'outils d'un service sont proposés");
+  verifier(f.textContent.includes("QGIS") && f.textContent.includes("0 sur 1"), "un service dont rien n'est proposé le dit aussi");
+  verifier(f.textContent.includes("Compositions") && f.textContent.includes("1 sur 2"), "et les compositions");
+  const sans = ficheDeProfil({ profil: { ...profil, tool_allowlist: [] }, actif: false, disponibles, outils: services, actions: { activer() {}, modifier() {}, supprimer() {} }, doc });
+  verifier(sans.textContent.includes("Tous les outils"), "sans limite, la fiche dit que tout est proposé");
+}
+
 // ── Le contrôleur, avec une passerelle simulée ──────────────────────────
 function monde() {
   const etat = createState();
@@ -178,6 +255,109 @@ function monde() {
   const avant = m.appels.length;
   await m.ctl.supprimer();
   egal(m.appels.length, avant, "un profil d'organisation ne se supprime pas");
+}
+
+// ── Le contrôleur : la limite d'outils ──────────────────────────────────
+function mondeAvecOutils() {
+  const m = monde();
+  m.etat.mcpOverview = { catalog };
+  m.etat.toolsByService = structuredClone(services);
+  return m;
+}
+{
+  // Créer avec un outil décoché : la limite naît, avec tout le reste de ce que le profil propose.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.ctl.nouveau();
+  m.ctl.changer("nom", "Veille");
+  m.ctl.basculer("org:wikichat");
+  egal(m.etat.profilsOutils.edition.outils, null, "un profil neuf n'a aucune limite");
+  m.ctl.basculerOutil("wikichat__recall");
+  egal([...m.etat.profilsOutils.edition.outils].sort(), ["composition_carte", "composition_veille", "wikichat__remember"], "décocher un outil : le reste de ce que le profil propose reste coché");
+  await m.ctl.enregistrer();
+  const corps = m.appels.at(-1)[1];
+  egal(corps.tool_allowlist.sort(), ["composition_carte", "composition_veille", "wikichat__remember"], "créer envoie la limite, outil par outil");
+}
+{
+  // Décocher une composition : même mécanique.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.ctl.nouveau();
+  m.ctl.changer("nom", "Sans carte");
+  m.ctl.basculer("org:wikichat");
+  m.ctl.basculerOutil("composition_carte");
+  await m.ctl.enregistrer();
+  egal(m.appels.at(-1)[1].tool_allowlist.sort(), ["composition_veille", "wikichat__recall", "wikichat__remember"], "une composition décochée n'est pas proposée");
+}
+{
+  // Sans limite, on envoie une liste vide : c'est ainsi que la passerelle comprend « tout ».
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.ctl.nouveau();
+  m.ctl.changer("nom", "Tout");
+  m.ctl.basculer("org:wikichat");
+  await m.ctl.enregistrer();
+  egal(m.appels.at(-1)[1].tool_allowlist, [], "sans limite : liste vide");
+}
+{
+  // Un service ajouté alors qu'une limite existe est proposé en entier ; retiré, il emporte ses outils.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.ctl.nouveau();
+  m.ctl.changer("nom", "Deux");
+  m.ctl.basculer("org:wikichat");
+  m.ctl.basculerOutil("wikichat__recall");
+  m.ctl.basculer("org:qgis");
+  verifier(m.etat.profilsOutils.edition.outils.has("qgis__lire"), "un service ajouté sous limite est coché en entier");
+  m.ctl.basculer("org:qgis");
+  verifier(!m.etat.profilsOutils.edition.outils.has("qgis__lire"), "un service retiré emporte ses outils");
+}
+{
+  // Régler un service entier d'un geste, puis tout recocher : la limite disparaît.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.ctl.nouveau();
+  m.ctl.changer("nom", "Tout décoché");
+  m.ctl.basculer("org:wikichat");
+  m.ctl.reglerService(["wikichat__recall", "wikichat__remember"], false);
+  egal([...m.etat.profilsOutils.edition.outils].sort(), ["composition_carte", "composition_veille"], "tout décocher un service : seules restent les compositions");
+  m.ctl.reglerService(["wikichat__recall", "wikichat__remember"], true);
+  egal(m.etat.profilsOutils.edition.outils, null, "tout recocher : plus de limite");
+}
+{
+  // Modifier un profil limité : la limite se reprend, et un nom que l'écran ne connaît pas (un agent exposé) est conservé.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.etat.mcpProfiles.custom[0].tool_allowlist = ["qgis__lire", "agent_bati"];
+  m.ctl.selectionner(m.etat.mcpProfiles.custom[0]);
+  m.ctl.modifier();
+  egal([...m.etat.profilsOutils.edition.outils].sort(), ["agent_bati", "qgis__lire"], "modifier reprend la limite du profil");
+  await m.ctl.enregistrer();
+  const corps = m.appels.at(-1)[2];
+  verifier(corps.tool_allowlist.includes("agent_bati"), "un agent exposé en outil, que l'écran ne montre pas, est conservé");
+  verifier(corps.tool_allowlist.includes("qgis__lire"), "et l'outil coché reste");
+}
+{
+  // Recocher tout un profil limité : on envoie [] pour lever la limite.
+  const m = mondeAvecOutils();
+  await m.ctl.charger();
+  m.etat.mcpProfiles.custom[0].tool_allowlist = ["qgis__lire"];
+  m.ctl.selectionner(m.etat.mcpProfiles.custom[0]);
+  m.ctl.modifier();
+  m.ctl.reglerService(["qgis__lire"], true);
+  m.ctl.reglerService(["composition_veille", "composition_carte"], true);
+  await m.ctl.enregistrer();
+  egal(m.appels.at(-1)[2].tool_allowlist, [], "tout recoché : liste vide, la limite est levée");
+}
+{
+  // Outils non lus : la limite du profil n'est pas touchée.
+  const m = monde();
+  await m.ctl.charger();
+  m.etat.mcpProfiles.custom[0].tool_allowlist = ["a", "b"];
+  m.ctl.selectionner(m.etat.mcpProfiles.custom[0]);
+  m.ctl.modifier();
+  await m.ctl.enregistrer();
+  verifier(!("tool_allowlist" in m.appels.at(-1)[2]), "sans outils lus, rien n'est dit de la limite : la passerelle la garde");
 }
 
 bilan("profils-outils");

@@ -13,6 +13,14 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Les profils d'outils se règlent par service, par outil et par composition.** La passerelle savait déjà
+  limiter un profil à une liste d'outils (`tool_allowlist`), mais l'interface ne la montrait qu'en lecture.
+  Le formulaire d'un profil déplie maintenant chaque connecteur choisi en cases d'outils (« Outils : 1 sur 3 »,
+  « Tout cocher », « Tout décocher ») et liste à part les compositions promues. Décocher un outil fait naître la
+  limite, tout recocher la lève ; sous limite, un service ajouté est proposé en entier et un service retiré
+  emporte ses outils ; ce que l'écran ne connaît pas (un agent exposé en outil) est conservé à l'enregistrement.
+  La fiche dit « Mémoire : 1 sur 3 » et « Compositions : 1 sur 3 ». Aucun changement côté passerelle.
+
 - **La fiche d'un projet se range en colonnes.** Avec les vraies données du pod, sur un écran de 769 px de haut,
   la grille laissait des vides sous les cartes courtes et la page défilait de 71 px. Les cartes se rangent
   maintenant en colonnes sans trous (trois sur un bureau, deux sur un écran moyen, une sur un téléphone), et

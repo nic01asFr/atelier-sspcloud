@@ -487,7 +487,8 @@ function renderPageProfil(state, actions) {
 
   // Une page en saisie n'est pas reconstruite par un rendu qui ne change rien :
   // le focus et le curseur du champ resteraient sinon sur un élément disparu.
-  const signature = [state.selectedConnectorId, page.edition ? "edition" : "fiche", page.erreur, page.travail, ctl.estActif(profil) ? 1 : 0].join("|");
+  const outils = Array.isArray(state.toolsByService) && state.toolsByService.length ? state.toolsByService : null;
+  const signature = [state.selectedConnectorId, page.edition ? "edition" : "fiche", page.erreur, page.travail, ctl.estActif(profil) ? 1 : 0, outils ? outils.length : 0].join("|");
   if (page.edition && body.dataset.profilSig === signature && body.querySelector(".profil-form")) return;
   body.dataset.profilSig = signature;
   body.innerHTML = "";
@@ -498,11 +499,14 @@ function renderPageProfil(state, actions) {
         nouveau: !page.edition.id,
         valeurs: page.edition,
         disponibles,
+        outils,
         erreur: page.erreur,
         travail: page.travail,
         actions: {
           changer: ctl.changer,
           basculer: ctl.basculer,
+          basculerOutil: ctl.basculerOutil,
+          reglerService: ctl.reglerService,
           enregistrer: ctl.enregistrer,
           annuler: ctl.annuler,
         },
@@ -522,6 +526,7 @@ function renderPageProfil(state, actions) {
       profil,
       actif: ctl.estActif(profil),
       disponibles,
+      outils,
       erreur: page.erreur,
       travail: page.travail,
       actions: { activer: ctl.activer, modifier: ctl.modifier, supprimer: ctl.supprimer },

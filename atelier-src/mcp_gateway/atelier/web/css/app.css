@@ -7384,6 +7384,61 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   text-align: left;
 }
 
+/* La limite d'outils : sous chaque connecteur choisi, ses outils un par un ; à part, les compositions. */
+.profil-service {
+  display: flex;
+  flex-direction: column;
+}
+
+.profil-outils {
+  margin: 0 0 var(--esp-2) var(--esp-5);
+  padding: var(--esp-1) var(--esp-3);
+  border-left: 3px solid var(--kit-bord);
+}
+
+.profil-outils[hidden] {
+  display: none;
+}
+
+.profil-outils > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  color: var(--texte-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profil-compte {
+  color: var(--texte-1);
+}
+
+.profil-outil {
+  min-height: var(--cible);
+}
+
+.profil-outils-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.profil-limite-etat {
+  margin: 0;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--kit-bord);
+  border-left: 4px solid var(--kit-accent);
+  border-radius: var(--rayon-moyen);
+  background: var(--kit-surface-2);
+  font-size: var(--t-m);
+}
+
+.profil-resume {
+  margin: 0;
+  padding-left: var(--esp-5);
+}
+
 /* ── Le journal, par jour (lot 6) ─────────────────────────────────────── */
 .journal-jour {
   margin-top: var(--esp-4);
