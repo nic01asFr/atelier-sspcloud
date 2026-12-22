@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le résumé d'une compaction ne s'affiche plus dans la conversation** : il y était recopié en entier, en
+  anglais, comme un message. Une ligne dit désormais « Contexte résumé pour continuer. », et une relance
+  répétée de l'Atelier ne s'écrit qu'une fois.
+
 - **La conversation reste en place pendant qu'une réponse s'écrit.** La zone de raisonnement était recréée à
   chaque fragment (défilement remis en haut) et le fil ramenait la personne là où elle n'était plus. Le bas n'est
   suivi que tant qu'on ne l'a pas quitté, un bouton « Aller en bas » le reprend, le raisonnement n'a plus son
