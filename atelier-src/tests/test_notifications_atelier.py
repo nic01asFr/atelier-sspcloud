@@ -588,6 +588,17 @@ def test_la_page_annonce_le_manifeste_et_l_icone(atelier: TestClient) -> None:
     assert "apple-touch-icon" in html and 'name="theme-color"' in html
 
 
+def test_le_favicon_est_la_marque_et_se_charge_avant_la_connexion(atelier: TestClient) -> None:
+    """Un navigateur demande `/favicon.ico` de lui-même, avant toute clé."""
+    ico = atelier.get("/favicon.ico")
+    assert ico.status_code == 200 and ico.content[:4] == b"\x00\x00\x01\x00"
+    svg = atelier.get("/icons/favicon.svg")
+    assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
+    assert svg.text.count("<rect") == 5 and "#D97757" in svg.text
+    html = atelier.get("/").text
+    assert 'href="/icons/favicon.svg"' in html and 'href="/favicon.ico"' in html
+
+
 def test_la_page_a_la_cloche_des_notifications(atelier: TestClient) -> None:
     html = atelier.get("/").text
     assert 'id="btn-notifs"' in html and 'id="notifs"' in html and 'aria-label="Notifications"' in html

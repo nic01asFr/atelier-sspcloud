@@ -18,6 +18,14 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   suivi que tant qu'on ne l'a pas quitté, un bouton « Aller en bas » le reprend, le raisonnement n'a plus son
   propre défilement, et les rendus s'espacent quand ils deviennent coûteux.
 
+- **Les secrets des bureaux restent lisibles après un redémarrage.** Le démarrage appliquait `chmod 600` à tout
+  `.secrets/*`, sous-dossier `apps` compris, qui devenait impossible à traverser ; les fichiers y restaient aussi
+  lisibles par le groupe, donc refusés. Les dossiers gardent maintenant leur traversée et tout est à la personne seule.
+
+- **L'Atelier porte la marque à quatre briques**, avec l'orange d'Anthropic en haut à gauche et trois briques
+  bleues dont une atténuée. La même marque, sur fond blanc, remplace l'ancien « A » des icônes d'onglet et
+  d'application installée, et s'ajoute en favicon (`/favicon.ico` et SVG ; `scripts/generer-icones.py`).
+
 - **Un client distant peut lier sa session à un profil perso, et la limite d'outils l'atteint.** Essai sur le
   pod : un profil limité à `webtools` et activé laissait un client distant à 421 outils, car
   `gateway_use_profile` réécrivait le profil de l'interface au lieu de lier la session du client. La session se

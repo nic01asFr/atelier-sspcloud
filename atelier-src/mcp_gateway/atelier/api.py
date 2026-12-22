@@ -3456,6 +3456,11 @@ def build_app(
             )
 
         icons_dir = WEB_DIR / "icons"
+
+        @app.get("/favicon.ico", include_in_schema=False)
+        def favicon() -> FileResponse:
+            return FileResponse(icons_dir / "favicon.ico", media_type="image/x-icon")
+
         if icons_dir.is_dir():
             app.mount("/icons", StaticFiles(directory=icons_dir), name="atelier-icons")
 

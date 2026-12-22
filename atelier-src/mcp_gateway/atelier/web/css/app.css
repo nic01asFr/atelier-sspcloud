@@ -6537,15 +6537,22 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   flex: none;
 }
 
+/* La marque maison : en haut à gauche la couleur du service (`--marque-coin`,
+   pour l'Atelier l'orange d'Anthropic), trois briques bleues dont la dernière
+   atténuée. Une identité, jamais un état. */
 .marque i {
   width: 7px;
   height: 7px;
   border-radius: 1.5px;
-  background: var(--kit-accent);
+  background: var(--marque-principale, var(--kit-accent));
+}
+
+.marque i:nth-child(1) {
+  background: var(--marque-coin);
 }
 
 .marque i:nth-child(4) {
-  background: var(--kit-alerte);
+  opacity: 0.55;
 }
 
 .entete-actions {
