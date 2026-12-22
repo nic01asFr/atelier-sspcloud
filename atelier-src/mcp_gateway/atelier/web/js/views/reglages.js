@@ -14,7 +14,7 @@
  * jamais « provider » ni « endpoint ».
  */
 
-import { createAbonnementActions, rendreAbonnement } from "./abonnement.js";
+import { createAbonnementActions, relireLesModeles, rendreAbonnement } from "./abonnement.js";
 import { createGithubActions, rendreGithub } from "./github.js";
 import { createSecretsActions, rendreSecrets } from "./secrets.js";
 
@@ -387,6 +387,7 @@ export function createReglagesActions({ state, api, render }) {
     render();
     try {
       await fn();
+      await relireLesModeles(state, api);
       etat.message = succes;
     } catch (err) {
       etat.erreur = err?.message || String(err);
@@ -410,7 +411,11 @@ export function createReglagesActions({ state, api, render }) {
       secrets.charger();
       return lire(false);
     },
-    actualiser: () => lire(true),
+    actualiser: async () => {
+      await lire(true);
+      await relireLesModeles(state, api);
+      render();
+    },
     ouvrirLAjout() {
       const etat = r();
       etat.formulaire = formulaireVide();
