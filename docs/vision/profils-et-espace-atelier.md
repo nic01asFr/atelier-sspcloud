@@ -535,3 +535,12 @@ Ni la passerelle ni les connecteurs ne changent. La preuve est `system/init`, co
 accès et appeler un connecteur sans passer par ses outils. Les noms d'outils de la passerelle et ceux que voit Claude Code
 (`mcp__<serveur>__<outil>`) doivent être mis en correspondance : c'est le premier test du lot A.
 
+**Lot A, réalisé le 22/12.** Le champ `profils` d'un agent est rangé côté Atelier (le Pilote le perdrait) ; la traduction
+est dans `atelier/outils_d_agent.py`, appliquée à chaque tour d'un lancement. Un connecteur porte le nom du service de la
+passerelle : la correspondance est directe. Les outils `gateway_*` du connecteur de l'Atelier sont retirés sauf si le profil
+les donne, sans quoi `gateway_call_tool` appellerait n'importe quel service. Un profil supprimé ne laisse aucun connecteur.
+
+Ce qui n'est pas couvert : une conversation d'agent que la personne poursuit elle-même n'est pas limitée ; un agent limité qui
+garde `atelier_lancer_agent` peut lancer un agent sans profil ; le formulaire de la vue Agents n'a pas encore le champ ; la
+preuve par `system/init` reste à faire sur le pod.
+

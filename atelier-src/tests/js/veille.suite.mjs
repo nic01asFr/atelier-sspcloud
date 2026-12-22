@@ -127,4 +127,31 @@ function veille(extra = {}) {
   );
 }
 
+// ── 5. Le résumé d'une compaction n'est ni un mot de la personne ni un texte à lire ──
+
+{
+  const ligne = (obj) => JSON.stringify(obj);
+  const RESUME = "This session is being continued from a previous conversation that ran out of context. Summary: ...";
+  const RELANCE = "[Atelier] Tu attendais l’accord de la personne pour : Bash. Elle l’a accordé.";
+  const synthetique = (text) => ligne({ type: "user", isSynthetic: true, message: { role: "user", content: [{ type: "text", text }] } });
+  const transcript = [
+    ligne({ type: "user", message: { role: "user", content: "charge les couches" } }),
+    ligne({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "Je charge." }] } }),
+    // Dans le transcrit du CLI.
+    ligne({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: "user", content: RESUME } }),
+    ligne({ type: "assistant", message: { id: "m2", content: [{ type: "text", text: "Je continue." }] } }),
+    // Dans le flux de l'Atelier.
+    synthetique(RESUME),
+    synthetique(RELANCE),
+    synthetique(RELANCE),
+    synthetique(RELANCE),
+  ].join("\n");
+  const messages = messagesFromTranscript(transcript);
+  egal(messages.filter((m) => m.role === "user").length, 1, "le résumé n’est pas une bulle de la personne");
+  const notes = messages.flatMap((m) => m.blocks || []).filter((b) => b.type === "systeme").map((b) => b.text);
+  verifier(notes.every((t) => !t.includes("being continued")), "le résumé interne ne s’affiche pas");
+  egal(notes.filter((t) => t === "Contexte résumé pour continuer.").length, 2, "chaque compaction se dit en une ligne");
+  egal(notes.filter((t) => t.startsWith("Tu attendais")).length, 1, "une relance répétée ne s’écrit qu’une fois");
+}
+
 bilan("veille");

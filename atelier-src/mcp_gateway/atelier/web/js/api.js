@@ -554,6 +554,16 @@ export function messageSysteme(obj) {
   return "";
 }
 
+// Première phrase du résumé que le CLI écrit après une compaction.
+const DEBUT_D_UN_RESUME = "This session is being continued from a previous conversation";
+
+/** Ajoute une note du service, sans répéter celle qui vient d'être écrite. */
+function noter(blocs, texte) {
+  const dernier = blocs[blocs.length - 1];
+  if (dernier?.type === "systeme" && dernier.text === texte) return;
+  blocs.push({ type: "systeme", text: texte });
+}
+
 /** La marque des messages que l'Atelier écrit lui-même (`decisions.MARQUE_DE_L_ATELIER`). */
 const MARQUE_DE_L_ATELIER = "[Atelier]";
 
@@ -699,13 +709,19 @@ export function messagesFromTranscript(transcriptText) {
         }
       }
       const dit = dits.join("\n\n").trim();
-      if (dit && !obj.isMeta && (obj.isSynthetic === true || dit.startsWith(MARQUE_DE_L_ATELIER))) {
+      if (obj.isCompactSummary || dit.startsWith(DEBUT_D_UN_RESUME)) {
+        // Le résumé qu'une compaction réinjecte est une note du modèle à
+        // lui-même : une ligne dit qu'elle a eu lieu, sans la recopier.
+        flushText();
+        flushThink();
+        noter(blocks, "Contexte résumé pour continuer.");
+      } else if (dit && !obj.isMeta && (obj.isSynthetic === true || dit.startsWith(MARQUE_DE_L_ATELIER))) {
         // Un message de l'Atelier (la reprise après une veille) : ni la
         // personne ne l'a tapé, ni une application. Dit comme une note du
         // service, dans la réponse qu'il relance.
         flushText();
         flushThink();
-        blocks.push({ type: "systeme", text: dit.replace(MARQUE_DE_L_ATELIER, "").trim() });
+        noter(blocks, dit.replace(MARQUE_DE_L_ATELIER, "").trim());
       } else if (dit && !obj.isMeta) {
         // Un mot de l'utilisateur clôt la réponse en cours.
         pushAssistant();

@@ -152,6 +152,8 @@ async def preparer_le_lancement(
         "modele": modele,
         "outils": list(definition["outils"]),
     }
+    if propre.get("profils"):
+        demande["profils"] = list(propre["profils"])
     duree_min = propre.get("duree_min")
     if isinstance(duree_min, int):
         demande["plafonds"] = {"duree_s": duree_min * 60}

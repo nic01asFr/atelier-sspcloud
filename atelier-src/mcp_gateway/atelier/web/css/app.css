@@ -5498,8 +5498,7 @@ button.session-face-link[aria-expanded="true"] {
 
 .etape-raisonnement-texte {
   margin: 0;
-  max-height: 22rem;
-  overflow: auto;
+  /* Pas de défilement dans le défilement : le fil seul défile. */
   padding: var(--esp-2) var(--esp-3);
   border-radius: var(--rayon-2);
   background: var(--surface-0);
@@ -8182,4 +8181,31 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   .project-menu-btn.icon-btn {
     min-width: var(--cible-dense);
   }
+}
+
+/* « Aller en bas » : posé au-dessus de la saisie, quand on a quitté le bas du fil. */
+.fil-retour {
+  position: relative;
+  height: 0;
+  z-index: 2;
+}
+
+.fil-retour-bouton {
+  position: absolute;
+  bottom: var(--esp-2);
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: var(--cible);
+  padding: 0 var(--esp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--rayon-4);
+  background: var(--surface-2);
+  color: var(--texte-1);
+  box-shadow: var(--ombre-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fil-retour-bouton[hidden] {
+  display: none;
 }
