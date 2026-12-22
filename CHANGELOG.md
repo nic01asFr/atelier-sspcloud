@@ -14,7 +14,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 ## Version 0.3.0 : publication (non publiée)
 
 - **Le logo de l'Atelier porte l'orange d'Anthropic** sur sa quatrième brique, à la place du rouge d'alerte : la
-  couleur d'un service est une identité, jamais un état.
+  couleur d'un service est une identité, jamais un état. Les icônes d'onglet et d'application installée montrent
+  cette marque à la place de l'ancien « A » (`scripts/generer-icones.py`).
 
 - **Un client distant peut lier sa session à un profil perso, et la limite d'outils l'atteint.** Essai sur le
   pod : un profil limité à `webtools` et activé laissait un client distant à 421 outils, car
