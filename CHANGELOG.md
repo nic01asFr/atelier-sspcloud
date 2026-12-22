@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un agent porte un profil.** `atelier_agent_creer` et `atelier_agent_modifier` acceptent `profils` (des boîtes
+  à outils de la passerelle). À chaque lancement, ce que le profil ne donne pas est retiré à l'agent
+  (`permissions.deny`), y compris la porte vers tous les outils (`gateway_call_tool`). Sans profil, rien ne change.
+  La fiche d'un profil ne dit plus qu'un client distant le choisit lui-même.
+
 - **Les secrets des bureaux restent lisibles après un redémarrage.** Le démarrage appliquait `chmod 600` à tout
   `.secrets/*`, sous-dossier `apps` compris, qui devenait impossible à traverser ; les fichiers y restaient aussi
   lisibles par le groupe, donc refusés. Les dossiers gardent maintenant leur traversée et tout est à la personne seule.

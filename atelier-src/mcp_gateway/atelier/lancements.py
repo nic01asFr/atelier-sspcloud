@@ -59,6 +59,7 @@ from fastapi.responses import JSONResponse
 
 from mcp_gateway.atelier.identite_wikichat import nom_refuse_pour_un_agent
 from mcp_gateway.atelier import projets_aide
+from mcp_gateway.atelier.outils_d_agent import refus_pour_le_dossier
 from mcp_gateway.atelier.commandes.modele import (
     ENGAGEANTE,
     LECTURE,
@@ -237,6 +238,8 @@ class Lancement:
     erreur: str = ""
     message: str = ""
     outils: list[str] = field(default_factory=list)
+    # Les profils perso de l'agent : ce qu'ils ne donnent pas est refusé à chaque tour.
+    profils: list[str] = field(default_factory=list)
     # Supervisé : ses demandes d'autorisation sont posées et son lanceur y répond.
     supervise: bool = False
     # Sur une branche : la copie de travail, la branche, la base et son commit.
@@ -902,6 +905,7 @@ class Lanceur:
                 cree_le=_maintenant(),
                 message=message[: self.EXTRAIT_MAX],
                 outils=outils,
+                profils=[str(p) for p in (demande.get("profils") or [])][:20],
                 supervise=self._supervise(demande, origine),
                 lanceur=_conversation_du(demandeur) or _conversation_du(origine),
                 branche=branche,
@@ -1011,6 +1015,12 @@ class Lanceur:
         etat, texte, erreur, attend = FINI, "", "", ""
         fin: dict[str, Any] = {}
         try:
+            if lancement.profils:
+                fiche_avant = self.store.get(lancement.conversation)
+                dossier = Path(lancement.copie or Path(self.settings.projects_dir) / lancement.projet)
+                regles["deny"] = regles.get("deny", []) + refus_pour_le_dossier(
+                    self.settings, lancement.profils, dossier, getattr(fiche_avant, "kind", "") or "code"
+                )
             resultat = self.store.send(
                 lancement.conversation,
                 message if message is not None else self._avec_la_note_de_supervision(self._consigne(lancement), lancement),
