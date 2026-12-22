@@ -6545,8 +6545,14 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   background: var(--kit-accent);
 }
 
+/* La quatrième brique porte la couleur du service (`--marque-coin`) : pour
+   l'Atelier, l'orange d'Anthropic. Une identité, jamais un état. */
+.marque {
+  --marque-coin: #d97757;
+}
+
 .marque i:nth-child(4) {
-  background: var(--kit-alerte);
+  background: var(--marque-coin);
 }
 
 .entete-actions {
