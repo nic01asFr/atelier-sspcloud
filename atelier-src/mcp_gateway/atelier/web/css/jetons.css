@@ -105,6 +105,8 @@
 :root[data-theme="clair"] {
   color-scheme: light;
 
+  --marque-coin: #d97757;
+
   /* Coloration du code */
   --hl-mot: #1f5fa6;
   --hl-chaine: #2d7a36;
@@ -126,6 +128,8 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="sombre"]) {
     color-scheme: light;
+
+  --marque-coin: #d97757;
 
     /* Coloration du code */
     --hl-mot: #1f5fa6;
