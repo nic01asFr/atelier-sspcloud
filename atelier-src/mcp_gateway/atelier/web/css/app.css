@@ -6828,9 +6828,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   /* Les pastilles du modèle et du mode se réduisent à leur icône : voir plus bas. */
 }
 
-/* « Connecteurs » garde son libellé tant que la rangée tient sur une ligne (la rangée
-   complète : 406 px avec les deux pastilles réduites) ; il ne se réduit à l'icône que
-   sur un petit téléphone, où elle se couperait. */
+/* Sur un petit téléphone, les boutons du pied se resserrent à la taille d'une cible. */
 @media (max-width: 480px) {
   .composer-mcp-btn-texte {
     display: none;
@@ -7590,19 +7588,29 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   max-width: 7rem;
 }
 
-/* Le fil rétréci par le panneau : une pastille à sa valeur par défaut ne garde
-   que son icône (la valeur est dans l'infobulle) ; un choix fait se lit encore. */
-.view-code.panneau-ouvert .composer-chip-defaut {
+/* Au pied du composeur, « Connecteurs » et une pastille à sa valeur par défaut ne
+   montrent que leur icône, à toute largeur : le nom et la valeur sont dans
+   l'infobulle et le nom du bouton, et la fenêtre de choix les coche. Un choix fait
+   (un autre modèle, un autre mode) se lit en toutes lettres. */
+#btn-composer-mcp {
+  min-width: var(--cible);
+  justify-content: center;
+}
+
+#btn-composer-mcp .composer-mcp-btn-texte {
+  display: none;
+}
+
+.composer-chip-defaut {
+  justify-content: center;
   width: var(--cible);
   padding: 0;
 }
 
-.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-texte,
-.view-code.panneau-ouvert .composer-chip-defaut .composer-chip-chevron {
+.composer-chip-defaut .composer-chip-texte,
+.composer-chip-defaut .composer-chip-chevron {
   display: none;
 }
-
-/* « Connecteurs » garde son libellé même panneau ouvert : la rangée complète tient dans 406 px. */
 
 .composer-chip-chevron {
   display: inline-flex;
@@ -8161,35 +8169,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   color: var(--texte-1);
   font-size: var(--t-m);
   font-weight: 600;
-}
-
-/* ── Le pied du composeur : la rangée se coupe, les pastilles par défaut se réduisent ──
-   « Modèle par défaut » et « Défaut du projet » ne gardent que leur icône quand la
-   rangée ne tient plus sur une ligne ; « Connecteurs » garde son libellé, et un choix
-   fait (autre qu'un défaut) se lit encore. Le nom du bouton (aria-label) et son
-   infobulle disent la valeur ; la fenêtre de choix la coche. Seuil mesuré : la rangée
-   complète (pièce jointe 44, Connecteurs 138, Modèle par défaut 202, Défaut du projet 187,
-   Envoyer 104, quatre écarts de 8) tient dans 707 px ; on se réduit un peu avant la coupure.
-   Hors téléphone seulement : sous 720 px la fenêtre de choix est une feuille `position:
-   fixed`, qu'un conteneur ancrerait au pied. Là, la règle du téléphone fait déjà de même. */
-@media (min-width: 721px) {
-  .composer-input-footer {
-    container-type: inline-size;
-    container-name: composer-pied;
-  }
-}
-
-@container composer-pied (max-width: 730px) {
-  .composer-chip-defaut {
-    justify-content: center;
-    width: var(--cible);
-    padding: 0;
-  }
-
-  .composer-chip-defaut .composer-chip-texte,
-  .composer-chip-defaut .composer-chip-chevron {
-    display: none;
-  }
 }
 
 /* ── L'arbre des projets : une liste dense, 32 px au plus bas ──────────────
