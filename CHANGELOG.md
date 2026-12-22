@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Les secrets des bureaux restent lisibles après un redémarrage.** Le démarrage appliquait `chmod 600` à tout
+  `.secrets/*`, sous-dossier `apps` compris, qui devenait impossible à traverser ; les fichiers y restaient aussi
+  lisibles par le groupe, donc refusés. Les dossiers gardent maintenant leur traversée et tout est à la personne seule.
+
 - **Un client distant peut lier sa session à un profil perso, et la limite d'outils l'atteint.** Essai sur le
   pod : un profil limité à `webtools` et activé laissait un client distant à 421 outils, car
   `gateway_use_profile` réécrivait le profil de l'interface au lieu de lier la session du client. La session se
