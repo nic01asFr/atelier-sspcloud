@@ -8,7 +8,17 @@
  */
 
 import * as S from "../state.js";
-import { CLE_NOUVEAU_PROFIL, cleDeProfil } from "../ui/profils-outils.js";
+import { CLE_NOUVEAU_PROFIL, cleDeProfil, connecteursDisponibles } from "../ui/profils-outils.js";
+import {
+  allowlistPourEnvoi,
+  apresChoixDeService,
+  basculerUnOutil,
+  limiteDuProfil,
+  nomsConserves,
+  nomsDuService,
+  reglerDesOutils,
+  universDuProfil,
+} from "../ui/profils-limite.js";
 
 /**
  * @param {object} ctx
@@ -35,6 +45,10 @@ export function createProfilsOutils(ctx) {
     if (!m) return null;
     return profilsTous().find((p) => p.kind === m[1] && p.id === m[2]) || null;
   }
+
+  /** Les outils par service, tels que la page Connecteurs les a lus ; `null` tant qu'ils ne le sont pas. */
+  const outilsLus = () => (Array.isArray(state.toolsByService) && state.toolsByService.length ? state.toolsByService : null);
+  const connecteurs = () => connecteursDisponibles(state.mcpOverview?.catalog);
 
   const estActif = (p) => !!p && state.mcpProfiles?.active?.kind === p.kind && state.mcpProfiles?.active?.id === p.id;
 
@@ -90,7 +104,7 @@ export function createProfilsOutils(ctx) {
   }
 
   function nouveau() {
-    page().edition = { id: null, nom: "", description: "", choisis: new Set() };
+    page().edition = { id: null, nom: "", description: "", choisis: new Set(), outils: null, liste: [] };
     ouvrirPage(CLE_NOUVEAU_PROFIL);
     render();
   }
@@ -103,6 +117,9 @@ export function createProfilsOutils(ctx) {
       nom: p.label || "",
       description: p.description || "",
       choisis: new Set([...(p.org_servers || []).map((i) => `org:${i}`), ...(p.registry_servers || []).map((i) => `registry:${i}`)]),
+      // La limite d'outils : `null` = aucune ; `liste` garde la liste d'origine pour ne rien perdre de ce que l'écran ne montre pas.
+      outils: limiteDuProfil(p),
+      liste: [...(p.tool_allowlist || [])],
     };
     page().erreur = "";
     render();
@@ -113,10 +130,34 @@ export function createProfilsOutils(ctx) {
   }
 
   function basculer(cle) {
-    const c = page().edition?.choisis;
+    const e = page().edition;
+    const c = e?.choisis;
     if (!c) return;
-    if (c.has(cle)) c.delete(cle);
-    else c.add(cle);
+    const ajoute = !c.has(cle);
+    if (ajoute) c.add(cle);
+    else c.delete(cle);
+    // Sous limite, le service qu'on ajoute est proposé en entier, celui qu'on retire emporte ses outils.
+    const services = outilsLus();
+    const d = connecteurs().find((x) => `${x.portee}:${x.id}` === cle);
+    if (e.outils && services && d) {
+      e.outils = apresChoixDeService(e.outils, nomsDuService(d, services), ajoute, universDuProfil(c, connecteurs(), services));
+    }
+  }
+
+  /** Cocher ou décocher un outil, ou une composition : la limite naît au premier décochage et disparaît quand tout est recoché. */
+  function basculerOutil(nom) {
+    const e = page().edition;
+    const services = outilsLus();
+    if (!e || !services) return;
+    e.outils = basculerUnOutil(e.outils, nom, universDuProfil(e.choisis, connecteurs(), services));
+  }
+
+  /** Cocher ou décocher d'un geste tous les outils d'un service (ou toutes les compositions). */
+  function reglerService(noms, coche) {
+    const e = page().edition;
+    const services = outilsLus();
+    if (!e || !services) return;
+    e.outils = reglerDesOutils(e.outils, noms, coche, universDuProfil(e.choisis, connecteurs(), services));
   }
 
   function annuler() {
@@ -145,9 +186,18 @@ export function createProfilsOutils(ctx) {
     }
     const choix = (portee) => [...e.choisis].filter((c) => c.startsWith(`${portee}:`)).map((c) => c.slice(portee.length + 1));
     const corps = { name: nom, description: e.description.trim(), org_servers: choix("org"), registry_servers: choix("registry") };
+    // La limite d'outils ne se dit que si l'écran a lu les outils : sinon la passerelle garde celle qu'elle a.
+    const services = outilsLus();
+    if (services) {
+      const universe = universDuProfil(e.choisis, connecteurs(), services);
+      corps.tool_allowlist = allowlistPourEnvoi({
+        outils: e.outils ?? null,
+        universe,
+        conserves: nomsConserves({ tool_allowlist: e.liste || [] }, connecteurs(), services),
+      });
+    }
     const avant = new Set((state.mcpProfiles?.custom || []).map((p) => p.id));
     const ok = await geste(e.id ? "Enregistrement…" : "Création…", async () => {
-      // Modifier ne touche pas à la limite d'outils : elle n'est pas dite, la passerelle la garde.
       state.mcpProfiles = e.id
         ? await api.updateMcpProfile(state.token, e.id, corps)
         : await api.createMcpProfile(state.token, corps);
@@ -188,5 +238,5 @@ export function createProfilsOutils(ctx) {
     page().edition = null;
   }
 
-  return { abandonnerLaSaisie, charger, selectionner, nouveau, modifier, changer, basculer, annuler, enregistrer, activer, supprimer, profilSelectionne, estActif };
+  return { abandonnerLaSaisie, charger, selectionner, nouveau, modifier, changer, basculer, basculerOutil, reglerService, annuler, enregistrer, activer, supprimer, profilSelectionne, estActif };
 }

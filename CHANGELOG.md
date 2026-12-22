@@ -13,6 +13,14 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Les profils d'outils se règlent par service, par outil et par composition.** La passerelle savait déjà
+  limiter un profil à une liste d'outils (`tool_allowlist`), mais l'interface ne la montrait qu'en lecture.
+  Le formulaire d'un profil déplie maintenant chaque connecteur choisi en cases d'outils (« Outils : 1 sur 3 »,
+  « Tout cocher », « Tout décocher ») et liste à part les compositions promues. Décocher un outil fait naître la
+  limite, tout recocher la lève ; sous limite, un service ajouté est proposé en entier et un service retiré
+  emporte ses outils ; ce que l'écran ne connaît pas (un agent exposé en outil) est conservé à l'enregistrement.
+  La fiche dit « Mémoire : 1 sur 3 » et « Compositions : 1 sur 3 ». Aucun changement côté passerelle.
+
 - **La fiche d'un projet tient sur un écran et met les créations en avant.** La section « Conversations »
   disparaît (le panneau de gauche les liste déjà). Les créations passent en tête, une carte chacune avec un
   « Ouvrir » de 44 px. Le reste (configuration, dépôt, structure et déploiement, bureaux et pages, projets
