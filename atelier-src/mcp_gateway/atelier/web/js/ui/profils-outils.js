@@ -162,8 +162,8 @@ export function ficheDeProfil({ profil, actif, disponibles, actions, outils = nu
       doc,
       "p",
       "reglages-aide",
-      "« Activer » règle le profil de l'interface. Un client distant garde le profil de sa propre session : " +
-        "il choisit celui-ci lui-même, avec gateway_use_profile.",
+      "« Activer » règle le profil de l'interface, pas celui des clients distants. Un agent reçoit ce profil " +
+        "par sa définition (profils).",
     ),
   );
   return racine;

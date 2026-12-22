@@ -50,6 +50,7 @@ from mcp_gateway.atelier.commandes import structure
 from mcp_gateway.atelier.commandes.catalogue import Catalogue
 from mcp_gateway.atelier.commandes.creations import entier, liste_de_noms, services_de, texte
 from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, RESERVEE, REVERSIBLE, Commande, Contexte, Effet, Refus
+from mcp_gateway.atelier.outils_d_agent import profils_demandes
 
 log = logging.getLogger("atelier.commandes")
 
@@ -79,9 +80,10 @@ PAUSE_PAR_DEFAUT = 3600
 
 _CHAMPS_MODIFIABLES = (
     "nom", "consigne", "description", "horaire", "budget", "outils", "modele", "parametres", "duree_min",
+    "profils",
 )
 # Rangés côté Atelier (le Pilote perdrait ces champs), jamais envoyés au Pilote.
-_CHAMPS_DE_L_ATELIER = ("parametres", "duree_min")
+_CHAMPS_DE_L_ATELIER = ("parametres", "duree_min", "profils")
 DUREE_MAX_MIN = 30
 
 
@@ -256,6 +258,12 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             raise Refus("outils : au moins un")
         return list(dict.fromkeys(jetons))
 
+    def profils_valides(args: dict[str, Any]) -> list[str]:
+        noms = liste_de_noms(args, "profils") or []
+        if not noms:
+            return []
+        return profils_demandes(settings, noms)
+
     def dossier_de(projet: str | None, ident: str) -> Path:
         if projet:
             if projet == settings.assistant_slug:
@@ -356,6 +364,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 ident = base[: 64 - len(suffixe)] + suffixe
                 n += 1
         outils = outils_valides(liste_de_noms(args, "outils"), deja=liste_de_noms(args, "outils") if voulu else None)
+        profils = profils_valides(args)
         dossier = dossier_de(projet, ident)
         dossier.mkdir(parents=True, exist_ok=True)
         definition = {
@@ -369,8 +378,8 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             "dossier": str(dossier),
         }
         await ecrire_au_pilote(charge_pilote(ident, definition, actif=False))
-        if parametres is not None or duree_min is not None:
-            registre.ecrire(ident, {"parametres": parametres, "duree_min": duree_min})
+        if parametres is not None or duree_min is not None or profils:
+            registre.ecrire(ident, {"parametres": parametres, "duree_min": duree_min, "profils": profils})
         else:
             # Un fichier laissé par un agent supprimé ailleurs (vue Agents) ne passe pas au nouveau.
             registre.supprimer(ident)
@@ -392,6 +401,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 "dossier": str(dossier),
                 "parametres": parametres,
                 "duree_min": duree_min,
+                "profils": profils,
             },
             objet_id=ident,
             titre="Agent créé, désactivé",
@@ -403,7 +413,10 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             voir=voir(ident),
             preuve=preuve_de(agent),
             avant=None,
-            apres={"agent": ident, **definition, "parametres": parametres, "duree_min": duree_min, "actif": False},
+            apres={
+                "agent": ident, **definition, "parametres": parametres, "duree_min": duree_min,
+                "profils": profils, "actif": False,
+            },
             inverse_arguments={"agent": ident},
         )
 
@@ -442,6 +455,15 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 "Facultatif. JSON Schema restreint des valeurs que reçoit chaque lancement, cité dans la "
                 "consigne par ${input.<nom>}. Chaîne : pattern, enum ou format date (200 caractères), ou "
                 "\"libre\": true (2000 au plus) ; nombre : minimum et maximum ; booléen."
+            ),
+        },
+        "profils": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Facultatif. Profils perso (boîtes à outils) de la passerelle, par identifiant ou nom : "
+                "à ses lancements l'agent n'a que leurs services et outils. Plusieurs s'additionnent ; "
+                "liste vide : aucune limite."
             ),
         },
         "duree_min": {
@@ -486,7 +508,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
     async def modifier(ctx: Contexte, args: dict[str, Any]) -> Effet:
         agent = await agent_existant(args)
         ident = str(agent["id"])
-        actuelle = {**definition_du_pilote(agent), "parametres": None, "duree_min": None}
+        actuelle = {**definition_du_pilote(agent), "parametres": None, "duree_min": None, "profils": []}
         propre = registre.lire(ident)
         actuelle.update({k: v for k, v in propre.items() if k in _CHAMPS_DE_L_ATELIER})
         voulue = dict(actuelle)
@@ -505,6 +527,8 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             voulue["outils"] = outils_valides(liste_de_noms(args, "outils"), deja=actuelle["outils"])
         if "modele" in args:
             voulue["modele"] = texte(args, "modele", maximum=80) or ""
+        if "profils" in args:
+            voulue["profils"] = profils_valides(args)
         if "parametres" in args:
             voulue["parametres"] = _parametres(args.get("parametres"))
         if "duree_min" in args:
@@ -536,6 +560,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
                 {
                     "parametres": voulue["parametres"],
                     "duree_min": voulue["duree_min"],
+                    "profils": voulue["profils"],
                     "expose": expose,
                     "description": voulue["description"] or voulue["nom"],
                 },

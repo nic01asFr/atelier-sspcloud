@@ -1,6 +1,7 @@
 /** Rendu blocs message (texte markdown, thinking, outils, permissions). */
 
 import { renderMarkdown } from "./markdown.js";
+import { reconcilier } from "./reconcilier.js";
 import { highlightElement } from "./code-highlight.js";
 import { icone } from "./icones.js";
 import {
@@ -747,7 +748,7 @@ export function synchroniserBlocs(conteneur, blocks) {
  * @param {(e: unknown) => string} empreinteDe
  * @param {(berceau: HTMLElement, e: unknown) => void} construire
  */
-export function synchroniserNoeuds(conteneur, elements, empreinteDe, construire) {
+export function synchroniserNoeuds(conteneur, elements, empreinteDe, construire, mettreAJour) {
   const anciens = new Map();
   for (const n of conteneur.children) {
     const emp = n.dataset?.bloc;
@@ -763,6 +764,7 @@ export function synchroniserNoeuds(conteneur, elements, empreinteDe, construire)
     const garde = file && file.length ? file.shift() : null;
     if (garde) {
       if (!file.length) anciens.delete(emp);
+      mettreAJour?.(garde, element);
       voulus.push(garde);
       continue;
     }
@@ -773,7 +775,7 @@ export function synchroniserNoeuds(conteneur, elements, empreinteDe, construire)
       voulus.push(n);
     }
   }
-  conteneur.replaceChildren(...voulus);
+  reconcilier(conteneur, voulus);
 }
 
 // ── Un tour de l'agent, présenté en étapes ───────────────────────────────
@@ -787,10 +789,20 @@ function span(classe, texte) {
 
 function empreinteEtape(etape) {
   const r = reglagesDuFil();
+  // Un raisonnement s'allonge : son texte n'entre pas dans l'empreinte, il se met à jour dans le
+  // même nœud, qui garde ainsi son pli ouvert et sa place à l'écran.
+  const contenu = etape.genre === "raisonnement" ? "" : empreinteDuBloc(etape.bloc);
   return [
-    "etape", etape.genre, empreinteDuBloc(etape.bloc), etape.echec ? "e" : "", etape.decision || "",
+    "etape", etape.genre, contenu, etape.echec ? "e" : "", etape.decision || "",
     r.raisonnement ? "R" : "", r.actions ? "A" : "",
   ].join("|");
+}
+
+function mettreAJourLeRaisonnement(noeud, etape) {
+  if (etape.genre !== "raisonnement") return;
+  const zone = noeud.querySelector(".etape-raisonnement-texte");
+  const texte = etape.bloc.text || "";
+  if (zone && zone.textContent !== texte) zone.textContent = texte;
 }
 
 /** Le détail brut d'un outil, construit à la première ouverture seulement. */
@@ -947,7 +959,8 @@ export function synchroniserTour(parent, m) {
     pli.querySelector(":scope > .tour-etapes-liste"),
     groupe.etapes,
     empreinteEtape,
-    (berceau, etape) => berceau.appendChild(construireEtape(etape))
+    (berceau, etape) => berceau.appendChild(construireEtape(etape)),
+    mettreAJourLeRaisonnement
   );
 
   synchroniserNoeuds(

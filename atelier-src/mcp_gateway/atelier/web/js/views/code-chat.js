@@ -6,6 +6,8 @@ import * as api from "../api.js";
 import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { appendMessageBody, replierLesResultats, texteDeLaReponse } from "../ui/message-render.js";
+import { reconcilier } from "../ui/reconcilier.js";
+import { creerSuiveur } from "../ui/suivi-du-bas.js";
 import { icone } from "../ui/icones.js";
 import { construireAccueil, remplirLeChamp } from "../ui/accueil.js";
 import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
@@ -99,12 +101,6 @@ function poserLienVsCode(etat) {
 export function createCodeChatView(ctx) {
   const { state, render, composerInput, actions } = ctx;
 
-  // Marge sous laquelle on considère que le lecteur est « en bas ». Assez
-  // large pour absorber une ligne qui s'ajoute, assez étroite pour ne pas
-  // rattraper quelqu'un qui a délibérément remonté.
-  const MARGE_BAS = 80;
-// Plus grand que tout fil concevable : le navigateur ramène au maximum réel.
-const BAS_DU_FIL = 1e9;
 
   /**
    * Corriger une question, puis repartir d'elle.
@@ -258,19 +254,53 @@ const BAS_DU_FIL = 1e9;
   // se fondent dans celui qui vient, et le navigateur retrouve la main entre
   // deux.
   let renduEnAttente = false;
+  // Une longue réponse coûte de plus en plus cher à redessiner. Au-delà d'une
+  // image et demie, on espace les rendus à proportion, pour que la page reste
+  // à la main : défiler, cliquer, ouvrir un pli.
+  let dernierCout = 0;
+  const COUT_SANS_ATTENTE = 24;
+  const ATTENTE_MAX = 400;
 
   function renderThread() {
     if (renduEnAttente) return;
     renduEnAttente = true;
-    requestAnimationFrame(() => {
+    const dessiner = () => requestAnimationFrame(() => {
       renduEnAttente = false;
+      const debut = performance.now();
       const suite = rendreLeFil();
+      dernierCout = performance.now() - debut;
       // Le défilement attend l'image suivante. Écrit dans la foulée, il
       // oblige le navigateur à calculer la mise en page sur-le-champ pour
       // savoir où est le bas ; une image plus tard, elle est déjà faite et
       // l'écriture ne coûte rien.
       if (suite) requestAnimationFrame(suite);
     });
+    if (state.busy && dernierCout > COUT_SANS_ATTENTE) {
+      setTimeout(dessiner, Math.min(ATTENTE_MAX, dernierCout * 4));
+    } else dessiner();
+  }
+
+  // Ce qui dit si l'on suit le bas du fil : les gestes de la personne.
+  let suiveur = null;
+  let filSuivi = null;
+
+  function suivreLeFil(thread) {
+    if (!suiveur) {
+      suiveur = creerSuiveur(thread);
+      const bouton = $("btn-bas-du-fil");
+      if (bouton) {
+        bouton.addEventListener("click", () => suiveur.recoller());
+        suiveur.quandChange((suit) => {
+          bouton.hidden = suit;
+        });
+      }
+    }
+    // Une autre conversation s'ouvre à son dernier message.
+    if (filSuivi !== state.sessionId) {
+      filSuivi = state.sessionId;
+      suiveur.recoller();
+    }
+    return suiveur;
   }
 
   // Une seule écoute, posée sur le fil et non sur les cartes : le fil est
@@ -416,12 +446,9 @@ const BAS_DU_FIL = 1e9;
       thread.addEventListener("atelier:decision", (e) => repondre(e.detail));
       thread.addEventListener("atelier:classer", (e) => classer(e.detail?.requestIds || []));
     }
-    // Le fil est reconstruit à chaque rendu, et une réponse en cours en
-    // déclenche des centaines. Recoller systématiquement en bas rendait toute
-    // relecture impossible : on ne suit donc que si l'on suivait déjà.
-    const suivait =
-      thread.scrollHeight - thread.scrollTop - thread.clientHeight <= MARGE_BAS;
-    const position = thread.scrollTop;
+    // Une réponse en cours redessine le fil des centaines de fois. La position
+    // n'est écrite que si la personne suit le bas ; sinon rien n'y touche.
+    const suivi = suivreLeFil(thread);
     if (state.view !== "code") {
       thread.replaceChildren();
       return;
@@ -529,12 +556,10 @@ const BAS_DU_FIL = 1e9;
       }
       voulus.push(construireEnAttente(attente, cle));
     }
-    thread.replaceChildren(...voulus);
+    reconcilier(thread, voulus);
     // On rend le geste au lieu de le faire : l'appelant l'exécutera à l'image
     // suivante, quand la mise en page sera déjà calculée.
-    return () => {
-      thread.scrollTop = suivait ? BAS_DU_FIL : position;
-    };
+    return () => suivi.apresRendu();
   }
 
   /** La forme d'un fil qui se charge : deux échanges esquissés, sans texte. */

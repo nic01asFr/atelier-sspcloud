@@ -206,6 +206,8 @@ class RegistreDesParametres:
         chemin = self._chemin(ident)
         self.dossier.mkdir(parents=True, exist_ok=True)
         donnees: dict[str, Any] = {"parametres": contenu.get("parametres"), "duree_min": contenu.get("duree_min")}
+        if contenu.get("profils"):
+            donnees["profils"] = [str(p) for p in contenu["profils"]]
         if contenu.get("expose") is True:
             donnees["expose"] = True
             donnees["description"] = str(contenu.get("description") or "")
@@ -218,7 +220,8 @@ class RegistreDesParametres:
 
     def ranger(self, ident: str, contenu: dict[str, Any]) -> None:
         """Écrit, ou supprime le fichier quand il n'y a plus rien à garder."""
-        if contenu.get("parametres") is None and contenu.get("duree_min") is None and contenu.get("expose") is not True:
+        rien = contenu.get("parametres") is None and contenu.get("duree_min") is None and not contenu.get("profils")
+        if rien and contenu.get("expose") is not True:
             self.supprimer(ident)
         else:
             self.ecrire(ident, contenu)
