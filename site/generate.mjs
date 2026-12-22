@@ -414,7 +414,7 @@ const ALIAS_MAISON = `  :root { --texte-1: var(--kit-texte); --texte-2: var(--ki
     --accent: var(--kit-accent); --accent-clair: var(--kit-texte); --accent-dim: var(--kit-accent-fond); --sur-accent: var(--kit-action-texte);
     --ok-texte: var(--kit-ok); --ok-fond: var(--kit-ok-fond); --info-texte: var(--kit-info); --info-fond: var(--kit-info-fond);
     --attention: var(--kit-attention); --attention-texte: var(--kit-attention); --attention-fond: var(--kit-attention-fond);
-    --marque-principale: #3E5DE7; --marque-coin: #C83F49; }`;
+    --marque-principale: #3E5DE7; --marque-coin: #D97757; }`;
 
 const MARQUE = '<svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="var(--marque-coin)"/><rect x="11" y="1" width="8" height="8" rx="1.5" fill="var(--marque-principale)"/><rect x="1" y="11" width="8" height="8" rx="1.5" fill="var(--marque-principale)"/><rect x="11" y="11" width="8" height="8" rx="1.5" fill="var(--marque-principale)" opacity=".55"/></svg>';
 
@@ -437,7 +437,6 @@ const STYLE = `
   .entete .enveloppe { display: flex; align-items: center; gap: 1rem; min-height: 3.25rem; flex-wrap: wrap; padding: 0.4rem 0; }
   .marque, .v-marque { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 44px; color: var(--texte-1); text-decoration: none; font-family: var(--display); font-weight: 700; font-size: 1.125rem; }
   .marque { padding-left: 0.9rem; border-left: 1px solid var(--line); }
-  .marque img { width: 24px; height: 24px; }
   .version { font-family: var(--mono); font-size: 0.875rem; color: var(--texte-3); }
   .menu { display: flex; gap: 0.2rem; flex-wrap: wrap; margin-left: auto; }
   .menu a { color: var(--texte-2); text-decoration: none; font-size: 0.875rem; padding: 0.3rem 0.55rem; border-radius: 6px; }
@@ -599,7 +598,7 @@ ${STYLE}
   <header class="entete">
     <div class="enveloppe">
       <a class="v-marque" href="https://nic01asfr.github.io/${langue.code === "en" ? "en/" : ""}">${MARQUE}<span>nic01asFr</span></a>
-      <a class="marque" href="${racine}${langue.dossier}" aria-label="${echapper(v.nom)}"><img src="${racine}assets/atelier.svg" alt="" width="24" height="24" />${echapper(v.nom)}</a>
+      <a class="marque" href="${racine}${langue.dossier}" aria-label="${echapper(v.nom)}">${echapper(v.nom)}</a>
       <span class="version">${echapper(ui.chart)} ${echapper(contexte.versions.chart)}</span>
       <nav class="menu" aria-label="${echapper(ui.navigation)}">
 ${menu.map((id) => `        <a href="#${id}">${echapper(ui.menu[id])}</a>`).join("\n")}
