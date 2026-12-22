@@ -21,6 +21,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   emporte ses outils ; ce que l'écran ne connaît pas (un agent exposé en outil) est conservé à l'enregistrement.
   La fiche dit « Mémoire : 1 sur 3 » et « Compositions : 1 sur 3 ». Aucun changement côté passerelle.
 
+- **La fiche d'un projet se range en colonnes.** Avec les vraies données du pod, sur un écran de 769 px de haut,
+  la grille laissait des vides sous les cartes courtes et la page défilait de 71 px. Les cartes se rangent
+  maintenant en colonnes sans trous (trois sur un bureau, deux sur un écran moyen, une sur un téléphone), et
+  la rangée « Créations » d'un projet sans création tient sur une ligne : la fiche fait 411 px pour 520 visibles.
+
 - **La fiche d'un projet tient sur un écran et met les créations en avant.** La section « Conversations »
   disparaît (le panneau de gauche les liste déjà). Les créations passent en tête, une carte chacune avec un
   « Ouvrir » de 44 px. Le reste (configuration, dépôt, structure et déploiement, bureaux et pages, projets
