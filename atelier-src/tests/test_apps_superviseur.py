@@ -168,6 +168,10 @@ def test_demarre_sur_un_port_attribue_libre(reglages: AtelierSettings, projet: P
         sup = superviseur(reglages)
         premier = sup.ports[0]
         occupant = socket.socket()
+        # Comme les serveurs qu'on lance (et `port_libre`) : sans cela, les
+        # connexions en TIME_WAIT d'un test précédent sur ce port font échouer
+        # le `bind` (« Address already in use ») une fois sur quelques-unes.
+        occupant.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         occupant.bind(("127.0.0.1", premier))
         occupant.listen()
         try:

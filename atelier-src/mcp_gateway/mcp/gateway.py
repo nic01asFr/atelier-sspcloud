@@ -197,7 +197,15 @@ class McpGateway:
         vide se confond avec « cet outil n'existe pas ».
         """
         try:
-            attendus = self.bundles.active_server_ids(session_id)
+            if self.bundles.custom_for(session_id) and self.pool.db:
+                # Un profil perso lié : ses serveurs, pas ceux du preset.
+                attendus = list(
+                    resolve_profile_for_session(
+                        self.pool.db, self.catalog, self.bundles, session_id
+                    ).org_servers
+                )
+            else:
+                attendus = self.bundles.active_server_ids(session_id)
         except Exception:
             return []
         absents = []
@@ -1063,9 +1071,12 @@ async def _gerer_status(passerelle: McpGateway, appel: _Appel) -> dict:
     if session_id != WEB_UI_SESSION:
         session_note = (
             "Session MCP hors web-ui : profil = preset mcp_default_bundle "
-            f"({passerelle.catalog.mcp_default_bundle}). "
-            "Pour suivre le profil du widget, reconnectez avec "
-            "en-tête Mcp-Session-Id: web-ui (voir .cursor/mcp.json)."
+            f"({passerelle.catalog.mcp_default_bundle}), ou le profil perso que cette "
+            "session a choisi (gateway_use_profile). Pour suivre le profil de l'interface, "
+            "reconnectez avec en-tête Mcp-Session-Id: web-ui (voir .cursor/mcp.json)."
+            if not passerelle.bundles.custom_for(session_id)
+            else "Session MCP liée à un profil perso (gateway_use_profile) : "
+            "gateway_use_bundle en fait sortir."
         )
     payload = {
         "bundle": bundle_id,

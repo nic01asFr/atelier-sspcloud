@@ -157,6 +157,15 @@ export function ficheDeProfil({ profil, actif, disponibles, actions, outils = nu
     gestes.appendChild(bouton(doc, "Supprimer", "ghost ctx-danger", actions.supprimer, { desactive: !!travail }));
   }
   racine.appendChild(gestes);
+  racine.appendChild(
+    el(
+      doc,
+      "p",
+      "reglages-aide",
+      "« Activer » règle le profil de l'interface. Un client distant garde le profil de sa propre session : " +
+        "il choisit celui-ci lui-même, avec gateway_use_profile.",
+    ),
+  );
   return racine;
 }
 

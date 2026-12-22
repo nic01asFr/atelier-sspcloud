@@ -46,6 +46,10 @@ class BundleSession:
         self._sessions: dict[str, str] = {}
         self._clients: dict[str, str] = {}
         self._session_clients: dict[str, str] = {}
+        # Profil perso lié à une session MCP (jamais à `web-ui`, qui a le sien),
+        # et ce que le client retient pour ses reconnexions.
+        self._custom: dict[str, str] = {}
+        self._clients_custom: dict[str, str] = {}
 
     def get(self, session_id: str | None) -> str:
         if session_id == "web-ui":
@@ -62,10 +66,32 @@ class BundleSession:
         if bundle_id not in self._catalog.bundles:
             raise KeyError(f"Unknown bundle: {bundle_id}")
         self._sessions[session_id] = bundle_id
+        # Choisir un preset remplace un profil perso lié, pour la session comme
+        # pour les reconnexions du client.
+        self._custom.pop(session_id, None)
         # Le choix suit le client, pas seulement la session en cours.
         owner = self._session_clients.get(session_id)
         if owner:
             self._clients[owner] = bundle_id
+            self._clients_custom.pop(owner, None)
+
+    def set_custom(self, session_id: str, profile_id: str) -> None:
+        """Lie la session d'un client à un profil perso.
+
+        Le preset de la session redevient celui des sessions MCP : c'est lui qui
+        donne le mode d'exposition et, au besoin, les méta-outils. La limite du
+        profil se lit ensuite par `custom_for` (cf. `resolve_profile_for_session`).
+        Le choix suit le client à ses reconnexions, comme celui d'un preset.
+        """
+        self.set(session_id, self._catalog.mcp_default_bundle)
+        self._custom[session_id] = profile_id
+        owner = self._session_clients.get(session_id)
+        if owner:
+            self._clients_custom[owner] = profile_id
+
+    def custom_for(self, session_id: str | None) -> str | None:
+        """Le profil perso lié à cette session, s'il y en a un."""
+        return self._custom.get(session_id or "")
 
     # ── Plafond ───────────────────────────────────────────────────────────
 
@@ -174,18 +200,23 @@ class BundleSession:
 
     def drop(self, session_id: str) -> bool:
         """Oublie une session terminée (DELETE /mcp)."""
+        self._custom.pop(session_id, None)
         return self._sessions.pop(session_id, None) is not None
 
     def remember_for_client(self, client_key: str, bundle_id: str) -> None:
         """Retient le choix pour ce client, au-delà de la session courante."""
         if client_key and bundle_id in self._catalog.bundles:
             self._clients[client_key] = bundle_id
+            self._clients_custom.pop(client_key, None)
 
     def restore_for_client(self, client_key: str, session_id: str) -> str | None:
         """Réapplique à une session neuve le dernier bundle choisi par ce client."""
         bundle_id = self._clients.get(client_key or "")
         if bundle_id and session_id:
             self._sessions[session_id] = bundle_id
+            profil = self._clients_custom.get(client_key or "")
+            if profil:
+                self._custom[session_id] = profil
             return bundle_id
         return None
 
