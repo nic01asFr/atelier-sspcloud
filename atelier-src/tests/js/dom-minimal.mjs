@@ -204,6 +204,13 @@ export class Noeud {
       this.appendChild(m);
     }
   }
+  insertBefore(noeud, repere) {
+    if (!repere) return this.appendChild(noeud);
+    if (noeud.parentNode) noeud.parentNode.removeChild(noeud);
+    noeud.parentNode = this;
+    this.children.splice(this.children.indexOf(repere), 0, noeud);
+    return noeud;
+  }
   removeChild(noeud) {
     const i = this.children.indexOf(noeud);
     if (i >= 0) this.children.splice(i, 1);
