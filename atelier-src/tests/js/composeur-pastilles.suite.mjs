@@ -1,7 +1,7 @@
-// Le pied du composeur : quand la rangée de pastilles se coupe, « Modèle par défaut » et
-// « Défaut du projet » ne gardent que leur icône ; « Connecteurs » garde son libellé.
-// Une règle de feuille de style (requête de conteneur), pas une mesure en JS : cette suite relit
-// la feuille et la page pour que la règle, ses garde-fous et les noms accessibles restent là.
+// Le pied du composeur : « Connecteurs » et les pastilles à leur valeur par défaut ne montrent
+// que leur icône, à toute largeur ; un choix fait (un autre modèle, un autre mode) se lit.
+// Une règle de feuille de style : cette suite relit la feuille et la page pour que la règle,
+// ses garde-fous et les noms accessibles restent là.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,33 +30,25 @@ function blocs(texte, entete) {
   return sortie;
 }
 
-// Le pied est un conteneur, nommé, hors téléphone : sur téléphone, la fenêtre de choix est une
-// feuille `position: fixed`, et un conteneur en ferait son bloc d'ancrage.
-const contenants = blocs(css, "@media (min-width: 721px)").filter((b) => /\.composer-input-footer\s*\{[^}]*container-type:\s*inline-size/.test(b));
-egal(contenants.length, 1, "le pied du composeur devient un conteneur au-dessus de 720 px seulement");
-verifier(/container-name:\s*composer-pied/.test(contenants[0]), "et il porte un nom");
-verifier(!/\.composer-input-footer\s*\{[^}]*container-type/.test(css.replace(contenants[0], "")), "aucun autre bloc ne le rend conteneur (la feuille mobile resterait ancrée au pied)");
+// Hors de toute requête de média ou de conteneur : la règle vaut à toute largeur.
+let horsRequetes = css;
+for (const entete of ["@media", "@container"]) for (const bloc of blocs(css, entete)) horsRequetes = horsRequetes.replace(bloc, "");
 
-const regles = blocs(css, "@container composer-pied");
-egal(regles.length, 1, "une requête de conteneur sur le pied");
-const regle = regles[0];
-verifier(/\.composer-chip-defaut\s+\.composer-chip-texte/.test(regle) && /display:\s*none/.test(regle), "le libellé d'une pastille à sa valeur par défaut se masque");
-verifier(/\.composer-chip-defaut\s*\{[^}]*width:\s*var\(--cible\)/.test(regle), "la pastille garde une cible de 44 px");
-verifier(!/composer-mcp-btn-texte/.test(regle), "« Connecteurs » garde son libellé");
-verifier(!/composer-chip-danger/.test(regle), "« sans garde-fou » se lit toujours : la couleur ne suffit pas");
-verifier(/\(max-width:\s*\d+px\)/.test(css.match(/@container composer-pied[^{]*/)[0]), "le seuil est en pixels mesurés, pas une détection de retour à la ligne");
+/** Vrai si une règle hors requête, visant ce sélecteur, contient cette déclaration. */
+const regle = (selecteur, declaration) =>
+  [...horsRequetes.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(([, s, d]) => s.split(",").map((x) => x.trim()).includes(selecteur) && declaration.test(d));
 
-// Sur téléphone, « Connecteurs » garde son libellé tant que la rangée tient (406 px) : il ne se
-// masque que sous 480 px, jamais dans la plage 481-720 px.
-const hors720 = blocs(css, "@media (max-width: 720px)").join("\n");
-verifier(!/composer-mcp-btn-texte/.test(hors720), "entre 481 et 720 px, le libellé « Connecteurs » n'est pas masqué");
-const petit = blocs(css, "@media (max-width: 480px)").filter((b) => /\.composer-mcp-btn-texte\s*\{[^}]*display:\s*none/.test(b));
-egal(petit.length, 1, "il ne se masque que sur un petit téléphone, où la rangée se couperait");
+verifier(regle("#btn-composer-mcp .composer-mcp-btn-texte", /display:\s*none/), "« Connecteurs » ne montre que son icône");
+verifier(regle(".composer-chip-defaut .composer-chip-texte", /display:\s*none/), "une pastille à sa valeur par défaut ne montre que son icône");
+verifier(regle(".composer-chip-defaut .composer-chip-chevron", /display:\s*none/), "sans chevron");
+verifier(regle("#btn-composer-mcp", /min-width:\s*var\(--cible\)/), "la cible de « Connecteurs » reste de 44 px");
+verifier(regle(".composer-chip-defaut", /width:\s*var\(--cible\)/), "celle d'une pastille aussi");
+verifier(!regle(".composer-chip-texte", /display:\s*none/), "un choix fait se lit encore");
+verifier(!/composer-chip-danger[^{]*\{[^}]*display:\s*none/.test(css), "« sans garde-fou » se lit toujours : la couleur ne suffit pas");
+egal(blocs(css, "@container composer-pied").length, 0, "plus de règle selon la largeur du pied");
 
-// Le panneau ouvert rétrécit le fil : les pastilles par défaut se réduisent, « Connecteurs » garde son libellé
-// (la rangée complète tient dans 406 px).
-verifier(!/\.view-code\.panneau-ouvert[^{]*\.composer-mcp-btn[^{]*\{[^}]*display:\s*none/.test(css), "panneau ouvert : « Connecteurs » garde son libellé");
-verifier(!/\.view-code\.panneau-ouvert\s+\.composer-mcp-btn\s*\{[^}]*width:\s*var\(--cible\)/.test(css), "panneau ouvert : le bouton « Connecteurs » n'est pas réduit à une icône");
+const connecteurs = index.match(/<button[^>]*id="btn-composer-mcp"[^>]*>/)?.[0] || "";
+verifier(/aria-label="[^"]+"/.test(connecteurs) && /title="[^"]+"/.test(connecteurs), "« Connecteurs » garde un nom et une infobulle");
 
 // Le nom accessible ne dépend pas du libellé masqué : le bouton porte aria-label et title.
 for (const id of ["btn-composer-modele", "btn-composer-mode"]) {

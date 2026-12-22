@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le pied du composeur ne montre que des icônes par défaut** : « Connecteurs », le modèle et le mode par défaut,
+  à toute largeur. Un autre modèle ou un autre mode s'écrit en toutes lettres ; le nom reste dans l'infobulle.
+
 - **Le résumé d'une compaction ne s'affiche plus dans la conversation** : il y était recopié en entier, en
   anglais, comme un message. Une ligne dit désormais « Contexte résumé pour continuer. », et une relance
   répétée de l'Atelier ne s'écrit qu'une fois.
