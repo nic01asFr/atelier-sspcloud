@@ -489,3 +489,49 @@ Relevé complet : `docs/vision/profils-mesures-p0.md`, sur la branche `profils-p
   pod. La version du CLI du pod n'a pas pu être lue.
 - **C0 est livré** (`test_conformite_configuration.py`) et relève trois défauts de configuration à trancher : les outils du
   suivi cités au projet Atelier, la classe de « supprimer », sept commandes réversibles sans inverse.
+
+## 17. Le profil d'un agent : mise en œuvre sur l'existant (22/12)
+
+Le profil est d'abord **le rôle d'un agent**. Ce paragraphe dit comment l'appliquer sans objet neuf, et dans quel ordre.
+
+**Constat (lu dans le code).** Aucun agent ne passe par les profils de la passerelle : une conversation code reçoit les connecteurs
+de son projet en direct (`configuration_du_profil`), un agent lancé reçoit en plus sa liste d'outils en `permissions.allow`, un
+agent planifié passe par le même lancement. Le choix se fait par **connecteur entier**, et une autorisation ne retire rien. Une
+session cliente peut se lier à un profil (`gateway_use_profile`), mais le préréglage livré n'expose pas cet outil : en production,
+ce chemin ne sert pas.
+
+**Mesuré (Claude Code 2.1.86, poste local, faux serveur à deux outils, lu dans `system/init` ; à rejouer sur le pod).**
+
+| Règle | Outils vus par le modèle |
+|---|---|
+| aucune | les deux |
+| `permissions.deny` : `mcp__faux__supprimer` | `lire` seul |
+| `permissions.deny` : `mcp__faux` | aucun |
+| `--allowedTools mcp__faux__lire` | les deux |
+
+**Le principe.** Un profil (l'objet existant : services, outils un par un, compositions) se **compile en refus** au lancement :
+un connecteur hors du profil est refusé en entier, un outil écarté est refusé par son nom. La liste est recalculée à chaque
+lancement, d'après les outils connus ; un connecteur dont les outils sont inconnus et que le profil limite est refusé en entier.
+Ni la passerelle ni les connecteurs ne changent. La preuve est `system/init`, comme ailleurs (§ 3 quater).
+
+**Les rôles.**
+
+- **La définition d'un agent** porte son ou ses profils ; plusieurs profils s'additionnent (les « boîtes à outils » : Onyxia,
+  cartographie, 3D). **Le projet** en donne la valeur par défaut. **Un lancement** peut réduire, jamais élargir.
+- **Sans profil, rien ne change.** Retirer des outils est libre ; en ajouter au-delà de ce que permet le projet passe par
+  « À valider » (classes de commandes existantes).
+- Un profil ajouté en cours de conversation prend effet **au tour suivant** (l'empreinte relance avec `--resume`).
+
+**Les lots.**
+
+| Lot | Contenu | Point d'accroche | Zones |
+|---|---|---|---|
+| **A** | Profil sur la définition d'un agent, compilé en refus pour les agents lancés et planifiés ; `atelier_agent_creer` et `atelier_agent_modifier` le posent | `agents_lancement.lancer_l_agent`, `lancements` (`regles["deny"]`, déjà transmis au harnais), `commandes/agents.py`, un module de compilation | aucune protégée |
+| **B** | Défaut du projet (`projet.json`), posé par `atelier_projet_creer` ; conversations code ; VS Code et terminal | `commandes/structure.py`, puis une jointure dans `harness.py` | protégée (`harness.py`) |
+| **C** | Charger un profil en cours de conversation ; capacité du projet qui apporte le sien (déploiement : Onyxia) | commande `atelier_*` | à mesurer |
+| **D** | Compositions dans le profil d'un agent code | après la correction de R1 (§ 16) | protégée |
+
+**Limites.** C'est un cadrage, pas une barrière : tant qu'A1 et A2 sont ouverts (§ 16), un agent qui a `Bash` peut lire les
+accès et appeler un connecteur sans passer par ses outils. Les noms d'outils de la passerelle et ceux que voit Claude Code
+(`mcp__<serveur>__<outil>`) doivent être mis en correspondance : c'est le premier test du lot A.
+
