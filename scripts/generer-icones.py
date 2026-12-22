@@ -1,20 +1,30 @@
-"""Dessine les icônes de l'Atelier : la marque à quatre briques, le coin en orange.
+"""Dessine les icônes de l'Atelier : la marque maison à quatre briques.
 
-Mêmes proportions que la marque de l'entête (css/app.css, `.marque`) et mêmes
-couleurs en thème sombre. Un PNG ne lit pas de variable CSS : les valeurs sont
-recopiées ici. Demande Pillow ; à relancer si la marque change.
+En haut à gauche la couleur du service (l'orange d'Anthropic), trois briques au
+bleu de la marque dont la dernière atténuée, comme l'entête (css/app.css,
+`.marque`). Un PNG ne lit pas de variable CSS : les valeurs sont recopiées ici.
+Demande Pillow ; à relancer si la marque change.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 DOSSIER = Path(__file__).resolve().parents[1] / "atelier-src" / "mcp_gateway" / "atelier" / "web" / "icons"
-FOND = "#130E09"  # --kit-fond, sombre
-BRIQUE = "#6084FF"  # --kit-accent, sombre
+FOND = "#FFFFFF"  # --kit-fond, clair
+BLEU = "#3E5DE7"  # le bleu de la marque
 COIN = "#D97757"  # l'orange d'Anthropic
+ATTENUE = 0.55  # la brique en bas à droite
+# (rang, colonne) : couleur et opacité, dans l'ordre de lecture.
+BRIQUES = {(0, 0): (COIN, 1.0), (0, 1): (BLEU, 1.0), (1, 0): (BLEU, 1.0), (1, 1): (BLEU, ATTENUE)}
 FINESSE = 4  # dessiné en grand puis réduit, pour des bords nets
+
+
+def _melange(couleur: str, fond: str, opacite: float) -> str:
+    """L'opacité appliquée d'avance sur le fond, qui est opaque."""
+    dessus, dessous = ImageColor.getrgb(couleur), ImageColor.getrgb(fond)
+    return "#%02X%02X%02X" % tuple(round(a * opacite + b * (1 - opacite)) for a, b in zip(dessus, dessous))
 
 
 def icone(cote: int, *, part: float, arrondi: float) -> Image.Image:
@@ -26,19 +36,34 @@ def icone(cote: int, *, part: float, arrondi: float) -> Image.Image:
     # Deux briques de 7 et un intervalle de 2, rayon 1,5 : l'entête, agrandi.
     unite = grand * part / 16
     origine = (grand - 16 * unite) / 2
-    for rang in range(2):
-        for colonne in range(2):
-            x = origine + colonne * 9 * unite
-            y = origine + rang * 9 * unite
-            dessin.rounded_rectangle(
-                (round(x), round(y), round(x + 7 * unite), round(y + 7 * unite)),
-                radius=round(1.5 * unite),
-                fill=COIN if (rang, colonne) == (1, 1) else BRIQUE,
-            )
+    for (rang, colonne), (couleur, opacite) in BRIQUES.items():
+        x = origine + colonne * 9 * unite
+        y = origine + rang * 9 * unite
+        dessin.rounded_rectangle(
+            (round(x), round(y), round(x + 7 * unite), round(y + 7 * unite)),
+            radius=round(1.5 * unite),
+            fill=_melange(couleur, FOND, opacite),
+        )
     return image.resize((cote, cote), Image.LANCZOS)
 
 
+def favicon_vectoriel() -> str:
+    """La même marque en SVG : nette à toutes les tailles d'onglet."""
+    briques = "".join(
+        f'<rect x="{6 + colonne * 9}" y="{6 + rang * 9}" width="7" height="7" rx="1.5" '
+        f'fill="{couleur}"' + (f' opacity="{opacite}"' if opacite < 1 else "") + "/>"
+        for (rang, colonne), (couleur, opacite) in BRIQUES.items()
+    )
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">'
+        f'<rect width="28" height="28" rx="6" fill="{FOND}"/>{briques}</svg>\n'
+    )
+
+
 def main() -> None:
+    (DOSSIER / "favicon.svg").write_text(favicon_vectoriel(), encoding="utf-8", newline="\n")
+    # À 16 px la marque prend presque tout le carré, sinon elle se perd.
+    icone(64, part=0.72, arrondi=0.2).save(DOSSIER / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     icone(192, part=0.62, arrondi=0.2).save(DOSSIER / "icon-192.png", optimize=True)
     icone(512, part=0.62, arrondi=0.2).save(DOSSIER / "icon-512.png", optimize=True)
     # Fond plein : le système découpe lui-même. La marque tient dans la zone sûre.
