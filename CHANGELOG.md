@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Les modèles du compte Claude apparaissent dès la connexion**, sans recharger la page : le sélecteur gardait
+  la liste lue à l'ouverture. Il la relit aussi après la déconnexion du compte et après un changement de
+  fournisseur.
+
 - **Le pied du composeur ne montre que des icônes par défaut** : « Connecteurs », le modèle et le mode par défaut,
   à toute largeur. Un autre modèle ou un autre mode s'écrit en toutes lettres ; le nom reste dans l'infobulle.
 

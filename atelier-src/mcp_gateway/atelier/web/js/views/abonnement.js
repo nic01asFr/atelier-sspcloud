@@ -85,6 +85,20 @@ function formulaireDuCode(a, actions) {
   return form;
 }
 
+/**
+ * Le sélecteur de modèle lit le catalogue une fois et le garde : ce qui change les
+ * modèles (compte Claude, fournisseurs) le relit. En cas d'échec, le catalogue périmé
+ * est oublié et le composeur le redemandera sans attendre.
+ */
+export async function relireLesModeles(state, api) {
+  try {
+    state.modelsCatalog = await api.listModels(state.token);
+  } catch {
+    state.modelsCatalog = null;
+    state.modelsCatalogEssai = 0;
+  }
+}
+
 /** La section « Compte Claude ». `actions` : `charger`, `demarrer`, `valider`, `annuler`, `deconnecter`, `demanderDeconnexion`. */
 export function rendreAbonnement(corps, state, actions) {
   const a = state.reglages?.abonnement || {};
@@ -181,6 +195,7 @@ export function createAbonnementActions({ state, api, render }) {
       try {
         e.etat = await api.validerCodeAbonnement(code);
         e.url = "";
+        await relireLesModeles(state, api);
         e.message = "Compte connecté : ses modèles sont dans le sélecteur.";
       } catch (err) {
         e.erreur = message(err);
@@ -204,6 +219,7 @@ export function createAbonnementActions({ state, api, render }) {
       render();
       try {
         e.etat = await api.deconnecterAbonnement();
+        await relireLesModeles(state, api);
         e.message = "Compte déconnecté.";
       } catch (err) {
         e.erreur = message(err);
