@@ -21,6 +21,10 @@
 :root {
   color-scheme: dark;
 
+  /* La couleur de service dans la marque : l'orange d'Anthropic, dans les deux
+     thèmes. Une identité, jamais un état. */
+  --marque-coin: #d97757;
+
   /* Surfaces : du plus bas au plus haut. */
   --surface-0: color-mix(in srgb, var(--kit-surface-2) 55%, var(--kit-fond)); /* barres (en-tête, colonne des conversations) */
   --surface-1: var(--kit-fond); /* la page */
@@ -101,6 +105,8 @@
 :root[data-theme="clair"] {
   color-scheme: light;
 
+  --marque-coin: #d97757;
+
   /* Coloration du code */
   --hl-mot: #1f5fa6;
   --hl-chaine: #2d7a36;
@@ -122,6 +128,8 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="sombre"]) {
     color-scheme: light;
+
+  --marque-coin: #d97757;
 
     /* Coloration du code */
     --hl-mot: #1f5fa6;
