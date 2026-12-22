@@ -110,7 +110,6 @@ function carteDeListe(doc, titre, id, elements, texteVide, enLigne) {
 /** La carte de ce que le projet emploie : le mode et les connecteurs. */
 function carteDeConfiguration(doc, { mode, connecteurs, actions }) {
   const conf = carte(doc, "Configuration", "fiche-configuration");
-  conf.id = "fiche-configuration-carte";
   const dl = el(doc, "dl", "fiche-valeurs");
   dl.appendChild(el(doc, "dt", "", "Mode de travail"));
   dl.appendChild(
