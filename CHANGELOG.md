@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **La conversation reste en place pendant qu'une réponse s'écrit.** La zone de raisonnement était recréée à
+  chaque fragment (défilement remis en haut) et le fil ramenait la personne là où elle n'était plus. Le bas n'est
+  suivi que tant qu'on ne l'a pas quitté, un bouton « Aller en bas » le reprend, le raisonnement n'a plus son
+  propre défilement, et les rendus s'espacent quand ils deviennent coûteux.
+
 - **Un agent porte un profil.** `atelier_agent_creer` et `atelier_agent_modifier` acceptent `profils` (des boîtes
   à outils de la passerelle). À chaque lancement, ce que le profil ne donne pas est retiré à l'agent
   (`permissions.deny`), y compris la porte vers tous les outils (`gateway_call_tool`). Sans profil, rien ne change.
