@@ -142,19 +142,23 @@ def use_profile_mcp(
             profile = org_profile_from_bundle(conn, catalog, profile_id)
         bundles.set(sid, profile.bundle_id or profile_id)
     elif kind == "custom":
-        if sid != WEB_UI_SESSION:
+        if sid == WEB_UI_SESSION:
+            profile = activate_custom_profile(conn, catalog, profile_id)
+        else:
             # Un profil perso créé depuis l'interface peut ouvrir davantage que
             # les presets MCP : le propriétaire en a le droit, son assistant non.
-            vise = get_custom_profile(conn, catalog, profile_id)
-            if vise is not None and not bundles.ouverture_permise(
-                serveurs=list(vise.org_servers or ()),
-                registre=list(vise.registry_server_ids or ()),
-                metas=None if vise.meta_tools is None else list(vise.meta_tools),
+            profile = get_custom_profile(conn, catalog, profile_id)
+            if profile is None:
+                raise KeyError(f"Profil perso introuvable: {profile_id}")
+            if not bundles.ouverture_permise(
+                serveurs=list(profile.org_servers or ()),
+                registre=list(profile.registry_server_ids or ()),
+                metas=None if profile.meta_tools is None else list(profile.meta_tools),
             ):
                 raise PlafondDepasse(profile_id, bundles.plafond())
-        profile = activate_custom_profile(conn, catalog, profile_id)
-        if sid != WEB_UI_SESSION:
-            bundles.set(sid, catalog.default_bundle)
+            # La session du client, et elle seule : le profil de l'interface
+            # est celui du propriétaire, ce n'est pas à un client de le changer.
+            bundles.set_custom(sid, profile_id)
     else:
         raise ValueError(f"kind invalide : {kind}")
 
@@ -167,9 +171,9 @@ def use_profile_mcp(
         "active_bundle": profile.bundle_id or profile.id,
         "session_id": sid,
         "note": (
-            "Profil perso actif pour le widget (web-ui). "
-            "Session MCP sans en-tête Mcp-Session-Id: web-ui : utilisez gateway_use_bundle "
-            "ou reconnectez MCP avec web-ui pour aligner tools/list."
+            "Profil perso lié à cette session MCP, et à elle seule : tools/list et "
+            "gateway_find_tools ne montrent que ce qu'il permet. Il suit ce client à "
+            "ses reconnexions. Pour en sortir : gateway_use_bundle."
             if kind == "custom" and sid != WEB_UI_SESSION
             else ""
         ),

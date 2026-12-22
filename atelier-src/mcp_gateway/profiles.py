@@ -1,6 +1,7 @@
 """Profils gateway — presets org (bundles) et profils perso composables (SQLite)."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import sqlite3
@@ -17,6 +18,17 @@ _ALLOWLIST_KINDS = frozenset({"upstream", "registry", "composition", "agent"})
 
 ProfileKind = Literal["org", "custom"]
 WEB_UI_SESSION = "web-ui"
+
+# Ce qu'un client lié à un profil perso garde toujours : de quoi voir où il en
+# est et en sortir. Un profil écrit par le formulaire de l'interface n'a aucun
+# méta-outil ; sans cela le client s'y enfermerait, et la reconnexion l'y
+# remettrait.
+META_DE_SORTIE = (
+    "gateway_use_bundle",
+    "gateway_use_profile",
+    "gateway_list_profiles",
+    "gateway_status",
+)
 META_KEY_WEB_PROFILE = "web_ui_profile"
 
 
@@ -268,7 +280,43 @@ def resolve_profile_for_session(
     if session_id == WEB_UI_SESSION:
         return resolve_web_profile(conn, catalog, bundles)
     bundle_id = bundles.get(session_id)
+    lie = _profil_perso_lie(conn, catalog, bundles, session_id, bundle_id)
+    if lie is not None:
+        return lie
     return org_profile_from_bundle(conn, catalog, bundle_id)
+
+
+def _profil_perso_lie(
+    conn: sqlite3.Connection,
+    catalog: Catalog,
+    bundles: BundleSession,
+    session_id: str | None,
+    bundle_id: str,
+) -> ResolvedProfile | None:
+    """Le profil perso que ce client a choisi pour sa session, s'il tient encore.
+
+    Rien si le profil a disparu, ou si le propriétaire l'a élargi depuis au-delà
+    du plafond des sessions MCP : le client retombe alors sur son preset.
+    """
+    identifiant = bundles.custom_for(session_id)
+    if not identifiant:
+        return None
+    custom = get_custom_profile(conn, catalog, identifiant)
+    if custom is None:
+        return None
+    if not bundles.ouverture_permise(
+        serveurs=list(custom.org_servers or ()),
+        registre=list(custom.registry_server_ids or ()),
+        metas=None if custom.meta_tools is None else list(custom.meta_tools),
+    ):
+        return None
+    preset = catalog.bundles.get(bundle_id)
+    base = None if preset is None else preset.meta_tools
+    metas = custom.meta_tools if custom.meta_tools else base
+    if metas is not None:
+        sortie = [n for n in META_DE_SORTIE if base is None or n in base]
+        metas = list(dict.fromkeys([*metas, *sortie]))
+    return dataclasses.replace(custom, meta_tools=metas)
 
 
 def profile_defaults(catalog: Catalog) -> dict[str, str]:

@@ -54,7 +54,7 @@ META_TOOLS = [
     {
         "name": "gateway_use_profile",
         "summary": "Activer un profil",
-        "description": "Active un profil org ou perso (widget + consigne MCP). Profil org : aligne aussi la session MCP courante.",
+        "description": "Active un profil org ou perso. Profil org : aligne la session MCP courante (et l'interface si la session est web-ui). Profil perso : lie cette session MCP à ce profil, et à elle seule ; tools/list et gateway_find_tools ne montrent alors que ce qu'il permet, et le choix suit ce client à ses reconnexions. Pour en sortir : gateway_use_bundle.",
         "inputSchema": {
             "type": "object",
             "properties": {
