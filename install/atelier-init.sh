@@ -320,7 +320,11 @@ for secret in atelier_owner_key atelier_internal_secret; do
     dire "$secret tiré au sort"
   fi
 done
-chmod 600 "$SECRETS"/* 2>/dev/null || true
+# Tout à la personne seule, et les dossiers restent traversables : `chmod 600
+# "$SECRETS"/*` fermait à chaque démarrage le sous-dossier `apps`, et les
+# secrets des bureaux devenaient illisibles. `X` ne donne l'exécution qu'aux
+# dossiers (et à ce qui l'avait déjà).
+chmod -R u+rwX,go-rwx "$SECRETS" 2>/dev/null || true
 
 # Le fichier d'environnement unique : les valeurs des références ${ATELIER_MCP_…}
 # que portent les fichiers MCP. L'Atelier le régénère (env_secrets.py) ; le

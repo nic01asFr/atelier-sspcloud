@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Les secrets des bureaux restent lisibles après un redémarrage.** Le démarrage appliquait `chmod 600` à tout
+  `.secrets/*`, sous-dossier `apps` compris, qui devenait impossible à traverser ; les fichiers y restaient aussi
+  lisibles par le groupe, donc refusés. Les dossiers gardent maintenant leur traversée et tout est à la personne seule.
+
 - **L'Atelier porte la marque à quatre briques**, avec l'orange d'Anthropic en haut à gauche et trois briques
   bleues dont une atténuée. La même marque, sur fond blanc, remplace l'ancien « A » des icônes d'onglet et
   d'application installée, et s'ajoute en favicon (`/favicon.ico` et SVG ; `scripts/generer-icones.py`).
