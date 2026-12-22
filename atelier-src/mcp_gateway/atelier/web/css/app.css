@@ -6541,10 +6541,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 /* La marque maison : en haut à gauche la couleur du service (`--marque-coin`,
    pour l'Atelier l'orange d'Anthropic), trois briques bleues dont la dernière
    atténuée. Une identité, jamais un état. */
-.marque {
-  --marque-coin: #d97757;
-}
-
 .marque i {
   width: 7px;
   height: 7px;
