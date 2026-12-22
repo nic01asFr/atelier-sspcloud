@@ -13,6 +13,15 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un client distant peut lier sa session à un profil perso, et la limite d'outils l'atteint.** Essai sur le
+  pod : un profil limité à `webtools` et activé laissait un client distant à 421 outils, car
+  `gateway_use_profile` réécrivait le profil de l'interface au lieu de lier la session du client. La session se
+  lie maintenant au profil, sous le même plafond que les presets, sans toucher au profil du propriétaire ; le
+  choix suit le client à ses reconnexions, un preset choisi ensuite le remplace, un profil supprimé ou élargi
+  au-delà du plafond ramène au preset. Un profil écrit par le formulaire n'ayant aucun méta-outil, le client lié
+  garde ceux de son preset et de quoi en sortir. La fiche d'un profil dit ce que « Activer » règle
+  (l'interface). Le test du port attribué, instable sur Linux (`TIME_WAIT`), est corrigé.
+
 - **Les profils d'outils se règlent par service, par outil et par composition.** La passerelle savait déjà
   limiter un profil à une liste d'outils (`tool_allowlist`), mais l'interface ne la montrait qu'en lecture.
   Le formulaire d'un profil déplie maintenant chaque connecteur choisi en cases d'outils (« Outils : 1 sur 3 »,
