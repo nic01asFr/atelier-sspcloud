@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le résumé d'une compaction ne s'affiche plus dans la conversation** : il y était recopié en entier, en
+  anglais, comme un message. Une ligne dit désormais « Contexte résumé pour continuer. », et une relance
+  répétée de l'Atelier ne s'écrit qu'une fois.
 - **Les secrets des bureaux restent lisibles après un redémarrage.** Le démarrage appliquait `chmod 600` à tout
   `.secrets/*`, sous-dossier `apps` compris, qui devenait impossible à traverser ; les fichiers y restaient aussi
   lisibles par le groupe, donc refusés. Les dossiers gardent maintenant leur traversée et tout est à la personne seule.
