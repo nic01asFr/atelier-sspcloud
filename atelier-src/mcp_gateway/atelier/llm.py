@@ -34,6 +34,15 @@ def _estimer(caracteres: int) -> int:
     return max(1, int(caracteres / CARACTERES_PAR_JETON)) if caracteres > 0 else 0
 
 
+def _estimer_le_message(consigne: str, message: str | list[dict[str, Any]]) -> int:
+    if isinstance(message, str):
+        return _estimer(len(consigne) + len(message))
+    from mcp_gateway.atelier.relais_llm import jetons_d_une_image
+
+    caracteres = len(consigne) + sum(len(b.get("text") or "") for b in message)
+    return _estimer(caracteres) + sum(jetons_d_une_image(b) for b in message if b.get("type") == "image")
+
+
 def _cle(settings: Any) -> str:
     depuis_env = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if depuis_env:
@@ -89,7 +98,7 @@ def _poster(url: str, charge: dict[str, Any], entetes: dict[str, str], timeout: 
 def appeler(
     settings: Any,
     consigne: str,
-    message: str,
+    message: str | list[dict[str, Any]],
     *,
     modele: str = "",
     max_tokens: int = 4000,
@@ -97,6 +106,8 @@ def appeler(
     base: str = "",
 ) -> Reponse:
     """Un tour de modèle, non streamé : le texte et l'usage.
+
+    `message` : un texte, ou des blocs (texte et images) à la forme de l'API.
 
     `base` : l'adresse à appeler (le relais de l'Atelier, par exemple) ; par
     défaut, l'amont des réglages. Non streamé, l'amont rend un usage exact
@@ -143,7 +154,7 @@ def appeler(
     sortie = int(usage.get("output_tokens") or 0)
     estime = False
     if entree <= 0:
-        entree = _estimer(len(consigne) + len(message))
+        entree = _estimer_le_message(consigne, message)
         estime = True
     if sortie <= 0:
         sortie = _estimer(len(texte))
