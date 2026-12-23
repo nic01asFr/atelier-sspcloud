@@ -8,6 +8,7 @@ après chaque outil de l'application, et dit à l'agent ce qu'il peut regarder.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -136,6 +137,8 @@ def test_le_texte_donne_le_chemin_et_demande_de_regarder(projet: Path) -> None:
     texte = texte_pour_l_agent("blender", projet, ["rendus/face.png", "scene.blend1"], [])
     assert (projet / "apps" / "blender" / "rendus" / "face.png").as_posix() in texte
     assert "Read" in texte and "scene.blend1" not in texte
+    # Qui parle, de quel outil, quand : un agent l'a pris pour une note du début de session.
+    assert re.match(r"\[Atelier\] L'outil blender que tu viens d'appeler .*\(\d\d:\d\d:\d\d UTC\) :", texte)
 
 
 def test_le_texte_dit_quand_une_image_est_trop_lourde(projet: Path) -> None:
