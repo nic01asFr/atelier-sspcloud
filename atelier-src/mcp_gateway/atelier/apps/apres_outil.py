@@ -14,6 +14,7 @@ import logging
 import re
 import shlex
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Iterable
 
@@ -48,13 +49,20 @@ def connecteur_de_l_outil(outil: str, connecteurs: Iterable[str]) -> str:
 def texte_pour_l_agent(
     connecteur: str, dossier: Path, copies: list[str], laisses: list[dict[str, Any]]
 ) -> str:
-    """Ce que l'agent lit à côté du résultat de son outil ; vide s'il n'y a rien à savoir."""
+    """Ce que l'agent lit à côté du résultat de son outil ; vide s'il n'y a rien à savoir.
+
+    Le texte dit qui parle, de quel outil et à quelle heure : sans cela, un agent
+    l'a pris pour une note du début de session et a conclu n'avoir rien reçu (23/12).
+    """
     racine = dossier / DOSSIER_DES_APPS / connecteur
     neufs = [c for c in copies if not _SAUVEGARDE.search(c)]
     lourdes = [str(x["chemin"]) for x in laisses if est_une_image(str(x["chemin"]))]
     lignes: list[str] = []
     if neufs:
-        lignes.append(f"Fichiers que {connecteur} vient d'écrire, recopiés dans ton projet :")
+        lignes.append(
+            f"[Atelier] L'outil {connecteur} que tu viens d'appeler a écrit ces fichiers. "
+            f"Ils sont recopiés dans ton projet, à jour ({datetime.now(timezone.utc):%H:%M:%S} UTC) :"
+        )
         lignes += [f"- {(racine / c).as_posix()}" for c in neufs[:_MAX_ANNONCES]]
         if len(neufs) > _MAX_ANNONCES:
             lignes.append(f"- et {len(neufs) - _MAX_ANNONCES} autre(s) sous {racine.as_posix()}")
@@ -62,7 +70,7 @@ def texte_pour_l_agent(
             lignes.append("Avant de dire qu'un rendu est bon, ouvre l'image avec Read et regarde-la.")
     if lourdes:
         lignes.append(
-            "Images trop lourdes pour être recopiées (une copie déjà là est périmée) : "
+            "[Atelier] Images trop lourdes pour être recopiées (une copie déjà là est périmée) : "
             + ", ".join(lourdes[:_MAX_ANNONCES])
             + ". Fais un rendu plus petit pour le regarder."
         )
