@@ -66,14 +66,12 @@ export function createAuthController(ctx) {
       if (state.view === "connecteurs") {
         await refreshMcp(state);
         await refreshMcpOverview(state);
-        // Les compositions font partie du pool : les charger avec lui.
+        // Compositions, profils et clients distants : un échec se dit dans son bloc.
         try {
-          await connectorActions?.chargerCompositions?.();
+          await connectorActions?.chargerLaPage?.();
         } catch {
           /* la liste restera vide */
         }
-        // Les profils d'outils : leur échec se dit dans leur bloc, il n'arrête rien.
-        await connectorActions?.profils?.charger?.();
       }
       // Arriver directement sur ?view=agent doit charger la liste, comme un
       // clic sur l'onglet le ferait.
