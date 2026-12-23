@@ -8224,6 +8224,12 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   cursor: pointer;
 }
 
+.fiche-connecteur-reglages > .autorisations {
+  margin-top: var(--esp-5);
+  padding-top: var(--esp-3);
+  border-top: 1px solid var(--kit-bord);
+}
+
 .autorisation-ligne {
   display: flex;
   flex-wrap: wrap;

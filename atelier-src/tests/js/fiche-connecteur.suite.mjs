@@ -58,6 +58,13 @@ const LOCAL = { id: "outil", name: "outil", enabled: true, config: { command: "n
   cliquer(b(acces, "Renouveler le secret")); egal(dit.at(-1), "renouveler", "Renouveler");
   porte(texte(F.construireAcces({ entry: { id: "x", config: {} }, actions })), "Aucun secret accordé", "sans secret, il le dit");
   const reg = F.construireReglages({ entry: ENTREE, actions });
+  const reglable = document.createElement("div");
+  reglable.textContent = "Demander ou exécuter";
+  const ordre = F.construireReglages({ entry: ENTREE, actions, avantSupprimer: reglable }).textContent;
+  verifier(
+    ordre.indexOf("Demander ou exécuter") > 0 && ordre.indexOf("Demander ou exécuter") < ordre.indexOf("Supprimer"),
+    "ce qui se regle passe avant la suppression, qui ferme l'onglet",
+  );
   cliquer(b(reg, "Modifier l'adresse ou la déclaration")); egal(dit.at(-1), "modifier", "Modifier");
   cliquer(b(reg, "Supprimer ce connecteur")); egal(dit.at(-1), "supprimer", "Supprimer, à part, dans sa zone");
   porte(texte(reg), "Désactiver suffit", "avec l'alternative douce");

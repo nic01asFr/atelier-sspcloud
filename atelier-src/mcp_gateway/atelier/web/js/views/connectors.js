@@ -1098,17 +1098,15 @@ function renderDetail(entry, kind, state, actions, choisirOnglet) {
   if (onglet === "apercu") corps.appendChild(apercu);
   else if (onglet === "acces") corps.appendChild(construireAcces({ entry, actions: gestes }));
   else if (onglet === "reglages") {
-    corps.appendChild(construireReglages({ entry, actions: gestes }));
-    corps.appendChild(
-      sectionDuConnecteur({
-        service: entry.id,
-        outils: outilsDuService({ id: entry.id, portee: kind === "org" ? "org" : "registry" }, state.toolsByService),
-        reglages: state.autorisations?.reglages?.[entry.id] || {},
-        lectures: state.autorisations?.lectures?.[entry.id] || [],
-        regler: (outil, valeur) => actions.reglerAutorisation?.(entry.id, outil, valeur),
-        rendreLibres: () => actions.rendreLibresLesLectures?.(entry.id),
-      }),
-    );
+    const autorisations = sectionDuConnecteur({
+      service: entry.id,
+      outils: outilsDuService({ id: entry.id, portee: kind === "org" ? "org" : "registry" }, state.toolsByService),
+      reglages: state.autorisations?.reglages?.[entry.id] || {},
+      lectures: state.autorisations?.lectures?.[entry.id] || [],
+      regler: (outil, valeur) => actions.reglerAutorisation?.(entry.id, outil, valeur),
+      rendreLibres: () => actions.rendreLibresLesLectures?.(entry.id),
+    });
+    corps.appendChild(construireReglages({ entry, actions: gestes, avantSupprimer: autorisations }));
   }
   else {
     corps.appendChild(
