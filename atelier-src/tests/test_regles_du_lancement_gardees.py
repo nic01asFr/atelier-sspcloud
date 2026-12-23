@@ -19,12 +19,12 @@ from fastapi.testclient import TestClient
 from mcp_gateway.atelier import lancements as module
 from mcp_gateway.atelier.api import build_app
 from mcp_gateway.atelier.config import AtelierSettings
-from mcp_gateway.atelier.lancements import REGLES_REFUSEES_SUR_BRANCHE
+from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME, REGLES_REFUSEES_SUR_BRANCHE
 from mcp_gateway.atelier.outils_conversation import DELEGUE_DE_LA_PERSONNE, OutilsAtelier
 from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
 
 ORIGINE = "https://testserver"
-AUTONOMIE = ["mcp__blender", "mcp__webtools"]
+AUTONOMIE = sorted(["mcp__blender", "mcp__webtools", *COMMANDES_D_UN_AGENT_AUTONOME])
 
 
 def _client(reglages: AtelierSettings) -> TestClient:

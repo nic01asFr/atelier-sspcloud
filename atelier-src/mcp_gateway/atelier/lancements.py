@@ -460,6 +460,11 @@ def environnement_de_la_copie(settings: Any, projet: Path, branche: str) -> dict
     return env
 
 
+# Ce qu'un agent `autonome` exécute sans demander, en plus de ses connecteurs. Sur les 41 demandes de
+# l'essai du 23/12, une quinzaine étaient l'heure ou un commit local. Le CLI juge chaque commande d'une
+# suite à part. `python`, `curl` et `git push` restent demandés : du code quelconque, le réseau, un envoi.
+COMMANDES_D_UN_AGENT_AUTONOME = ("Bash(date:*)", "Bash(git add:*)", "Bash(git commit:*)")
+
 # Refusées au CLI pour un agent sur branche : un refus l'emporte sur tout mode.
 REGLES_REFUSEES_SUR_BRANCHE = [
     "Bash(git push:*)",
@@ -623,7 +628,7 @@ class Lanceur:
         return sortie
 
     def _autorises_d_avance(self, dossier: Path, demande: dict[str, Any], avertissements: list[str]) -> list[str]:
-        """Les règles d'un agent `autonome` : les connecteurs de son projet, sans demande à chaque appel.
+        """Les règles d'un agent `autonome` : les connecteurs de son projet et quelques commandes locales.
 
         Ceux qui gardent leurs propres règles restent demandés. Seul un délégué
         de la personne peut les accorder au lancement.
@@ -642,7 +647,8 @@ class Lanceur:
             serveurs = json.loads((dossier / ".mcp.json").read_text(encoding="utf-8")).get("mcpServers") or {}
         except (OSError, ValueError, AttributeError):
             serveurs = {}
-        return sorted(f"mcp__{n}" for n in serveurs if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE)
+        connecteurs = sorted(f"mcp__{n}" for n in serveurs if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE)
+        return [*connecteurs, *COMMANDES_D_UN_AGENT_AUTONOME]
 
     def reconcilier(self) -> list[str]:
         """Au démarrage : un lancement « en cours » ou « en attente » sans fil qui le joue a été interrompu.
@@ -1499,7 +1505,7 @@ def inscrire_les_commandes(catalogue: Any, lanceur: Lanceur) -> None:
             "autonome": {
                 "type": "boolean",
                 "description": (
-                    "Vrai : les connecteurs du projet sont autorisés d'avance, l'agent ne les demande pas. "
+                    "Vrai : les connecteurs du projet, l'heure et les commits locaux sont autorisés d'avance. "
                     "Réservé au client que la personne a désigné comme délégué."
                 ),
             },
