@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
+from mcp_gateway.atelier import autorisations
 from mcp_gateway.atelier.gateway_runtime import charger_le_catalogue
 from mcp_gateway.atelier.gateway_tools import _outils_du_pool
 from mcp_gateway.db import connect
@@ -54,19 +55,45 @@ def profils_demandes(settings: Any, demandes: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(trouves))
 
 
-def refus_pour_le_dossier(settings: Any, ids: list[str], dossier: Any, kind: str) -> list[str]:
-    """Les règles `deny` d'un tour dans `dossier`, relues à chaque lancement."""
-    connecteurs = set(_pool_enabled(settings)) | set(
-        configuration_du_profil(settings, profil=profil_du_type(kind), cwd=dossier)
+def _connecteurs_du_dossier(settings: Any, dossier: Any, kind: str) -> list[str]:
+    return sorted(
+        set(_pool_enabled(settings))
+        | set(configuration_du_profil(settings, profil=profil_du_type(kind), cwd=dossier))
     )
+
+
+def _lire_les_profils(settings: Any, conn: Any, ids: list[str]) -> list[Any]:
     chemin = settings.gateway_catalog_path
     catalogue = charger_le_catalogue(chemin) if chemin.is_file() else load_catalog()
+    return [get_custom_profile(conn, catalogue, ident) for ident in ids]
+
+
+def refus_pour_le_dossier(settings: Any, ids: list[str], dossier: Any, kind: str) -> list[str]:
+    """Les règles `deny` d'un tour dans `dossier`, relues à chaque lancement."""
+    connecteurs = _connecteurs_du_dossier(settings, dossier, kind)
     conn = connect(settings.gateway_db_path)
     try:
-        profils = [get_custom_profile(conn, catalogue, ident) for ident in ids]
+        profils = _lire_les_profils(settings, conn, ids)
     finally:
         conn.close()
-    return refus_du_profil(profils, sorted(connecteurs), _outils_du_pool(str(settings.gateway_db_path)))
+    return refus_du_profil(profils, connecteurs, _outils_du_pool(str(settings.gateway_db_path)))
+
+
+def autorisations_pour_le_dossier(
+    settings: Any, ids: list[str], dossier: Any, kind: str
+) -> dict[str, list[str]]:
+    """Les règles `allow` et `ask` d'un tour : la table par défaut, précisée par les profils."""
+    connecteurs = _connecteurs_du_dossier(settings, dossier, kind)
+    conn = connect(settings.gateway_db_path)
+    try:
+        return autorisations.regles(
+            connecteurs,
+            autorisations.outils_declares(conn),
+            _lire_les_profils(settings, conn, ids),
+            autorisations.table(conn),
+        )
+    finally:
+        conn.close()
 
 
 def refus_du_profil(

@@ -188,6 +188,8 @@ export function createState() {
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
     clientsDistants: [],
     delegationAConfirmer: "",
+    // Demander ou executer : la table par defaut, et les lectures declarees.
+    autorisations: { reglages: {}, lectures: {} },
     toolsByService: [],
     selectedCompositionId: null,
     /** @type {"home" | "create" | "detail"} */

@@ -1872,3 +1872,30 @@ export async function empreinteInterface() {
   if (!res.ok) throw new Error(String(res.status));
   return (await res.json()).empreinte || "";
 }
+
+/** La table « demander ou executer » et les outils declares en lecture seule. */
+export async function getAutorisations(token) {
+  const res = await fetch("/v1/mcp/autorisations", { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Regle un outil (`outil` vide : tout le service) ; valeur vide : retour au defaut. */
+export async function reglerAutorisation(service, outil, valeur) {
+  const res = await fetch(`/v1/mcp/autorisations/${encodeURIComponent(service)}`, {
+    method: "PUT",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ outil, valeur }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+export async function rendreLibresLesLectures(service) {
+  const res = await fetch(`/v1/mcp/autorisations/${encodeURIComponent(service)}/lectures`, {
+    method: "POST",
+    headers: jsonHeaders(),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}

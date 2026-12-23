@@ -27,6 +27,7 @@ from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
+from mcp_gateway.atelier import autorisations
 from mcp_gateway.atelier.auth import (
     ENTETE_INTERFACE,
     GardeDesCookies,
@@ -111,6 +112,11 @@ class FournisseurBody(BaseModel):
 
 class AbonnementCodeBody(BaseModel):
     code: str = ""
+
+
+class AutorisationBody(BaseModel):
+    outil: str = ""
+    valeur: str = ""
 
 
 class DelegueBody(BaseModel):
@@ -394,6 +400,8 @@ class CustomProfileBody(BaseModel):
     org_servers: list[str] = Field(default_factory=list)
     registry_servers: list[str] = Field(default_factory=list)
     tool_allowlist: list[str] | None = None
+    # Ce que le profil laisse faire sans demander : seule la session peut l'ecrire.
+    autorisations: dict[str, str] | None = None
     meta_tools: list[str] | None = None
 
 
@@ -3104,12 +3112,53 @@ def build_app(
             "tools_revision": bump_tools_revision(request.app),
         }
 
+    def _reserve_a_la_personne(qui: str) -> None:
+        """Accorder n'est jamais possible avec la cle : un agent la lit."""
+        if qui != "session":
+            raise HTTPException(403, "Réservé à la personne : à faire depuis l'interface de l'Atelier.")
+
+    def _les_autorisations() -> dict[str, Any]:
+        reglages: dict[str, dict[str, str]] = {}
+        for (service, outil), (valeur, _origine) in autorisations.table(app.state.db).items():
+            reglages.setdefault(service, {})[outil] = valeur
+        lectures = {
+            service: [o["short"] for o in outils if o["lecture"]]
+            for service, outils in autorisations.outils_declares(app.state.db).items()
+        }
+        return {"reglages": reglages, "lectures": lectures}
+
+    @router.get("/mcp/autorisations")
+    def mcp_autorisations(_owner: str = Depends(require_owner)) -> dict[str, Any]:
+        """La table par défaut et, par service, les outils déclarés en lecture seule."""
+        return _les_autorisations()
+
+    @router.put("/mcp/autorisations/{service}")
+    def mcp_regler_autorisation(
+        service: str, body: AutorisationBody, _qui: str = Depends(require_owner)
+    ) -> dict[str, Any]:
+        _reserve_a_la_personne(_qui)
+        try:
+            autorisations.regler(app.state.db, service, body.outil, body.valeur)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        _noter_personne("autorisation", body.valeur or "effacer", f"{service}/{body.outil}", "fait")
+        return _les_autorisations()
+
+    @router.post("/mcp/autorisations/{service}/lectures")
+    def mcp_rendre_libres_les_lectures(service: str, _qui: str = Depends(require_owner)) -> dict[str, Any]:
+        _reserve_a_la_personne(_qui)
+        nombre = autorisations.rendre_libres_les_lectures(app.state.db, service)
+        _noter_personne("autorisation", "lectures_libres", service, "fait")
+        return {"regles": nombre, **_les_autorisations()}
+
     @router.post("/mcp/profiles/custom")
     def mcp_create_profile(
         body: CustomProfileBody,
         request: Request,
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
+        if body.autorisations:
+            _reserve_a_la_personne(_owner)
         if app.state.use_fake:
             raise HTTPException(503, "gateway not available in fake harness mode")
         from mcp_gateway.db import log_audit
@@ -3130,6 +3179,7 @@ def build_app(
                 registry_servers=body.registry_servers,
                 tool_allowlist=body.tool_allowlist,
                 meta_tools=body.meta_tools,
+                autorisations=body.autorisations,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -3143,6 +3193,8 @@ def build_app(
         request: Request,
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
+        if body.autorisations is not None:
+            _reserve_a_la_personne(_owner)
         if app.state.use_fake:
             raise HTTPException(503, "gateway not available in fake harness mode")
         from mcp_gateway.db import log_audit
@@ -3161,9 +3213,12 @@ def build_app(
                 registry_servers=body.registry_servers,
                 tool_allowlist=body.tool_allowlist,
                 meta_tools=body.meta_tools,
+                autorisations=body.autorisations,
             )
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         log_audit(conn, "profile.update", {"id": profile_id})
         return profiles_payload(conn, catalog, request.app.state.bundles)
 

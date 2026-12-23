@@ -8209,3 +8209,33 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 .fil-retour-bouton[hidden] {
   display: none;
 }
+
+/* Demander ou executer : le nom a gauche, le choix a droite, cible entiere. */
+.autorisations-outils summary {
+  min-height: var(--cible);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.autorisation-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+}
+
+.autorisation-nom {
+  overflow-wrap: anywhere;
+}
+
+.autorisation-detail {
+  color: var(--texte-3);
+}
+
+.autorisation-choix {
+  min-height: var(--cible);
+  font: inherit;
+}

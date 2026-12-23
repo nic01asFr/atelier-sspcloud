@@ -71,6 +71,19 @@ export function createConnectorActions(ctx) {
     });
   }
 
+  /** La personne regle « demander ou executer » sur la fiche d'un connecteur. */
+  async function reglerAutorisation(service, outil, valeur) {
+    await withErreur(async () => {
+      state.autorisations = await api.reglerAutorisation(service, outil, valeur);
+    });
+  }
+
+  async function rendreLibresLesLectures(service) {
+    await withErreur(async () => {
+      state.autorisations = await api.rendreLibresLesLectures(service);
+    });
+  }
+
   function demanderDelegation(clientId) {
     state.delegationAConfirmer = clientId;
     render();
@@ -396,6 +409,8 @@ export function createConnectorActions(ctx) {
     revoquerClientDistant,
     demanderDelegation,
     deleguerClientDistant,
+    reglerAutorisation,
+    rendreLibresLesLectures,
     selectComposition,
     toggleComposition,
     reconfirmerLaSource,

@@ -22,6 +22,10 @@ def migrate_tool_cache_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    colonnes = {row[1] for row in conn.execute("PRAGMA table_info(upstream_tool_cache)")}
+    if "annotations_json" not in colonnes:
+        # Ce que l'outil dit de lui-meme (lecture seule...), garde pour les autorisations.
+        conn.execute("ALTER TABLE upstream_tool_cache ADD COLUMN annotations_json TEXT")
     conn.commit()
 
 
@@ -38,16 +42,18 @@ def save_upstream_tools(
         if not short:
             continue
         schema = tool.get("inputSchema")
+        annotations = tool.get("annotations")
         conn.execute(
             """INSERT INTO upstream_tool_cache
-               (source_key, tool_name, qualified_name, description, schema_json, updated_at)
-               VALUES (?, ?, ?, ?, ?, datetime('now'))""",
+               (source_key, tool_name, qualified_name, description, schema_json, annotations_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, datetime('now'))""",
             (
                 source_key,
                 short,
                 f"{prefix}__{short}",
                 str(tool.get("description") or ""),
                 json.dumps(schema, ensure_ascii=False) if schema else None,
+                json.dumps(annotations, ensure_ascii=False) if annotations else None,
             ),
         )
     conn.commit()
