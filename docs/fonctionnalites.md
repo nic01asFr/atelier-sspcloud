@@ -328,6 +328,7 @@ session de l'interface est « la personne ».
 | vue, accès | `atelier_montrer` | lecture | | oui |
 | | `atelier_navigateur_ouvrir` | reversible | | oui |
 | application de bureau | `atelier_app_deposer`, `atelier_app_rapatrier` | reversible | | oui (son projet) |
+| modèle | `atelier_modele_demander` | lecture | | un tour d'un modèle choisi, avec des images d'un projet ; tâche `reperer` : des boîtes de 0 à 1000 ; 500 appels par jour, jamais le compte Claude ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
 | mémoire | `atelier_rappel`, `atelier_fiche` | lecture | | oui (son projet) |
 | | `atelier_memoire` | lecture | | |
 | | `atelier_memoire_proposer` | reversible | `atelier_a_valider_refuser` | |
