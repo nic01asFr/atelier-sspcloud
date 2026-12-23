@@ -141,6 +141,11 @@ def _entier(nom: str, defaut: int) -> int:
         return defaut
 
 
+def _demande_oui(brut: Any) -> bool:
+    """Un booléen demandé. Un client qui n'a pas le schéma à jour envoie « true » en texte."""
+    return brut is True or (isinstance(brut, str) and brut.strip().lower() in ("true", "1", "oui"))
+
+
 @dataclass
 class Plafonds:
     """Les bornes des agents lancés. Tenues ici, quel que soit l'appelant.
@@ -617,7 +622,7 @@ class Lanceur:
         Ceux qui gardent leurs propres règles restent demandés. Seul un délégué
         de la personne peut les accorder au lancement.
         """
-        if demande.get("autonome") is not True:
+        if not _demande_oui(demande.get("autonome")):
             return []
         from mcp_gateway.atelier.mcp_sync import CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE
         from mcp_gateway.atelier.outils_conversation import DELEGUE_DE_LA_PERSONNE
@@ -748,10 +753,7 @@ class Lanceur:
     @staticmethod
     def _supervise(demande: dict[str, Any], origine: str) -> bool:
         """Une réparation de gardien n'a personne pour répondre : jamais supervisée."""
-        brut = demande.get("supervise")
-        # Un client qui n'a pas le schéma envoie volontiers « true » en texte.
-        voulu = brut is True or (isinstance(brut, str) and brut.strip().lower() in ("true", "1", "oui"))
-        return voulu and not origine.startswith(PREFIXE_GARDIEN)
+        return _demande_oui(demande.get("supervise")) and not origine.startswith(PREFIXE_GARDIEN)
 
     def _duree(self, demande: dict[str, Any], exiger: bool, avertissements: list[str]) -> int:
         plafonds = demande.get("plafonds") if isinstance(demande.get("plafonds"), dict) else {}
