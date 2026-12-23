@@ -625,6 +625,36 @@ function renderHome(state, actions) {
  * branché, et la seule sortie était de renouveler la clé — qui coupe tout le
  * reste avec.
  */
+/**
+ * Le délégué décide à la place de la personne : il se désigne en deux temps,
+ * la conséquence dite, et se retire d'un geste.
+ */
+function ajouterLaDelegation(li, main, c, state, actions) {
+  const bouton = (libelle, agir) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-sm";
+    b.textContent = libelle;
+    b.addEventListener("click", agir);
+    li.appendChild(b);
+  };
+  if (c.delegue) {
+    bouton("Retirer la délégation", () => actions.deleguerClientDistant(c, false));
+    return;
+  }
+  if (state.delegationAConfirmer !== c.client_id) {
+    bouton("Laisser décider à ma place", () => actions.demanderDelegation(c.client_id));
+    return;
+  }
+  const avis = document.createElement("p");
+  avis.className = "agent-queue-sub";
+  avis.textContent =
+    "Ce client pourra répondre à toute demande à ma place et tout accorder, envois et lecture de secrets compris.";
+  main.appendChild(avis);
+  bouton("Confirmer la délégation", () => actions.deleguerClientDistant(c, true));
+  bouton("Annuler", () => actions.demanderDelegation(""));
+}
+
 export function renderClientsDistants(state, actions, body) {
   const clients = state.clientsDistants || [];
   const sec = document.createElement("section");
@@ -655,7 +685,8 @@ export function renderClientsDistants(state, actions, body) {
     const jetons = c.jetons
       ? `${c.jetons} jeton${c.jetons > 1 ? "s" : ""} en cours`
       : "aucun jeton en cours";
-    sub.textContent = `${etat} · ${jetons} · depuis le ${c.enregistre_le || "?"}`;
+    const delegation = c.delegue ? " · décide à ma place" : "";
+    sub.textContent = `${etat} · ${jetons} · depuis le ${c.enregistre_le || "?"}${delegation}`;
     main.appendChild(titre);
     main.appendChild(sub);
     const dot = document.createElement("span");
@@ -668,6 +699,7 @@ export function renderClientsDistants(state, actions, body) {
     li.appendChild(dot);
     li.appendChild(main);
     li.appendChild(couper);
+    ajouterLaDelegation(li, main, c, state, actions);
     ul.appendChild(li);
   }
   sec.appendChild(ul);

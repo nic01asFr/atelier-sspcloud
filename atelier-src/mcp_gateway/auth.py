@@ -241,6 +241,35 @@ def _ajouter_colonne_portee(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
+def _ajouter_colonne_delegue(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(oauth_clients)")}
+    if "delegue" not in cols:
+        conn.execute("ALTER TABLE oauth_clients ADD COLUMN delegue INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+
+
+def deleguer_client(conn: sqlite3.Connection, client_id: str, oui: bool) -> bool:
+    """Désigne (ou non) un client comme délégué de la personne : il décide à sa place par `/mcp`."""
+    migrate_auth_schema(conn)
+    _ajouter_colonne_delegue(conn)
+    cur = conn.execute("UPDATE oauth_clients SET delegue = ? WHERE client_id = ?", (int(bool(oui)), client_id))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def client_delegue(conn: sqlite3.Connection, token: str) -> str:
+    """L'identifiant du client délégué qui porte ce jeton ; vide pour tout autre porteur."""
+    if not token or _portee_du_jeton(conn, token) != PORTEE_MCP:
+        return ""
+    _ajouter_colonne_delegue(conn)
+    row = conn.execute(
+        "SELECT c.client_id FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id"
+        " WHERE t.token = ? AND c.delegue = 1",
+        (token,),
+    ).fetchone()
+    return str(row["client_id"]) if row else ""
+
+
 def issue_token(
     conn: sqlite3.Connection,
     *,
@@ -276,6 +305,9 @@ def revoquer_tous_les_jetons(conn: sqlite3.Connection) -> int:
     """
     migrate_auth_schema(conn)
     cur = conn.execute("DELETE FROM oauth_tokens")
+    # La délégation non plus : elle se redonne à la main.
+    _ajouter_colonne_delegue(conn)
+    conn.execute("UPDATE oauth_clients SET delegue = 0")
     conn.commit()
     return cur.rowcount
 
@@ -325,9 +357,10 @@ def lister_clients(conn: sqlite3.Connection) -> list[dict]:
     """
     migrate_auth_schema(conn)
     _ajouter_colonne_portee(conn)
+    _ajouter_colonne_delegue(conn)
     rows = conn.execute(
         """
-        SELECT c.client_id, c.client_name, c.redirect_uris, c.created_at,
+        SELECT c.client_id, c.client_name, c.redirect_uris, c.created_at, c.delegue,
                (SELECT COUNT(*) FROM oauth_grants g
                  WHERE g.client_id = c.client_id) AS accords,
                (SELECT COUNT(*) FROM oauth_tokens t
@@ -352,6 +385,7 @@ def lister_clients(conn: sqlite3.Connection) -> list[dict]:
                 "enregistre_le": row["created_at"],
                 "accorde": bool(row["accords"]),
                 "jetons": int(row["jetons"] or 0),
+                "delegue": bool(row["delegue"]),
             }
         )
     return clients

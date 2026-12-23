@@ -1395,6 +1395,17 @@ export async function revoquerClientDistant(token, clientId) {
   return res.json();
 }
 
+/** Designe (ou retire) le client qui decide a la place de la personne ; la session, jamais la cle. */
+export async function deleguerClientDistant(clientId, oui) {
+  const res = await fetch(`/v1/oauth/clients/${encodeURIComponent(clientId)}/delegue`, {
+    method: "PUT",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ oui }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** Outils integres reconnus par le harness. */
 export async function agentTools(token) {
   const res = await fetch("/v1/agent/tools", { headers: jsonHeaders(token) });

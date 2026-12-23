@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un client distant peut être désigné comme délégué** (Connecteurs, Clients distants) : par `/mcp`, il répond
+  à toute demande à la place de la personne, y compris hors du projet, et voit les arguments de ce qu'il accorde.
+  Il peut lancer un agent `autonome`, dont les connecteurs du projet sont autorisés d'avance. Désactivé par
+  défaut, réservé à la session de la personne, perdu au renouvellement de la clé.
+
 - **Les modèles du compte Claude apparaissent dès la connexion**, sans recharger la page : le sélecteur gardait
   la liste lue à l'ouverture. Il la relit aussi après la déconnexion du compte et après un changement de
   fournisseur.

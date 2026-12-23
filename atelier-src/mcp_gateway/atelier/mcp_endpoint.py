@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from mcp_gateway.auth import (
     bearer_from_header,
     client_key,
+    client_delegue,
     validate_credential as valider,
 )
 from mcp_gateway.jetons_agents import JETON_D_AGENT, JetonDAgent, porteur as porteur_d_agent
@@ -144,6 +145,7 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
         from mcp_gateway.atelier.outils_conversation import (
             APPEL_INTERACTIF,
             CONVERSATION_APPELANTE,
+            DELEGUE_DE_LA_PERSONNE,
         )
 
         from mcp_gateway.atelier.commandes.profils import (
@@ -185,9 +187,14 @@ def register_mcp_endpoint(app: FastAPI, auth: Any) -> None:
         interactif = APPEL_INTERACTIF.set(
             not (cle and secrets.compare_digest(presente.encode(), cle.encode()))
         )
+        # Le client que la personne a désigné pour décider à sa place.
+        delegue = DELEGUE_DE_LA_PERSONNE.set(
+            "" if d_agent is not None else client_delegue(request.app.state.db, presente)
+        )
         try:
             resultat = await passerelle.handle_jsonrpc(body, mcp_session_id)
         finally:
+            DELEGUE_DE_LA_PERSONNE.reset(delegue)
             CONVERSATION_APPELANTE.reset(jeton)
             APPEL_INTERACTIF.reset(interactif)
             PROFIL_APPELANT.reset(jeton_profil)

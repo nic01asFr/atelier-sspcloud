@@ -71,6 +71,20 @@ export function createConnectorActions(ctx) {
     });
   }
 
+  function demanderDelegation(clientId) {
+    state.delegationAConfirmer = clientId;
+    render();
+  }
+
+  /** Désigner (ou retirer) le client qui décide à la place de la personne. */
+  async function deleguerClientDistant(client, oui) {
+    state.delegationAConfirmer = "";
+    await withErreur(async () => {
+      await api.deleguerClientDistant(client.client_id, oui);
+      await chargerClientsDistants();
+    });
+  }
+
   async function chargerCompositions() {
     try {
       const j = await api.listCompositions(state.token);
@@ -380,6 +394,8 @@ export function createConnectorActions(ctx) {
     chargerCompositions,
     chargerClientsDistants,
     revoquerClientDistant,
+    demanderDelegation,
+    deleguerClientDistant,
     selectComposition,
     toggleComposition,
     reconfirmerLaSource,

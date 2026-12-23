@@ -36,6 +36,7 @@ from mcp_gateway.atelier.auth import (
 from mcp_gateway.auth import (
     lister_clients,
     migrate_auth_schema,
+    deleguer_client,
     revoquer_client,
 )
 from mcp_gateway.db import connect
@@ -110,6 +111,10 @@ class FournisseurBody(BaseModel):
 
 class AbonnementCodeBody(BaseModel):
     code: str = ""
+
+
+class DelegueBody(BaseModel):
+    oui: bool
 
 
 class GithubBody(BaseModel):
@@ -1258,6 +1263,19 @@ def build_app(
         renouvellement de clé — qui coupe tout le reste avec.
         """
         return {"clients": lister_clients(app.state.db)}
+
+    @router.put("/oauth/clients/{client_id}/delegue")
+    def delegate_oauth_client(
+        client_id: str, body: DelegueBody, _qui: str = Depends(require_owner)
+    ) -> dict[str, Any]:
+        """Désigner un client qui décide à la place de la personne. Jamais avec la clé : un agent la lit."""
+        if _qui != "session":
+            raise HTTPException(403, "Réservé à la personne : à faire depuis l'interface de l'Atelier.")
+        if not deleguer_client(app.state.db, client_id, body.oui):
+            raise HTTPException(404, "client inconnu")
+        action = "client_deleguer" if body.oui else "client_retirer_la_delegation"
+        _noter_personne("client_distant", action, client_id, "fait")
+        return {"status": "ok", "delegue": body.oui}
 
     @router.delete("/oauth/clients/{client_id}")
     def revoke_oauth_client(

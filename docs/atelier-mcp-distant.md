@@ -196,3 +196,20 @@ dire — sinon le client conclura qu'une chose est faite alors qu'elle attend.
 Autorité OAuth mutualisée, délégation par agent, coffre Vault : c'est le trousseau
 (`trousseau-sspcloud`), pas ce chantier. Ce qui est décidé ici reste local au pod et à un seul
 propriétaire, et doit pouvoir être remplacé par le trousseau sans réécrire les outils.
+
+## Le délégué de la personne
+
+Par défaut, un client distant répond aux demandes d'un agent lancé comme un lanceur : dans le dossier du projet,
+pas au-delà. La personne peut désigner un client comme **délégué** (Connecteurs, Clients distants, en deux temps).
+Par `/mcp`, ce client alors :
+
+- répond à toute demande d'autorisation à sa place, et aux questions posées ;
+- voit les arguments de chaque demande en attente (`atelier_lancements` → `en_attente`) ;
+- peut lancer un agent `autonome` : les connecteurs du projet sont autorisés d'avance, sauf ceux qui gardent
+  leurs propres règles (l'Atelier, wikichat, le déploiement, le navigateur). L'aperçu les liste.
+
+Les demandes des sous-agents remontent au même endroit que celles de l'agent qui les a lancés.
+
+La conséquence : qui détient les jetons d'un délégué peut tout accorder, envois et lecture de secrets compris. La
+désignation demande la session de la personne (jamais la clé, qu'un agent lit), se retire d'un geste et tombe au
+renouvellement de la clé.

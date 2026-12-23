@@ -187,6 +187,7 @@ export function createState() {
     compositions: [],
     // Les clients distants branchés sur cet Atelier (Claude et consorts).
     clientsDistants: [],
+    delegationAConfirmer: "",
     toolsByService: [],
     selectedCompositionId: null,
     /** @type {"home" | "create" | "detail"} */
