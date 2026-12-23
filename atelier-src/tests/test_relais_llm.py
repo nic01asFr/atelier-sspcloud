@@ -8,6 +8,7 @@ Les deux serveurs sont réels (sockets, HTTP), en boucle locale.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import socket
@@ -29,6 +30,7 @@ from mcp_gateway.atelier.relais_llm import (
     effort_le_plus_proche,
     efforts_admis,
     erreur_trop_long,
+    jetons_de_la_requete,
 )
 
 # Le corps exact de l'erreur relevée sur la passerelle (tronqué comme elle).
@@ -498,3 +500,57 @@ def test_une_liste_d_outils_pleine_part_intacte(relais: str, amont: Amont) -> No
     httpx.post(relais + "/v1/messages", json=corps, timeout=10)
     recu = [x for x in amont.recus if x["chemin"].startswith("/api/v1/messages")][-1]
     assert recu["corps"]["tools"] == [outil]
+
+
+# -- le poids d'une image -------------------------------------------------
+
+
+def _png(largeur: int, hauteur: int, octets: int = 200_000) -> str:
+    entete = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + largeur.to_bytes(4, "big") + hauteur.to_bytes(4, "big")
+    return base64.b64encode(entete + b"\x08\x02\x00\x00\x00" + b"\x00" * octets).decode()
+
+
+def _jpeg(largeur: int, hauteur: int, octets: int = 200_000) -> str:
+    app0 = b"\xff\xe0" + (16).to_bytes(2, "big") + b"\x00" * 14
+    sof = b"\xff\xc0" + (17).to_bytes(2, "big") + b"\x08" + hauteur.to_bytes(2, "big") + largeur.to_bytes(2, "big")
+    return base64.b64encode(b"\xff\xd8" + app0 + sof + b"\x00" * octets).decode()
+
+
+def _bloc_image(donnees: str, genre: str = "image/png") -> dict[str, Any]:
+    return {"type": "image", "source": {"type": "base64", "media_type": genre, "data": donnees}}
+
+
+def _jetons_d_image(bloc: dict[str, Any], *, dans_un_resultat: bool = False) -> int:
+    def requete(blocs: list[dict[str, Any]]) -> dict[str, Any]:
+        if dans_un_resultat:
+            blocs = [{"type": "tool_result", "tool_use_id": "t1", "content": blocs}]
+        return {"messages": [{"role": "user", "content": blocs}]}
+
+    return jetons_de_la_requete(requete([bloc]), 3.4) - jetons_de_la_requete(requete([]), 3.4)
+
+
+@pytest.mark.parametrize("dans_un_resultat", [False, True])
+@pytest.mark.parametrize(
+    ("bloc", "mesure"),
+    [
+        (_bloc_image(_png(1024, 1024)), 1026),
+        (_bloc_image(_jpeg(1365, 1534), "image/jpeg"), 2066),
+        (_bloc_image(_jpeg(2048, 1024), "image/jpeg"), 2050),
+    ],
+)
+def test_une_image_pese_ses_pixels_pas_son_encodage(bloc: dict[str, Any], mesure: int, dans_un_resultat: bool) -> None:
+    """Mesuré le 23/12 sur qwen4-35b-moe, en non streamé. Comptée en caractères, la même façade
+    pesait 77 000 jetons : un agent qui regardait deux photos perdait sa mémoire au profit d'un résumé."""
+    assert mesure <= _jetons_d_image(bloc, dans_un_resultat=dans_un_resultat) <= mesure + 60
+
+
+def test_une_image_illisible_a_un_poids_borne() -> None:
+    bloc = _bloc_image(base64.b64encode(b"inconnu" * 40_000).decode(), "image/webp")
+    assert 1_000 < _jetons_d_image(bloc) < 5_000
+    assert _jetons_d_image(_bloc_image("pas du base64 !")) < 5_000
+
+
+def test_l_usage_rapporte_compte_l_image_par_ses_pixels(relais: str) -> None:
+    corps = _apres_lecture_d_image([_bloc_image(_png(1024, 1024, 400_000))])
+    r = httpx.post(relais + "/v1/messages/count_tokens", json=corps, timeout=10)
+    assert r.json()["input_tokens"] < 1_500
