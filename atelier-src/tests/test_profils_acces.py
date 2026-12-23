@@ -48,6 +48,9 @@ OUTILS_CODE = {
     "atelier_fiche",
     # Un agent lancé en supervision interroge son lanceur sans bloquer.
     "atelier_demander_au_lanceur",
+    # Les fichiers de son projet, entre lui et Blender ou QGIS.
+    "atelier_app_rapatrier",
+    "atelier_app_deposer",
 }
 
 

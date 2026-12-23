@@ -23,6 +23,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   found ». Le compte Claude partage désormais avec les autres modèles les conversations, les permissions, les hooks
   de garde, le `CLAUDE.md`, les skills et les commandes ; seuls ses identifiants restent à part.
 
+- **Un agent échange lui-même des fichiers avec Blender et QGIS** : `atelier_app_deposer` donne un fichier de son
+  projet à l'application, `atelier_app_rapatrier` en reprend un. Jusque-là, seuls l'Assistant et la personne le pouvaient.
+
 - **La page Connecteurs montre les clients distants dès son ouverture** : la liste n'arrivait qu'après une action
   sur un connecteur.
 
