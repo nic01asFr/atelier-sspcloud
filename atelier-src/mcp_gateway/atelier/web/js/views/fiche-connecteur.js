@@ -104,7 +104,7 @@ export function construireAcces({ entry, actions, doc = document }) {
 }
 
 /** L'onglet « Réglages » : changer le connecteur sans le perdre, et la zone sensible. */
-export function construireReglages({ entry, actions, doc = document }) {
+export function construireReglages({ entry, actions, avantSupprimer = null, doc = document }) {
   const s = el(doc, "section", "agent-section fiche-connecteur-reglages");
   s.setAttribute("aria-labelledby", "fiche-reglages-titre");
   const t = el(doc, "h3", "connectors-sub", "Adresse et déclaration");
@@ -119,6 +119,8 @@ export function construireReglages({ entry, actions, doc = document }) {
     ),
   );
   s.appendChild(bouton(doc, "Modifier l'adresse ou la déclaration", "ghost btn-sm", () => actions.modifierConnecteur?.(entry)));
+
+  if (avantSupprimer) s.appendChild(avantSupprimer);
 
   const sensible = el(doc, "div", "fiche-zone-sensible");
   sensible.appendChild(el(doc, "h3", "connectors-sub", "Supprimer"));
