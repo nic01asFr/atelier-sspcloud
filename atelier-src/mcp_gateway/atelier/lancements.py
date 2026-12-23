@@ -1018,6 +1018,41 @@ class Lanceur:
         lancement.base_commit = commit
         return copie
 
+    # ── les règles d'un agent lancé ─────────────────────────────────────
+
+    def _regles_et_env(
+        self, lancement: Lancement, *, autonome: bool = True
+    ) -> tuple[dict[str, list[str]], dict[str, str]]:
+        """Les règles de permission et l'environnement que ce lancement impose à un tour.
+
+        `autonome` : le tour se sert-il des accords donnés d'avance par le délégué ?
+        """
+        regles: dict[str, list[str]] = {}
+        permis = list(dict.fromkeys([*lancement.outils, *(lancement.autorises_d_avance if autonome else [])]))
+        if permis:
+            regles["allow"] = permis
+        env: dict[str, str] = {}
+        if lancement.branche and lancement.copie:
+            regles["deny"] = list(REGLES_REFUSEES_SUR_BRANCHE)
+            env = environnement_de_la_copie(
+                self.settings, Path(self.settings.projects_dir) / lancement.projet, lancement.branche
+            )
+        fiche = self.store.get(lancement.conversation)
+        dossier = Path(lancement.copie or Path(self.settings.projects_dir) / lancement.projet)
+        kind = getattr(fiche, "kind", "") or "code"
+        # Refus des profils (projet et agent), puis ce qui s'exécute sans demander et ce qui demande.
+        return regles_du_tour(self.settings, lancement.projet, lancement.profils, dossier, kind, regles), env
+
+    def regles_de_la_conversation(
+        self, conversation: str, autonome: bool
+    ) -> tuple[dict[str, list[str]], dict[str, str]] | None:
+        """Les règles d'un message arrivé après le lancement : celles du dernier lancement.
+
+        `None` : cette conversation n'a pas été lancée. Appelé par `SessionStore`.
+        """
+        lancement = next((l for l in self.tous() if l.conversation == conversation), None)
+        return None if lancement is None else self._regles_et_env(lancement, autonome=autonome)
+
     # ── jouer le tour ──────────────────────────────────────────────────
 
     def _jouer(
@@ -1033,16 +1068,6 @@ class Lanceur:
         if lancement is None:
             return
         duree = int(lancement.plafonds.get("duree_s") or self.plafonds.duree_defaut_s)
-        regles: dict[str, list[str]] = {}
-        permis = list(dict.fromkeys([*lancement.outils, *lancement.autorises_d_avance]))
-        if permis:
-            regles["allow"] = permis
-        env: dict[str, str] = {}
-        if lancement.branche and lancement.copie:
-            regles["deny"] = list(REGLES_REFUSEES_SUR_BRANCHE)
-            env = environnement_de_la_copie(
-                self.settings, Path(self.settings.projects_dir) / lancement.projet, lancement.branche
-            )
         # Filet : le harnais coupe le tour à sa durée ; si rien ne l'a coupé
         # un peu après, on l'interrompt nous-mêmes.
         minuterie = threading.Timer(duree + 30, self._couper, args=(identifiant,))
@@ -1051,13 +1076,7 @@ class Lanceur:
         etat, texte, erreur, attend = FINI, "", "", ""
         fin: dict[str, Any] = {}
         try:
-            fiche_avant = self.store.get(lancement.conversation)
-            dossier = Path(lancement.copie or Path(self.settings.projects_dir) / lancement.projet)
-            kind = getattr(fiche_avant, "kind", "") or "code"
-            # Refus des profils (projet et agent), puis ce qui s'exécute sans demander et ce qui demande.
-            regles = regles_du_tour(
-                self.settings, lancement.projet, lancement.profils, dossier, kind, regles
-            )
+            regles, env = self._regles_et_env(lancement)
             resultat = self.store.send(
                 lancement.conversation,
                 message if message is not None else self._avec_la_note_de_supervision(self._consigne(lancement), lancement),
@@ -1801,6 +1820,7 @@ def enregistrer_les_lancements(app: Any) -> Lanceur:
         journal=getattr(app.state, "journal_unique", None),
     )
     app.state.lancements = lanceur
+    app.state.store.regles_du_lancement = lanceur.regles_de_la_conversation
     try:
         assurer_la_cle(settings)
     except OSError as exc:

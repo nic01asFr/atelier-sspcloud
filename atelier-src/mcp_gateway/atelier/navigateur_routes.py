@@ -90,7 +90,9 @@ def regler_les_ecrans(app: FastAPI) -> None:
 
         def travail() -> None:
             try:
-                store.send(conversation, message, on_event=publier, peut_attendre=diffusion is not None)
+                store.send(
+                    conversation, message, on_event=publier, peut_attendre=diffusion is not None, autonome=True
+                )
             except Exception:  # noqa: BLE001 — le fil de la conversation dira l'erreur
                 log.exception("relance de %s après la reprise de main", conversation)
 

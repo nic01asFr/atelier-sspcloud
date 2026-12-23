@@ -17,6 +17,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   agents aux outils du profil et leur applique ses accords. Un agent qui a ses propres profils ne dépasse pas celui
   du projet. Seule la session de la personne le pose. Il ne vaut pas encore pour VS Code ni le terminal.
 
+- **Un agent lancé garde ses règles quand un message lui arrive ensuite** : ses accords donnés d'avance, les
+  interdits de ses profils et les gardes de sa branche tombaient dès le deuxième message. Seuls la personne, son
+  délégué et l'Atelier font jouer les accords donnés d'avance ; un autre agent ne s'en sert pas en lui écrivant.
+
 - **Réglages d'un connecteur** : « Demander ou exécuter » passe au-dessus de la suppression, qui ferme l'onglet.
 
 - **Passer une conversation d'un modèle à un modèle Claude, et inversement** : l'envoi répondait « No conversation

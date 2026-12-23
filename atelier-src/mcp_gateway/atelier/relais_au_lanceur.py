@@ -245,6 +245,6 @@ class RelaisAuLanceur:
         try:
             # peut_attendre : si le lanceur doit lui-même demander à la personne,
             # il dort et reprend, il n'est pas refusé d'office.
-            self.store.send(lanceur_id, texte, peut_attendre=True)
+            self.store.send(lanceur_id, texte, peut_attendre=True, autonome=True)
         except Exception:  # noqa: BLE001
             log.exception("message au lanceur %s non livré", lanceur_id)

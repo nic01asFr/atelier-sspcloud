@@ -651,6 +651,9 @@ class OutilsAtelier:
             # message qui le relance ne doit pas le priver de poser ses demandes.
             peut_attendre = APPEL_INTERACTIF.get() or bool(getattr(rec, "supervise", False))
 
+        # Lu ici : le tour part dans un fil, où ce contexte n'existe plus.
+        autonome = bool(DELEGUE_DE_LA_PERSONNE.get())
+
         suivi = _Suivi()
         with self._verrou:
             self._suivis[identifiant] = suivi
@@ -674,7 +677,13 @@ class OutilsAtelier:
                 # La contrepartie tient à celui qui conduit : un tour qui
                 # attend n'avance plus. À lui de répondre, ou d'interrompre.
                 resultat = self.store.send(
-                    identifiant, message, on_event=au_fil, peut_attendre=peut_attendre, mode=mode
+                    identifiant,
+                    message,
+                    on_event=au_fil,
+                    peut_attendre=peut_attendre,
+                    mode=mode,
+                    # Seulement quand c'est vrai : un magasin de test ne connaît pas l'argument.
+                    **({"autonome": True} if autonome else {}),
                 )
                 suivi.texte = resultat.text or ""
                 # Ce que le tour rend sans passer par le flux — au premier chef

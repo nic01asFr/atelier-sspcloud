@@ -1958,7 +1958,9 @@ def build_app(
         if _owner == "session":
             messages_humains.noter(session_id)
         try:
-            result = store.send(session_id, body.message, attachment_ids=body.attachments)
+            result = store.send(
+                session_id, body.message, attachment_ids=body.attachments, autonome=_owner == "session"
+            )
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
@@ -2172,6 +2174,7 @@ def build_app(
                         # Ce tour remonte par le flux : une question posée en
                         # chemin s'affichera, donc elle peut attendre.
                         peut_attendre=True,
+                        autonome=qui == "session",
                     )
                 except Exception as exc:  # noqa: BLE001
                     file.put(
@@ -2267,6 +2270,8 @@ def build_app(
                     message,
                     on_event=publier,
                     peut_attendre=True,
+                    # Le message est de l'Atelier : l'agent reprend ce qu'il faisait.
+                    autonome=True,
                 )
             except Exception as exc:  # noqa: BLE001 — la reprise ne doit pas disparaître en silence
                 diffusion.publier(
