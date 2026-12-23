@@ -29,6 +29,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   deux heures (30 minutes auparavant ; un automate garde 30 minutes), et une réponse peut faire 16 384 jetons
   (8 192 auparavant : des sous-agents étaient coupés en plein script).
 
+- **Un agent lancé à la demande peut travailler deux heures** ; un agent à horaire garde 30 minutes.
+
 - **Réglages d'un connecteur** : « Demander ou exécuter » passe au-dessus de la suppression, qui ferme l'onglet.
 
 - **Passer une conversation d'un modèle à un modèle Claude, et inversement** : l'envoi répondait « No conversation

@@ -84,7 +84,9 @@ _CHAMPS_MODIFIABLES = (
 )
 # Rangés côté Atelier (le Pilote perdrait ces champs), jamais envoyés au Pilote.
 _CHAMPS_DE_L_ATELIER = ("parametres", "duree_min", "profils")
-DUREE_MAX_MIN = 30
+# À la demande, quelqu'un l'a lancé et attend le résultat ; à l'heure dite, personne ne regarde.
+DUREE_MAX_MIN = 120
+DUREE_MAX_HORAIRE_MIN = 30
 
 
 def _jeton_mcp(nom: str) -> str:
@@ -136,8 +138,15 @@ def _duree_min(args: dict[str, Any]) -> int | None:
     return entier(args, "duree_min", minimum=1, maximum=DUREE_MAX_MIN)
 
 
-def _coherence(consigne: str, parametres: dict[str, Any] | None, horaire: str | None) -> None:
-    """La consigne ne cite que des paramètres déclarés ; un obligatoire sans défaut exclut un horaire."""
+def _coherence(
+    consigne: str, parametres: dict[str, Any] | None, horaire: str | None, duree_min: int | None
+) -> None:
+    """La consigne ne cite que des paramètres déclarés ; un obligatoire sans défaut exclut un horaire.
+
+    Un agent à horaire ne dure pas plus de `DUREE_MAX_HORAIRE_MIN`.
+    """
+    if horaire not in (None, A_LA_DEMANDE) and (duree_min or 0) > DUREE_MAX_HORAIRE_MIN:
+        raise Refus(f"duree_min : {DUREE_MAX_HORAIRE_MIN} au plus pour un agent à horaire ({DUREE_MAX_MIN} à la demande)")
     verifier_la_consigne(consigne, parametres)
     requis = obligatoires_sans_defaut(parametres)
     if requis and horaire not in (None, A_LA_DEMANDE):
@@ -343,7 +352,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
         modele = texte(args, "modele", maximum=80) or ""
         parametres = _parametres(args.get("parametres"))
         duree_min = _duree_min(args)
-        _coherence(consigne, parametres, horaire)
+        _coherence(consigne, parametres, horaire, duree_min)
         voulu = texte(args, "id", maximum=64)
         tous = await agents_du_pilote()
         if voulu:
@@ -470,7 +479,7 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             "type": "integer",
             "minimum": 1,
             "maximum": DUREE_MAX_MIN,
-            "description": "Durée d'un lancement, en minutes (1 à 30). Défaut : celle du lanceur.",
+            "description": "Durée d'un lancement, en minutes : 1 à 120, 30 au plus avec un horaire. Défaut : celle du lanceur.",
         },
     }
     catalogue.ajouter(
@@ -533,8 +542,8 @@ def inscrire_les_agents(app: Any, catalogue: Catalogue) -> None:
             voulue["parametres"] = _parametres(args.get("parametres"))
         if "duree_min" in args:
             voulue["duree_min"] = _duree_min(args) if args.get("duree_min") is not None else None
-        if any(k in args for k in ("consigne", "parametres", "horaire")):
-            _coherence(voulue["consigne"], voulue["parametres"], voulue["horaire"])
+        if any(k in args for k in ("consigne", "parametres", "horaire", "duree_min")):
+            _coherence(voulue["consigne"], voulue["parametres"], voulue["horaire"], voulue["duree_min"])
         if not any(k in args for k in _CHAMPS_MODIFIABLES):
             raise Refus(f"rien à modifier : {', '.join(_CHAMPS_MODIFIABLES)}")
         budget = voulue["budget"]

@@ -38,7 +38,7 @@ Dans tous les cas, on doit pouvoir **suivre** ce que fait l'agent (sa conversati
 
 **Les lancements de l'Atelier** (`lancements.py`) :
 
-- Ils bornent la durée (30 minutes au plus) et le nombre de lancements.
+- Ils bornent la durée (2 heures au plus à la demande, 30 minutes avec un horaire) et le nombre de lancements.
 - Ils rédigent une conclusion à la fin (`_conclure`).
 - Ils n'ont **aucun moyen de prévenir quelqu'un de cette fin** : pas d'abonnement, pas de rappel.
 
@@ -96,7 +96,7 @@ Tous les chemins passent par une même fonction de l'Atelier, `lancer_l_agent(ag
 2. **Remplir la consigne.**
 3. **Vérifier le budget de l'agent** : lancements par jour et pause entre deux, comptés dans le registre des lancements de l'Atelier, quel que soit le chemin d'arrivée.
 4. **Vérifier que le modèle demandé est servi.** S'il ne l'est pas, refuser plutôt que remplacer.
-5. **Lancer** par le lanceur de l'Atelier, avec la durée et les tours de l'agent. Un nouveau champ de budget, `duree_min` (1 à 30), est réellement appliqué.
+5. **Lancer** par le lanceur de l'Atelier, avec la durée et les tours de l'agent. Un nouveau champ de budget, `duree_min` (1 à 120, 30 au plus avec un horaire), est réellement appliqué.
 
 Le lancement porte en origine `agent:<id>`, et en acteur celui qui a appelé : la personne, une exécution de composition ou un jeton. Sa conversation est visible dans l'Atelier comme toutes les autres.
 
