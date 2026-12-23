@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -176,3 +177,17 @@ def test_sans_delegation_l_autonomie_est_refusee_et_dite(reglages: AtelierSettin
         assert apercu["autorises_d_avance"] == []
         assert any("autonome" in a for a in apercu["avertissements"])
         assert not (appel.get("regles_imposees") or {}).get("allow")
+
+
+@pytest.mark.parametrize("delegue", ["c1", ""])
+def test_autonome_recu_en_texte_compte_et_n_est_jamais_ignore_en_silence(
+    reglages: AtelierSettings, delegue: str
+) -> None:
+    # Un client qui garde l'ancien schema envoie « true » en texte.
+    _projet(reglages)
+    with _client(reglages) as client:
+        apercu, _appel = _lancer(client, delegue, autonome="true")
+        if delegue:
+            assert apercu["autorises_d_avance"] == ["mcp__blender", "mcp__webtools"]
+        else:
+            assert any("autonome" in a for a in apercu["avertissements"])
