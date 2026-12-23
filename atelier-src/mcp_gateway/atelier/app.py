@@ -126,7 +126,15 @@ async def _servir(atelier: Any, host: str, port: int, apps_port: int | None) -> 
         await tache
 
 
+def regler_numpy() -> None:
+    """numpy demande de grandes pages mémoire ; sur un serveur à la mémoire fragmentée, le noyau les cherche
+    longtemps : 72 Mo alloués en 13,8 s au lieu de 0,05 s (mesuré le 23/12). L'environnement passe aux agents
+    et aux applications des projets ; une valeur déjà posée est gardée."""
+    os.environ.setdefault("NUMPY_MADVISE_HUGEPAGE", "0")
+
+
 def main() -> None:
+    regler_numpy()
     parser = argparse.ArgumentParser(description="Atelier session service")
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
