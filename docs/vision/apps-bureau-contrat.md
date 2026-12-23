@@ -47,13 +47,24 @@ ni `..`, ni chemin absolu, ni nom vide.
 
 Le jeton du connecteur authentifie chaque requête.
 
+`GET {echange}` enregistre d'abord le document ouvert du projet, s'il a changé.
+Avec `?enregistrer=non`, le service rend la liste des fichiers déjà sur son
+disque, sans solliciter l'application : l'Atelier s'en sert pendant un tour,
+quand un script peut l'occuper. Un service qui ne connaît pas ce paramètre
+l'ignore.
+
 ## 4. Où vont les fichiers côté Atelier
 
 - Rapatriés dans `<dossier du projet>/apps/<connecteur>/`, et nulle part ailleurs.
 - Ce dossier est un **miroir** : le service gagne. Une modification locale y est écrasée au rapatriement suivant.
 - Pour donner un fichier au service, l'agent le **dépose** (commande `atelier_app_deposer`).
 - `apps/` est ajouté au `.gitignore` du projet au premier rapatriement (choix provisoire).
-- Synchronisation : à la fin de chaque tour, en arrière-plan, et sur demande (`atelier_app_rapatrier`).
+- Synchronisation, à trois moments :
+  - **pendant le tour**, après chaque outil du connecteur : un hook `PostToolUse` (`apps/apres_outil.py`) recopie
+    les images et les fichiers jusqu'à 10 Mo, puis donne à l'agent le chemin de ceux qui ont changé. L'agent
+    reprend une fois la copie faite, sous-agents compris ; un service en panne ne retient pas le tour ;
+  - à la fin de chaque tour, en arrière-plan, pour tout le reste ;
+  - sur demande (`atelier_app_rapatrier`).
 - Le service ne voit jamais le volume de l'Atelier : il ne reçoit que ce que l'Atelier lui dépose.
 
 ## 5. Le bureau du projet
