@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from mcp_gateway.atelier import abonnement
 from mcp_gateway.atelier.config import AtelierSettings
 
 log = logging.getLogger("atelier.claude_home")
@@ -22,6 +23,16 @@ _SYNC_DIRS = ("projects", "sessions", "session-env", "skills", "commands")
 # (`unifier_les_reglages`).
 _SYNC_FILES: tuple[str, ...] = ()
 REGLAGES = "settings.json"
+# Le compte Claude a son dossier de configuration pour ses identifiants ; le reste est commun.
+# Conversations : sans elles, changer de modèle répond « No conversation found ».
+_DOSSIERS_COMMUNS = ("projects", "session-env")
+_COMMUNS_S_ILS_EXISTENT = ("commands", "agents", "CLAUDE.md")
+_REGLAGES_COMMUNS = ("permissions", "hooks", "autoCompactEnabled", "env")
+# Ce qui oriente le CLI vers les autres sources : jamais chez le compte Claude.
+_ENV_DES_AUTRES_SOURCES = frozenset(abonnement.VARIABLES_A_RETIRER) | {
+    "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_DISABLE_1M_CONTEXT",
+}
 
 
 def donnees_code_server() -> Path:
@@ -321,6 +332,66 @@ def unifier_les_reglages(settings: AtelierSettings) -> Path:
     return durable
 
 
+def partager_avec_le_compte_claude(settings: AtelierSettings) -> None:
+    """Fait du dossier du compte Claude une vue du dossier commun, identifiants à part.
+
+    Une conversation passe ainsi d'un modèle à l'autre avec son historique, ses
+    permissions, ses hooks de garde, son CLAUDE.md et ses skills. Les liens vont
+    vers `~/.claude` et non vers le volume : le CLI purge les vieilles sessions
+    de son dossier, et la copie du volume ne doit pas en faire partie.
+    """
+    compte = abonnement.dossier_de_configuration(settings)
+    if not compte.is_dir():
+        return
+    commun = home_claude_dir()
+    for nom in _DOSSIERS_COMMUNS:
+        (commun / nom).mkdir(parents=True, exist_ok=True)
+        _lier(commun / nom, compte / nom)
+    for nom in _COMMUNS_S_ILS_EXISTENT:
+        if (commun / nom).exists():
+            _lier(commun / nom, compte / nom)
+    if (commun / "skills").is_dir():
+        for savoir in (commun / "skills").iterdir():
+            # Le compte reçoit ses propres skills : on ajoute, on ne remplace pas.
+            if not (compte / "skills" / savoir.name).exists():
+                _lier(savoir, compte / "skills" / savoir.name)
+    _aligner_les_reglages_du_compte(commun / REGLAGES, compte / REGLAGES)
+
+
+def _lier(cible: Path, lien: Path) -> None:
+    """`lien` désigne `cible`. Un contenu déjà là est versé dans la cible, et gardé à côté."""
+    if lien.is_symlink():
+        return
+    garde = lien.with_name(lien.name + ".avant-partage")
+    if lien.exists():
+        if garde.exists():
+            return
+        if lien.is_dir():
+            _sync_dir_recursive(lien, cible)
+        lien.rename(garde)
+    lien.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        lien.symlink_to(cible, target_is_directory=cible.is_dir())
+    except OSError:
+        if garde.exists() and not lien.is_symlink() and not lien.exists():
+            garde.rename(lien)
+
+
+def _aligner_les_reglages_du_compte(commun: Path, du_compte: Path) -> None:
+    """Mêmes permissions et mêmes hooks ; l'adresse, la clé et le modèle restent à leur source."""
+    lu = _lire_reglages(commun)
+    avant = _lire_reglages(du_compte) if du_compte.exists() else {}
+    if lu is None or avant is None:
+        return
+    voulu = {k: v for k, v in avant.items() if k not in _REGLAGES_COMMUNS}
+    voulu.update({k: lu[k] for k in _REGLAGES_COMMUNS if k in lu})
+    env = {k: v for k, v in (voulu.pop("env", None) or {}).items() if k not in _ENV_DES_AUTRES_SOURCES}
+    if env:
+        voulu["env"] = env
+    if voulu != avant:
+        _ecrire_reglages(du_compte, voulu)
+
+
 def sync_claude_home(settings: AtelierSettings) -> dict[str, str]:
     """Bidirectionnel : PVC durable ↔ $HOME/.claude.
 
@@ -344,6 +415,8 @@ def sync_claude_home(settings: AtelierSettings) -> dict[str, str]:
     _mirror_tree(durable, home, prefer="src")
     # 2) HOME → PVC (capture sessions créées par claude)
     _mirror_tree(home, durable, prefer="src")
+    # 3) Le compte Claude voit ce même dossier.
+    partager_avec_le_compte_claude(settings)
 
     return {
         "durable": str(durable),

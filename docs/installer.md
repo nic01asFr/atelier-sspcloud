@@ -115,9 +115,11 @@ peut le faire (ni la clé du propriétaire, ni un agent). « Déconnecter » eff
 identifiants. (Au terminal, c'est `CLAUDE_CONFIG_DIR=~/work/.claude-abonnement claude login`.)
 
 Les modèles `claude-abonnement-sonnet`, `-opus` et `-haiku` apparaissent alors
-dans le sélecteur. Ce mode n'hérite pas des crochets ni des réglages globaux
-de `~/.claude` (ceux de wikichat notamment) ; les `.claude/` des projets, eux,
-s'appliquent. Non éprouvé en réel sur un pod à ce jour.
+dans le sélecteur. Une conversation passe d'un modèle à l'autre, abonnement ou
+non, en gardant son historique : ce dossier à part ne porte en propre que la
+connexion. Les conversations, les permissions, les crochets, le `CLAUDE.md`, les
+skills et les commandes sont ceux de `~/.claude` ; l'adresse du relais, la clé et
+le modèle par défaut n'y passent pas.
 
 ### Albert API et autres fournisseurs OpenAI
 

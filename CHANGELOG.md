@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Passer une conversation d'un modèle à un modèle Claude, et inversement** : l'envoi répondait « No conversation
+  found ». Le compte Claude partage désormais avec les autres modèles les conversations, les permissions, les hooks
+  de garde, le `CLAUDE.md`, les skills et les commandes ; seuls ses identifiants restent à part.
+
 - **Demander ou exécuter, outil par outil** : sur la fiche d'un connecteur (Réglages) et dans un profil d'outils,
   chaque service ou outil se règle « sans demander » ou « demander » ; un geste libère les outils qu'un service
   déclare en lecture seule. Les agents lancés reçoivent les règles. Accorder demande la session de la personne.
