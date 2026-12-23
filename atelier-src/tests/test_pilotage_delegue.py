@@ -18,6 +18,7 @@ from mcp_gateway.atelier.api import build_app
 from mcp_gateway.atelier.auth import OwnerAuth
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.decisions import Demande
+from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME
 from mcp_gateway.atelier.mcp_endpoint import register_mcp_endpoint
 from mcp_gateway.atelier.outils_conversation import (
     APPEL_INTERACTIF,
@@ -29,6 +30,7 @@ from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
 from mcp_gateway.auth import client_delegue, issue_token
 
 ORIGINE = "https://testserver"
+AUTORISES = ["mcp__blender", "mcp__webtools", *COMMANDES_D_UN_AGENT_AUTONOME]
 
 
 def _client(reglages: AtelierSettings) -> TestClient:
@@ -166,8 +168,13 @@ def test_un_agent_autonome_a_les_connecteurs_de_son_projet_d_avance(reglages: At
     _projet(reglages)
     with _client(reglages) as client:
         apercu, appel = _lancer(client, "c1")
-        assert apercu["autorises_d_avance"] == ["mcp__blender", "mcp__webtools"]
-        assert sorted(appel["regles_imposees"]["allow"]) == ["mcp__blender", "mcp__webtools"]
+        assert apercu["autorises_d_avance"] == AUTORISES
+        assert appel["regles_imposees"]["allow"] == AUTORISES
+
+
+def test_les_commandes_accordees_d_avance_n_ouvrent_ni_reseau_ni_code_ni_envoi() -> None:
+    """L'heure, et un commit local. `python`, `curl`, `git push` restent demandés."""
+    assert COMMANDES_D_UN_AGENT_AUTONOME == ("Bash(date:*)", "Bash(git add:*)", "Bash(git commit:*)")
 
 
 def test_sans_delegation_l_autonomie_est_refusee_et_dite(reglages: AtelierSettings) -> None:
@@ -188,6 +195,6 @@ def test_autonome_recu_en_texte_compte_et_n_est_jamais_ignore_en_silence(
     with _client(reglages) as client:
         apercu, _appel = _lancer(client, delegue, autonome="true")
         if delegue:
-            assert apercu["autorises_d_avance"] == ["mcp__blender", "mcp__webtools"]
+            assert apercu["autorises_d_avance"] == AUTORISES
         else:
             assert any("autonome" in a for a in apercu["avertissements"])
