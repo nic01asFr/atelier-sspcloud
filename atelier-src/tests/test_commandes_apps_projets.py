@@ -163,9 +163,19 @@ def test_la_synchro_de_fin_de_tour_est_branchee(monte: _Monte) -> None:
     assert (monte.projet / "apps" / "blender" / "rendus" / "a.png").read_bytes() == b"image"
 
 
-def test_outils_pas_encore_dans_le_profil_code() -> None:
-    """`commandes/profils.py` est en zone protégée : l'ajout au profil `code` revient à Nicolas.
+def test_les_deux_outils_sont_ceux_d_un_agent_de_projet() -> None:
+    """Un agent donne une photo à Blender et reprend un fichier lourd sans passer par l'Assistant."""
+    assert {RAPATRIER, DEPOSER} <= set(OUTILS_DU_PROFIL_CODE)
 
-    Ce test tombera le jour où il les ajoute ; il faudra alors l'inverser.
-    """
-    assert not ({RAPATRIER, DEPOSER} & set(OUTILS_DU_PROFIL_CODE))
+
+def test_le_profil_code_n_ouvre_pas_un_autre_projet(monte: _Monte) -> None:
+    """Le cadrage du profil refuse un autre projet, et la commande n'en lit aucun."""
+    from mcp_gateway.atelier.commandes.profils import PROFIL_CODE, HorsProfil, cadrer_les_arguments
+
+    store = monte.app.state.store
+    ici = cadrer_les_arguments(DEPOSER, {"connecteur": "blender", "fichiers": []}, store=store,
+                               conversation=CONVERSATION, profil=PROFIL_CODE)
+    assert ici["projet"] == "bati-3d"
+    with pytest.raises(HorsProfil):
+        cadrer_les_arguments(DEPOSER, {"connecteur": "blender", "fichiers": [], "projet": "autre"},
+                             store=store, conversation=CONVERSATION, profil=PROFIL_CODE)

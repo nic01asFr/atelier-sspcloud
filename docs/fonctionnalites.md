@@ -207,7 +207,7 @@ l'appel (`tools/call`).
 | Brique | Profil `code` (agent code, agent lancé) | Profil `assistant` |
 |---|---|---|
 | Outils natifs | tous sauf WebSearch | lecture, écriture limitée à `notes/` ; Bash, WebSearch, sous-agents et planification refusés |
-| Serveur `atelier` | **10 outils** : `atelier_artefacts`, `atelier_artefact_creer`, `_verifier`, `_demarrer`, `_arreter`, `_journal`, `atelier_montrer`, `atelier_navigateur_ouvrir`, `atelier_rappel`, `atelier_fiche` ; projet imposé par la conversation | toutes les commandes exposées, plus `gateway_find_tools` et `gateway_call_tool` |
+| Serveur `atelier` | **13 outils** : `atelier_artefacts`, `atelier_artefact_creer`, `_verifier`, `_demarrer`, `_arreter`, `_journal`, `atelier_montrer`, `atelier_navigateur_ouvrir`, `atelier_rappel`, `atelier_fiche`, `atelier_demander_au_lanceur`, `atelier_app_deposer`, `atelier_app_rapatrier` ; projet imposé par la conversation | toutes les commandes exposées, plus `gateway_find_tools` et `gateway_call_tool` |
 | Connecteurs | ceux choisis pour le projet | tout le pool, par les méta-outils |
 | wikichat | 26 outils bornés au projet (état, notes, mémoire, connaissance, messagerie, tâches, idées) ; ni lancement d'agent, ni trigger, ni routine, ni vue globale | noyau de 10 outils ; le reste par le catalogue de la passerelle |
 | Navigateur | une fenêtre Chrome à lui | idem |
@@ -327,6 +327,7 @@ session de l'interface est « la personne ».
 | | `atelier_artefact_demarrer` / `_arreter` | reversible | l'une l'autre | oui |
 | vue, accès | `atelier_montrer` | lecture | | oui |
 | | `atelier_navigateur_ouvrir` | reversible | | oui |
+| application de bureau | `atelier_app_deposer`, `atelier_app_rapatrier` | reversible | | oui (son projet) |
 | mémoire | `atelier_rappel`, `atelier_fiche` | lecture | | oui (son projet) |
 | | `atelier_memoire` | lecture | | |
 | | `atelier_memoire_proposer` | reversible | `atelier_a_valider_refuser` | |

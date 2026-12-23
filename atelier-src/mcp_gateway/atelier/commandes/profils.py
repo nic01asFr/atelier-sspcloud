@@ -76,12 +76,17 @@ OUTILS_CREATIONS = (
 # La mémoire des conversations de son projet (fiches de projet, A-7) : le
 # projet est cadré comme pour les créations.
 OUTILS_MEMOIRE_DU_PROJET = ("atelier_rappel", "atelier_fiche")
+# Les fichiers de son projet, entre lui et une application de bureau (Blender,
+# QGIS) : ces commandes prennent le projet de la conversation, n'écrivent que
+# dans `apps/<connecteur>/` et ne lisent que dans le projet.
+OUTILS_DES_APPLICATIONS = ("atelier_app_rapatrier", "atelier_app_deposer")
 # Interroger l'agent qui l'a lancé : il ne sert que dans un lancement supervisé,
 # et refuse ailleurs en le disant.
 OUTILS_DU_PROFIL_CODE = frozenset(
     OUTILS_CREATIONS
     + ("atelier_montrer", "atelier_navigateur_ouvrir", "atelier_demander_au_lanceur")
     + OUTILS_MEMOIRE_DU_PROJET
+    + OUTILS_DES_APPLICATIONS
 )
 
 # Les commandes de conversation d'avant la délégation (lot D) : l'Assistant
@@ -110,7 +115,9 @@ INSTRUCTIONS_CODE = (
     "Tes créations (atelier_artefact_*), atelier_montrer pour les montrer dans le "
     "panneau de ta conversation, atelier_navigateur_ouvrir pour les ouvrir dans ton "
     "navigateur, atelier_rappel et atelier_fiche pour retrouver les conversations "
-    "passées de ton projet. Le projet est celui de ta conversation : inutile de le passer. "
+    "passées de ton projet, atelier_app_deposer pour donner un fichier de ton projet à une "
+    "application de bureau (Blender, QGIS) et atelier_app_rapatrier pour en reprendre un. "
+    "Le projet est celui de ta conversation : inutile de le passer. "
     "Pour voir ou faire agir un autre projet, écris à ses agents par wikichat."
 )
 
@@ -241,7 +248,8 @@ def message_hors_profil(nom: str) -> str:
     return (
         f"{nom} n'est pas un outil du profil code. Ici : tes créations "
         "(atelier_artefact_*), atelier_montrer, atelier_navigateur_ouvrir, atelier_rappel, "
-        "atelier_fiche, pour ton projet seulement. Ce qui touche un autre projet passe par "
+        "atelier_fiche, atelier_app_deposer, atelier_app_rapatrier, pour ton projet seulement. "
+        "Ce qui touche un autre projet passe par "
         "ses agents, par wikichat."
     )
 
