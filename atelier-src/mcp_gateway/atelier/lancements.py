@@ -240,6 +240,8 @@ class Lancement:
     outils: list[str] = field(default_factory=list)
     # Les profils perso de l'agent : ce qu'ils ne donnent pas est refusé à chaque tour.
     profils: list[str] = field(default_factory=list)
+    # Agent autonome : les règles de connecteurs accordées au lancement (`_autorises_d_avance`).
+    autorises_d_avance: list[str] = field(default_factory=list)
     # Supervisé : ses demandes d'autorisation sont posées et son lanceur y répond.
     supervise: bool = False
     # Sur une branche : la copie de travail, la branche, la base et son commit.
@@ -589,20 +591,47 @@ class Lanceur:
             if lancement.projet == self.settings.assistant_slug
             else Path(self.settings.projects_dir) / lancement.projet
         )
+        from mcp_gateway.atelier.outils_conversation import DELEGUE_DE_LA_PERSONNE
+
+        delegue = bool(DELEGUE_DE_LA_PERSONNE.get())
         sortie = []
         for demande in self.store.harness.decisions.en_attente(lancement.conversation):
-            raison = hors_perimetre(demande, racine)
-            sortie.append(
-                {
-                    "demande": demande.request_id,
-                    "outil": demande.outil,
-                    "resume": resume_de_la_demande(demande),
-                    "posee_le": demande.posee_le,
-                    "au_lanceur": raison is None,
-                    "pour_la_personne": raison,
-                }
-            )
+            raison = None if delegue else hors_perimetre(demande, racine)
+            entree = {
+                "demande": demande.request_id,
+                "outil": demande.outil,
+                "resume": resume_de_la_demande(demande),
+                "posee_le": demande.posee_le,
+                "au_lanceur": raison is None,
+                "pour_la_personne": raison,
+            }
+            if delegue:
+                # Le délégué décide à la place de la personne : il lit ce qu'il accorde.
+                entree["arguments"] = json.dumps(demande.arguments, ensure_ascii=False, default=str)[:2000]
+            sortie.append(entree)
         return sortie
+
+    def _autorises_d_avance(self, dossier: Path, demande: dict[str, Any], avertissements: list[str]) -> list[str]:
+        """Les règles d'un agent `autonome` : les connecteurs de son projet, sans demande à chaque appel.
+
+        Ceux qui gardent leurs propres règles restent demandés. Seul un délégué
+        de la personne peut les accorder au lancement.
+        """
+        if demande.get("autonome") is not True:
+            return []
+        from mcp_gateway.atelier.mcp_sync import CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE
+        from mcp_gateway.atelier.outils_conversation import DELEGUE_DE_LA_PERSONNE
+
+        if not DELEGUE_DE_LA_PERSONNE.get():
+            avertissements.append(
+                "autonome non accordé : il faut un client que la personne a désigné comme délégué"
+            )
+            return []
+        try:
+            serveurs = json.loads((dossier / ".mcp.json").read_text(encoding="utf-8")).get("mcpServers") or {}
+        except (OSError, ValueError, AttributeError):
+            serveurs = {}
+        return sorted(f"mcp__{n}" for n in serveurs if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE)
 
     def reconcilier(self) -> list[str]:
         """Au démarrage : un lancement « en cours » ou « en attente » sans fil qui le joue a été interrompu.
@@ -824,6 +853,7 @@ class Lanceur:
         slug, dossier = self._projet(demande)
         mode, avertissements = self._mode(dossier, demande, origine)
         duree = self._duree(demande, False, avertissements)
+        autorises = self._autorises_d_avance(dossier, demande, avertissements)
         avertissements.extend(self._sans_branche_sans_projet(slug, demande))
         branche = str(demande.get("branche") or "")
         if not branche and mode != "plan":
@@ -838,6 +868,7 @@ class Lanceur:
             "mode": mode,
             "duree_s": duree,
             "supervise": self._supervise(demande, origine),
+            "autorises_d_avance": autorises,
             "branche": branche or None,
             "message": str(demande.get("message") or "")[:500],
             "avertissements": avertissements,
@@ -864,6 +895,7 @@ class Lanceur:
             self._chemins_hors_copie(message, slug, str(demande.get("branche") or ""))
         )
         outils = [str(o) for o in (demande.get("outils") or []) if str(o).strip()][:50]
+        autorises = self._autorises_d_avance(dossier, demande, avertissements)
         identifiant = f"lc-{datetime.now(timezone.utc):%Y%m%d}-{secrets.token_hex(4)}"
         branche = self._branche(demande, origine, identifiant)
         reprise = str(demande.get("conversation") or "").strip()
@@ -905,6 +937,7 @@ class Lanceur:
                 cree_le=_maintenant(),
                 message=message[: self.EXTRAIT_MAX],
                 outils=outils,
+                autorises_d_avance=autorises,
                 profils=[str(p) for p in (demande.get("profils") or [])][:20],
                 supervise=self._supervise(demande, origine),
                 lanceur=_conversation_du(demandeur) or _conversation_du(origine),
@@ -999,8 +1032,9 @@ class Lanceur:
             return
         duree = int(lancement.plafonds.get("duree_s") or self.plafonds.duree_defaut_s)
         regles: dict[str, list[str]] = {}
-        if lancement.outils:
-            regles["allow"] = list(lancement.outils)
+        permis = list(dict.fromkeys([*lancement.outils, *lancement.autorises_d_avance]))
+        if permis:
+            regles["allow"] = permis
         env: dict[str, str] = {}
         if lancement.branche and lancement.copie:
             regles["deny"] = list(REGLES_REFUSEES_SUR_BRANCHE)
@@ -1432,6 +1466,13 @@ def inscrire_les_commandes(catalogue: Any, lanceur: Lanceur) -> None:
             "duree_min": {"type": "integer", "description": "Durée maximale en minutes (15 par défaut, 30 au plus)."},
             "mode": {"type": "string", "enum": ["plan", "default", "acceptEdits"]},
             "modele": {"type": "string"},
+            "autonome": {
+                "type": "boolean",
+                "description": (
+                    "Vrai : les connecteurs du projet sont autorisés d'avance, l'agent ne les demande pas. "
+                    "Réservé au client que la personne a désigné comme délégué."
+                ),
+            },
             "supervise": {
                 "type": "boolean",
                 "description": (

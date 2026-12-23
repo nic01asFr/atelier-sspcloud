@@ -56,6 +56,10 @@ CONVERSATION_APPELANTE: contextvars.ContextVar[str] = contextvars.ContextVar(
 # lequel une personne lit), faux pour la clé du propriétaire, celle que portent
 # les agents du pod et wikichat — des automates, que personne ne regarde.
 # Défaut vrai : l'ancien comportement pour qui ne passe pas par la porte.
+# Le client désigné par la personne pour décider à sa place (Connecteurs, Clients distants) :
+# son identifiant pendant un appel `/mcp`, vide sinon.
+DELEGUE_DE_LA_PERSONNE: contextvars.ContextVar[str] = contextvars.ContextVar("atelier_delegue", default="")
+
 APPEL_INTERACTIF: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "appel_interactif", default=True
 )
@@ -853,6 +857,9 @@ class OutilsAtelier:
         if rec is None or not getattr(rec, "supervise", False):
             if exiger_supervision:
                 raise _Refus("pas un lancement supervisé")
+            return
+        if DELEGUE_DE_LA_PERSONNE.get():
+            log.info("autorisation %s décidée par le délégué %s", demande.request_id, DELEGUE_DE_LA_PERSONNE.get())
             return
         from pathlib import Path
 
