@@ -410,9 +410,22 @@ def test_un_parametre_obligatoire_interdit_un_horaire(atelier: Any, pilote: Faux
 
 
 def test_une_duree_hors_bornes_est_refusee(atelier: Any, pilote: FauxPilote) -> None:
-    assert _creer(atelier, duree_min=31).statut == REFUSE
+    assert _creer(atelier, duree_min=121).statut == REFUSE
+    assert _creer(atelier, duree_min=31, horaire="0 8 * * *").statut == REFUSE
     assert _creer(atelier, duree_min=0).statut == REFUSE
     assert not pilote.triggers
+
+
+def test_deux_heures_a_la_demande_trente_minutes_avec_un_horaire(atelier: Any, pilote: FauxPilote) -> None:
+    """À la demande, quelqu'un attend le résultat ; à l'heure dite, personne ne regarde."""
+    cree = _creer(atelier, duree_min=120, horaire="manuel")
+    assert cree.statut == FAIT, cree.charge
+    ident = cree.charge["agent"]
+    refus = _executer(atelier, "atelier_agent_modifier", {"agent": ident, "horaire": "0 8 * * *"})
+    assert refus.statut == REFUSE and "30" in refus.charge["erreur"]
+    assert _registre(atelier).lire(ident)["duree_min"] == 120
+    voulu = {"agent": ident, "horaire": "0 8 * * *", "duree_min": 30}
+    assert _executer(atelier, "atelier_agent_modifier", voulu).statut == FAIT
 
 
 def test_l_identifiant_ne_double_pas_le_prefixe(atelier: Any, pilote: FauxPilote) -> None:
