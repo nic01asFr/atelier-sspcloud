@@ -643,7 +643,9 @@ class Lanceur:
 
         if not DELEGUE_DE_LA_PERSONNE.get():
             avertissements.append(
-                "autonome non accordé : il faut un client que la personne a désigné comme délégué"
+                "autonome non accordé : réservé à un client distant que la personne a désigné comme délégué ; "
+                "un agent de l'Atelier ne peut pas l'être. Lance avec `supervise` et réponds toi-même par "
+                "`atelier_decider` aux demandes marquées `au_lanceur`"
             )
             return []
         try:

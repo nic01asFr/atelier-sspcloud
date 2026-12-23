@@ -194,6 +194,23 @@ CONTOURNEMENTS = [
     "git remote add x /y",
     "echo ${HOME}",
     "echo $?$HOME",
+    "cat src/a.py >/dev/nullx",
+    "cat /dev/null/../../etc/passwd",
+    "cat /dev/sda",
+    "echo x > /dev/shm/x",
+    "git -C /etc status",
+    "git -C .. log",
+    "git -C .git status",
+    "git -C src -C /etc status",
+    "git -C src push origin main",
+    "git -C src remote add x /y",
+    "git -C src diff /etc/passwd",
+    "git -C",
+    "git -C src",
+    "git -C src -c core.pager=id log",
+    "git -c core.pager=id log",
+    "git --exec-path=src status",
+    "git --work-tree src status",
 ]
 
 ACCEPTES = [
@@ -215,6 +232,13 @@ ACCEPTES = [
     "git fetch origin main",
     "git merge --ff-only origin/main",
     "git fetch origin main; git merge --ff-only origin/main; echo code=$?",
+    "ls -la src 2>/dev/null",
+    "find src -type f 2> /dev/null | head -5",
+    "grep -n def src/a.py /dev/null",
+    "git -C src status --short",
+    "git -C src diff .gitignore | head -30",
+    "git -C src fetch origin main",
+    "git --no-pager log --oneline -3",
 ]
 
 
@@ -249,3 +273,13 @@ def test_le_lanceur_lit_les_bilans_d_arret_sans_pouvoir_y_ecrire_ni_toucher_au_r
 def test_sans_dossier_projects_aucune_exception(racine: Path) -> None:
     """Une racine qui n'est pas `<work>/projects/<slug>` n'ouvre aucun dossier de bilans."""
     assert hors_perimetre(_d("Read", file_path=str(racine.parent / ".atelier-etat" / "arrets" / "x")), racine)
+
+
+def test_git_c_accepte_le_chemin_complet_du_projet(racine: Path) -> None:
+    """La forme que les agents écrivent d'eux-mêmes ; refusée le 23/12, elle remontait à la personne."""
+    projet = racine.as_posix()
+    lecture = f"ls -la {projet}/src 2>/dev/null; git -C {projet} status --short && git -C {projet} diff .gitignore | head -30"
+    assert hors_perimetre(_d("Bash", command=lecture), racine) is None
+    assert hors_perimetre(_d("Bash", command=f"git -C {projet} push origin main"), racine)
+    assert hors_perimetre(_d("Bash", command=f"git -C {projet}/.git status"), racine)
+    assert hors_perimetre(_d("Bash", command=f"git -C {projet}-voisin status"), racine)

@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un agent qui en pilote un autre répond aux lectures courantes** : `git -C <projet> status` et une commande finie
+  par `2>/dev/null` remontaient à la personne, alors qu'elles restent dans le projet. Le lanceur y répond maintenant
+  lui-même. En échange, une option de `git` capable de lancer un programme (`-c`, `--exec-path`) remonte toujours.
+
 - **Confier une question à un autre modèle** : `atelier_modele_demander` pose une question à un modèle choisi, avec au
   besoin des images d'un projet. Sa tâche « repérer » situe des objets sur une photo et rend leurs positions
   vérifiées : sur une façade de 18 fenêtres, `inkling2-mini` les place toutes à 4 cm près, `qwen4-35b-moe` 14 sur 18 à
