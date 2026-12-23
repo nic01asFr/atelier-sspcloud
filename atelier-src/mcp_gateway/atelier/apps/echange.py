@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -24,6 +25,11 @@ from mcp_gateway.atelier.apps.services_par_projet import MARQUE_SLUG, ServicePar
 MORCEAU = 1024 * 1024
 DOSSIER_DES_APPS = "apps"
 _LECTEUR = re.compile(r"^[A-Za-z]:")
+# Pendant un tour, au-delà : la fin du tour s'en charge (une scène enregistrée
+# à chaque appel ne se recopie pas à chaque appel). Une image passe toujours :
+# c'est elle que l'agent regarde.
+LEGER_OCTETS = 10 * 1024 * 1024
+_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".exr", ".hdr"})
 
 
 class CheminRefuse(ValueError):
@@ -44,6 +50,10 @@ def chemin_sur(chemin: str) -> str:
     if any(m in ("", ".", "..") for m in morceaux):
         raise CheminRefuse(f"chemin refusé : {chemin!r}")
     return "/".join(morceaux)
+
+
+def est_une_image(chemin: str) -> bool:
+    return os.path.splitext(chemin)[1].lower() in _IMAGES
 
 
 @dataclass(frozen=True)
@@ -71,6 +81,28 @@ def _sha_du_fichier(chemin: Path) -> str:
         for morceau in iter(lambda: flux.read(MORCEAU), b""):
             empreinte.update(morceau)
     return empreinte.hexdigest()
+
+
+# Les empreintes du miroir : relire chaque fichier à chaque outil coûterait
+# autant que de le recopier. Un fichier retouché change de taille ou de date.
+_EMPREINTES: dict[str, tuple[int, int, str]] = {}
+_EMPREINTES_MAX = 5000
+_VERROU_EMPREINTES = threading.Lock()
+
+
+def _sha_du_miroir(chemin: Path) -> str:
+    etat = chemin.stat()
+    cle = str(chemin)
+    with _VERROU_EMPREINTES:
+        connue = _EMPREINTES.get(cle)
+    if connue is not None and connue[:2] == (etat.st_size, etat.st_mtime_ns):
+        return connue[2]
+    sha = _sha_du_fichier(chemin)
+    with _VERROU_EMPREINTES:
+        if len(_EMPREINTES) >= _EMPREINTES_MAX:
+            _EMPREINTES.clear()
+        _EMPREINTES[cle] = (etat.st_size, etat.st_mtime_ns, sha)
+    return sha
 
 
 def _morceaux(chemin: Path) -> Iterator[bytes]:
@@ -146,8 +178,15 @@ class ClientEchange:
         texte = f"{self.service.connecteur} : {methode} {chemin or '(liste)'} — {raison}"
         return ErreurEchange(texte.replace(self._jeton, "***") if self._jeton else texte)
 
-    def lister(self, slug: str) -> list[FichierDistant]:
+    def lister(self, slug: str, *, enregistrer: bool = True) -> list[FichierDistant]:
+        """Les fichiers du projet chez le service.
+
+        `enregistrer=False` : sans enregistrer d'abord le document ouvert. Un
+        agent travaille dessus, et la demande attendrait la fin de son script.
+        """
         url, entetes, requete = self._requete(slug)
+        if not enregistrer:
+            requete = f"{requete}&enregistrer=non" if requete else "enregistrer=non"
         try:
             reponse = self._client.get(url, headers=entetes, params=requete or None)
         except httpx.HTTPError as exc:
@@ -241,11 +280,16 @@ def rapatrier(
     connecteur: str,
     *,
     demandes: list[str] | None = None,
+    pendant_le_tour: bool = False,
 ) -> BilanSynchro:
-    """Le miroir `<projet>/apps/<connecteur>/` remis à l'état du service, par différence."""
+    """Le miroir `<projet>/apps/<connecteur>/` remis à l'état du service, par différence.
+
+    `pendant_le_tour` : le service n'enregistre pas son document avant, et les
+    fichiers de plus de `LEGER_OCTETS` autres que des images sont laissés.
+    """
     bilan = BilanSynchro()
     try:
-        distants = client.lister(slug)
+        distants = client.lister(slug, enregistrer=not pendant_le_tour)
     except ErreurEchange as exc:
         bilan.erreur = str(exc)
         return bilan
@@ -279,10 +323,13 @@ def rapatrier(
             if not _sous(attendue, ancetre) or (cible.exists() and not _sous(attendue, cible)):
                 bilan.refuses.append(distant.chemin)
                 continue
-            if cible.is_file() and _sha_du_fichier(cible) == distant.sha256.lower():
+            if cible.is_file() and _sha_du_miroir(cible) == distant.sha256.lower():
                 bilan.inchanges.append(chemin)
                 continue
-            if distant.taille > client.seuil and chemin not in voulus:
+            seuil = client.seuil
+            if pendant_le_tour and not est_une_image(chemin):
+                seuil = min(seuil, LEGER_OCTETS)
+            if distant.taille > seuil and chemin not in voulus:
                 bilan.laisses.append({"chemin": chemin, "taille": distant.taille})
                 continue
             cible.parent.mkdir(parents=True, exist_ok=True)
@@ -338,7 +385,9 @@ __all__ = [
     "ClientEchange",
     "ErreurEchange",
     "FichierDistant",
+    "LEGER_OCTETS",
     "chemin_sur",
     "deposer",
+    "est_une_image",
     "rapatrier",
 ]
