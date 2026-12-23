@@ -25,7 +25,10 @@ le relais la sort du résultat d'outil (`images_hors_des_resultats`). Un
 sixième, le même jour : chaque modèle n'admet que certains niveaux d'effort
 (qwen4-35b-moe refuse « medium », qwen3-8-27b refuse « high ») ; sur ce refus,
 Claude Code passait en silence à son modèle de secours. Le relais apprend les
-niveaux admis du message d'erreur et rejoue une fois (`avec_effort`).
+niveaux admis du message d'erreur et rejoue une fois (`avec_effort`). Un
+septième, mesuré le 23 décembre : comptée en caractères, une photo pesait
+jusqu'à 128 000 jetons au lieu de 2 000, et chaque image regardée déclenchait
+un résumé de plusieurs minutes (`jetons_d_une_image`).
 
 Processus à part, pas route de l'Atelier : VS Code, le terminal et les agents
 de wikichat parlent au modèle par lui (`ANTHROPIC_BASE_URL`). Servi par
@@ -43,6 +46,8 @@ quels : le relais n'a aucun secret à lui.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import logging
 import os
@@ -223,21 +228,86 @@ def images_hors_des_resultats(corps: dict[str, Any]) -> dict[str, Any] | None:
 
 # -- estimation ---------------------------------------------------------
 
+# Assez de base64 pour l'en-tête d'un JPEG, métadonnées comprises (multiple de 4).
+ENTETE_D_IMAGE = 200_000
+# Une image dont la taille ne se lit pas : environ 1600 x 1600 pixels.
+JETONS_IMAGE_INCONNUE = 2_500
+
 
 def caracteres_de_la_requete(corps: dict[str, Any]) -> int:
     """Ce que pèse une requête : consigne, outils et messages, en caractères.
 
     Le JSON plutôt que le seul texte : les blocs d'outils sont du JSON, et le
     modèle les lit comme tels. Même mesure que le prototype, qui l'a comparée
-    à l'usage exact d'appels non streamés.
+    à l'usage exact d'appels non streamés. Les images n'y sont pas : leur
+    encodage n'est pas lu comme du texte (`jetons_des_images`).
     """
     n = 0
     systeme = corps.get("system")
     if systeme:
         n += len(json.dumps(systeme, ensure_ascii=False))
     n += len(json.dumps(corps.get("tools") or [], ensure_ascii=False))
-    n += len(json.dumps(corps.get("messages") or [], ensure_ascii=False))
+    n += len(json.dumps(_sans_les_images(corps.get("messages") or []), ensure_ascii=False))
     return n
+
+
+def _est_une_image(valeur: Any) -> bool:
+    return isinstance(valeur, dict) and valeur.get("type") == "image"
+
+
+def _sans_les_images(valeur: Any) -> Any:
+    """Les messages sans leurs images, y compris celles des résultats d'outil."""
+    if isinstance(valeur, list):
+        return [_sans_les_images(v) for v in valeur if not _est_une_image(v)]
+    if isinstance(valeur, dict) and "content" in valeur:
+        return {**valeur, "content": _sans_les_images(valeur["content"])}
+    return valeur
+
+
+def _images(valeur: Any) -> list[dict[str, Any]]:
+    if isinstance(valeur, list):
+        return [i for v in valeur for i in ([v] if _est_une_image(v) else _images(v))]
+    if isinstance(valeur, dict) and "content" in valeur:
+        return _images(valeur["content"])
+    return []
+
+
+def _dimensions(octets: bytes) -> tuple[int, int] | None:
+    """Largeur et hauteur d'un PNG ou d'un JPEG, lues dans son en-tête."""
+    if octets[:8] == b"\x89PNG\r\n\x1a\n" and len(octets) >= 24:
+        return int.from_bytes(octets[16:20], "big"), int.from_bytes(octets[20:24], "big")
+    if octets[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 9 <= len(octets) and octets[i] == 0xFF:
+        marqueur = octets[i + 1]
+        if 0xC0 <= marqueur <= 0xCF and marqueur not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(octets[i + 7 : i + 9], "big"), int.from_bytes(octets[i + 5 : i + 7], "big")
+        i += 2 + int.from_bytes(octets[i + 2 : i + 4], "big")
+    return None
+
+
+def jetons_d_une_image(bloc: dict[str, Any]) -> int:
+    """Un jeton pour 32 x 32 pixels, plus deux : mesuré le 23/12 sur qwen4-35b-moe,
+    exact de 512 x 512 (258) à 3000 x 3000 (8 838), quel que soit le poids du fichier.
+    """
+    source = bloc.get("source")
+    donnees = source.get("data") if isinstance(source, dict) else None
+    taille = None
+    if isinstance(donnees, str):
+        try:
+            taille = _dimensions(base64.b64decode(donnees[:ENTETE_D_IMAGE]))
+        except (binascii.Error, ValueError):
+            taille = None
+    if taille is None:
+        return JETONS_IMAGE_INCONNUE
+    return round(taille[0] / 32) * round(taille[1] / 32) + 2
+
+
+def jetons_de_la_requete(corps: dict[str, Any], ratio: float) -> int:
+    """L'entrée d'une requête : son texte estimé, et ses images comptées à leurs pixels."""
+    images = sum(jetons_d_une_image(b) for b in _images(corps.get("messages") or []))
+    return estimer(caracteres_de_la_requete(corps), ratio) + images
 
 
 def estimer(caracteres: int, ratio: float) -> int:
@@ -497,7 +567,7 @@ class RelaisLLM:
                 corps = charge if isinstance(charge, dict) else {}
             except (json.JSONDecodeError, UnicodeDecodeError):
                 corps = {}
-        entree = estimer(caracteres_de_la_requete(corps), self.ratio) if messages else 0
+        entree = jetons_de_la_requete(corps, self.ratio) if messages else 0
         modele = str(corps.get("model") or "")
         nu = modele_sspcloud_nu(modele)
         if messages and nu != modele:
