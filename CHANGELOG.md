@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Demander ou exécuter, outil par outil** : sur la fiche d'un connecteur (Réglages) et dans un profil d'outils,
+  chaque service ou outil se règle « sans demander » ou « demander » ; un geste libère les outils qu'un service
+  déclare en lecture seule. Les agents lancés reçoivent les règles. Accorder demande la session de la personne.
+
 - **`autonome` reçu en texte compte** : un client qui garde l'ancienne description de l'outil envoie `"true"`,
   que le lancement ignorait sans le dire.
 

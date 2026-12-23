@@ -5,7 +5,7 @@ import dataclasses
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from mcp_gateway.bundles import BundleSession
@@ -46,6 +46,8 @@ class ResolvedProfile:
     editable: bool = False
     tool_allowlist: list[str] | None = None
     meta_tools: list[str] | None = None
+    # Par service ou par outil qualifie : « libre » ou « demander ».
+    autorisations: dict[str, str] = field(default_factory=dict)
     mcp_instructions: str = ""
     audience: str = "catalog"  # catalog | advanced | personal
 
@@ -77,6 +79,12 @@ def migrate_user_profiles_schema(conn: sqlite3.Connection) -> None:
             "ALTER TABLE user_profiles ADD COLUMN meta_tools TEXT NOT NULL DEFAULT '[]'"
         )
         conn.commit()
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(user_profiles)")}
+    if "autorisations" not in cols:
+        conn.execute(
+            "ALTER TABLE user_profiles ADD COLUMN autorisations TEXT NOT NULL DEFAULT '{}'"
+        )
+        conn.commit()
 
 
 def _slug(value: str) -> str:
@@ -96,6 +104,21 @@ def _set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
         (key, value),
     )
     conn.commit()
+
+
+def _lire_autorisations(raw: str | None) -> dict[str, str]:
+    try:
+        data = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _autorisations_valides(valeurs: dict[str, str]) -> str:
+    for cle, valeur in valeurs.items():
+        if valeur not in ("libre", "demander"):
+            raise ValueError(f"autorisation inconnue pour {cle} : {valeur} (libre ou demander)")
+    return json.dumps(valeurs, ensure_ascii=False)
 
 
 def _parse_json_list(raw: str | None) -> list[str]:
@@ -201,6 +224,7 @@ def get_custom_profile(
         editable=True,
         tool_allowlist=tool_allowlist or None,
         meta_tools=meta_tools,
+        autorisations=_lire_autorisations(row["autorisations"]),
         audience="personal",
     )
 
@@ -232,6 +256,7 @@ def _profile_to_dict(profile: ResolvedProfile) -> dict[str, Any]:
         "description": profile.description,
         "org_servers": profile.org_servers,
         "registry_servers": profile.registry_server_ids,
+        "autorisations": profile.autorisations,
         "bundle_id": profile.bundle_id,
         "meta_tools": profile.meta_tools,
         "editable": profile.editable,
@@ -370,6 +395,7 @@ def create_custom_profile(
     registry_servers: list[str] | None = None,
     tool_allowlist: list[str] | None = None,
     meta_tools: list[str] | None = None,
+    autorisations: dict[str, str] | None = None,
 ) -> ResolvedProfile:
     migrate_user_profiles_schema(conn)
     pid = _slug(profile_id or name)
@@ -382,9 +408,11 @@ def create_custom_profile(
     reg = list(registry_servers or [])
     tools = [] if tool_allowlist is None else list(tool_allowlist)
     meta = [] if meta_tools is None else list(meta_tools)
+    accordees = _autorisations_valides(autorisations or {})
     conn.execute(
-        """INSERT INTO user_profiles (id, name, description, org_servers, registry_servers, tool_allowlist, meta_tools)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO user_profiles
+           (id, name, description, org_servers, registry_servers, tool_allowlist, meta_tools, autorisations)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             pid,
             name.strip(),
@@ -393,6 +421,7 @@ def create_custom_profile(
             json.dumps(reg, ensure_ascii=False),
             json.dumps(tools, ensure_ascii=False),
             json.dumps(meta, ensure_ascii=False),
+            accordees,
         ),
     )
     conn.commit()
@@ -412,6 +441,7 @@ def update_custom_profile(
     registry_servers: list[str] | None = None,
     tool_allowlist: list[str] | None = None,
     meta_tools: list[str] | None = None,
+    autorisations: dict[str, str] | None = None,
 ) -> ResolvedProfile:
     migrate_user_profiles_schema(conn)
     row = conn.execute("SELECT * FROM user_profiles WHERE id = ?", (profile_id,)).fetchone()
@@ -436,9 +466,10 @@ def update_custom_profile(
         if meta_tools is not None
         else (_parse_json_list(row["meta_tools"]) if "meta_tools" in row.keys() else [])
     )
+    accordees = row["autorisations"] if autorisations is None else _autorisations_valides(autorisations)
     conn.execute(
         """UPDATE user_profiles SET name = ?, description = ?, org_servers = ?, registry_servers = ?,
-           tool_allowlist = ?, meta_tools = ?, updated_at = datetime('now') WHERE id = ?""",
+           tool_allowlist = ?, meta_tools = ?, autorisations = ?, updated_at = datetime('now') WHERE id = ?""",
         (
             new_name,
             new_desc,
@@ -446,6 +477,7 @@ def update_custom_profile(
             json.dumps(reg, ensure_ascii=False),
             json.dumps(tools, ensure_ascii=False),
             json.dumps(meta, ensure_ascii=False),
+            accordees,
             profile_id,
         ),
     )

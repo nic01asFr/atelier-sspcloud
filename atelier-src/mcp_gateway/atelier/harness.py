@@ -1621,12 +1621,12 @@ class ClaudeHarness(Harness):
 def fondre_les_regles(
     reglages: dict[str, Any], regles_imposees: dict[str, list[str]] | None
 ) -> dict[str, Any]:
-    """Ajoute à `permissions.allow` et `.deny` les règles imposées à un agent lancé."""
+    """Ajoute à `permissions.allow`, `.ask` et `.deny` les règles imposées à un agent lancé."""
     if not regles_imposees:
         return reglages
     sortie = dict(reglages)
     permissions = dict(sortie.get("permissions") or {})
-    for cle in ("allow", "deny"):
+    for cle in ("allow", "ask", "deny"):
         ajout = [str(r) for r in (regles_imposees.get(cle) or []) if str(r).strip()]
         if not ajout:
             continue

@@ -5,6 +5,8 @@ import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
 import { construireSectionBureaux } from "./bureaux-du-connecteur.js";
 import { ONGLETS_CONNECTEUR, construireAcces, construireReglages, ongletConnecteur } from "./fiche-connecteur.js";
+import { sectionDuConnecteur } from "../ui/autorisations.js";
+import { outilsDuService } from "../ui/profils-limite.js";
 import { construireOngletsDePage } from "../ui/onglets-de-page.js";
 import { lireLaDeclaration } from "../ui/declaration-atelier.js";
 import { formulaireAjout } from "../ui/ajout-connecteur.js";
@@ -506,6 +508,7 @@ function renderPageProfil(state, actions) {
           changer: ctl.changer,
           basculer: ctl.basculer,
           basculerOutil: ctl.basculerOutil,
+          autoriser: ctl.autoriser,
           reglerService: ctl.reglerService,
           enregistrer: ctl.enregistrer,
           annuler: ctl.annuler,
@@ -1094,7 +1097,19 @@ function renderDetail(entry, kind, state, actions, choisirOnglet) {
   corps.setAttribute("aria-labelledby", `onglet-connecteur-${onglet}`);
   if (onglet === "apercu") corps.appendChild(apercu);
   else if (onglet === "acces") corps.appendChild(construireAcces({ entry, actions: gestes }));
-  else if (onglet === "reglages") corps.appendChild(construireReglages({ entry, actions: gestes }));
+  else if (onglet === "reglages") {
+    corps.appendChild(construireReglages({ entry, actions: gestes }));
+    corps.appendChild(
+      sectionDuConnecteur({
+        service: entry.id,
+        outils: outilsDuService({ id: entry.id, portee: kind === "org" ? "org" : "registry" }, state.toolsByService),
+        reglages: state.autorisations?.reglages?.[entry.id] || {},
+        lectures: state.autorisations?.lectures?.[entry.id] || [],
+        regler: (outil, valeur) => actions.reglerAutorisation?.(entry.id, outil, valeur),
+        rendreLibres: () => actions.rendreLibresLesLectures?.(entry.id),
+      }),
+    );
+  }
   else {
     corps.appendChild(
       construireSectionBureaux({

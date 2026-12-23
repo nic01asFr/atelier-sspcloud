@@ -64,6 +64,12 @@ export function createProfilsOutils(ctx) {
       if (err.status === 401) return logout("Clé invalide");
       page().indisponible = err.message || String(err);
     }
+    // La table par defaut se lit avec les profils : meme page, memes outils.
+    try {
+      if (api.getAutorisations) state.autorisations = await api.getAutorisations(state.token);
+    } catch {
+      /* sans la table, la fiche ne montre que le defaut */
+    }
   }
 
   /** Un geste qui parle à la passerelle : travail dit, erreur dite, jamais silencieux. */
@@ -104,7 +110,7 @@ export function createProfilsOutils(ctx) {
   }
 
   function nouveau() {
-    page().edition = { id: null, nom: "", description: "", choisis: new Set(), outils: null, liste: [] };
+    page().edition = { id: null, nom: "", description: "", choisis: new Set(), outils: null, liste: [], autorisations: {} };
     ouvrirPage(CLE_NOUVEAU_PROFIL);
     render();
   }
@@ -119,6 +125,8 @@ export function createProfilsOutils(ctx) {
       choisis: new Set([...(p.org_servers || []).map((i) => `org:${i}`), ...(p.registry_servers || []).map((i) => `registry:${i}`)]),
       // La limite d'outils : `null` = aucune ; `liste` garde la liste d'origine pour ne rien perdre de ce que l'écran ne montre pas.
       outils: limiteDuProfil(p),
+      autorisations: { ...(p.autorisations || {}) },
+      avaitDesAutorisations: Object.keys(p.autorisations || {}).length > 0,
       liste: [...(p.tool_allowlist || [])],
     };
     page().erreur = "";
@@ -160,6 +168,14 @@ export function createProfilsOutils(ctx) {
     e.outils = reglerDesOutils(e.outils, noms, coche, universDuProfil(e.choisis, connecteurs(), services));
   }
 
+  /** Demander ou executer : une valeur vide revient au defaut. */
+  function autoriser(cle, valeur) {
+    const e = page().edition;
+    if (!e) return;
+    if (valeur) e.autorisations[cle] = valeur;
+    else delete e.autorisations[cle];
+  }
+
   function annuler() {
     const edition = page().edition;
     page().edition = null;
@@ -186,6 +202,8 @@ export function createProfilsOutils(ctx) {
     }
     const choix = (portee) => [...e.choisis].filter((c) => c.startsWith(`${portee}:`)).map((c) => c.slice(portee.length + 1));
     const corps = { name: nom, description: e.description.trim(), org_servers: choix("org"), registry_servers: choix("registry") };
+    // Ne dire les autorisations que s'il y en a, ou s'il faut effacer celles d'avant.
+    if (e.avaitDesAutorisations || Object.keys(e.autorisations || {}).length) corps.autorisations = e.autorisations;
     // La limite d'outils ne se dit que si l'écran a lu les outils : sinon la passerelle garde celle qu'elle a.
     const services = outilsLus();
     if (services) {
@@ -238,5 +256,5 @@ export function createProfilsOutils(ctx) {
     page().edition = null;
   }
 
-  return { abandonnerLaSaisie, charger, selectionner, nouveau, modifier, changer, basculer, basculerOutil, reglerService, annuler, enregistrer, activer, supprimer, profilSelectionne, estActif };
+  return { abandonnerLaSaisie, charger, selectionner, nouveau, modifier, changer, basculer, basculerOutil, reglerService, autoriser, annuler, enregistrer, activer, supprimer, profilSelectionne, estActif };
 }

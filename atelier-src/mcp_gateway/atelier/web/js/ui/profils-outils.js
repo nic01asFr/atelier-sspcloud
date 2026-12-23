@@ -11,6 +11,7 @@
  * par outil et par composition ; la logique est dans `profils-limite.js`.
  */
 
+import { selectDAutorisation } from "./autorisations.js";
 import { nomDuProfil } from "./profils.js";
 import { compositionsPromues, libelleDeLOutil, outilsDuService, resumeDeLaLimite } from "./profils-limite.js";
 
@@ -143,6 +144,11 @@ export function ficheDeProfil({ profil, actif, disponibles, actions, outils = nu
   } else if (Array.isArray(outils) && outils.length) {
     sec.appendChild(el(doc, "p", "reglages-aide", "Tous les outils de ces connecteurs et toutes les compositions sont proposés."));
   }
+  const reglees = Object.values(profil.autorisations || {});
+  if (reglees.length) {
+    const libres = reglees.filter((v) => v === "libre").length;
+    sec.appendChild(el(doc, "p", "reglages-aide", `Sans demander : ${libres} réglage(s). À demander : ${reglees.length - libres}.`));
+  }
   racine.appendChild(sec);
 
   const gestes = el(doc, "div", "profil-gestes");
@@ -228,6 +234,9 @@ export function formulaireDeProfil({ nouveau, valeurs, disponibles, actions, out
       ? "Limite active : seuls les outils cochés sont proposés. Un outil ajouté plus tard ne l'est qu'une fois coché."
       : "Aucune limite : tous les outils de ces connecteurs et toutes les compositions sont proposés. Décochez un outil pour en limiter la liste.";
   };
+  /** « Demander ou exécuter » pour une clé : un service, ou un outil. */
+  const autorisation = (cle, etiquette, defaut) =>
+    selectDAutorisation({ valeur: valeurs.autorisations?.[cle] || "", defaut, etiquette, onChoix: (v) => actions.autoriser?.(cle, v), doc });
   /** Une case d'outil, liée à `actions.basculerOutil`. */
   const caseOutil = (t) => {
     const ligne = el(doc, "label", "profil-case profil-outil");
@@ -242,7 +251,10 @@ export function formulaireDeProfil({ nouveau, valeurs, disponibles, actions, out
     ligne.appendChild(c);
     ligne.appendChild(el(doc, "span", "", libelleDeLOutil(t)));
     if (t.description) ligne.title = t.description;
-    return ligne;
+    const rang = el(doc, "div", "autorisation-ligne");
+    rang.appendChild(ligne);
+    rang.appendChild(autorisation(t.name, libelleDeLOutil(t), "Comme le service"));
+    return rang;
   };
   /** Les boutons « Tout cocher » / « Tout décocher » d'un ensemble d'outils. */
   const toutCocher = (noms) => {
@@ -274,7 +286,10 @@ export function formulaireDeProfil({ nouveau, valeurs, disponibles, actions, out
     });
     ligne.appendChild(c);
     ligne.appendChild(el(doc, "span", "", d.nom));
-    service.appendChild(ligne);
+    const rang = el(doc, "div", "autorisation-ligne");
+    rang.appendChild(ligne);
+    rang.appendChild(autorisation(d.id, d.nom, "Par défaut"));
+    service.appendChild(rang);
     const fiches = lus ? outilsDuService(d, outils) : [];
     if (fiches.length) {
       const bloc = el(doc, "details", "profil-outils");
