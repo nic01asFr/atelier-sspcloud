@@ -1502,6 +1502,7 @@ class SessionStore:
         delai_s: int | None = None,
         regles: dict[str, list[str]] | None = None,
         env_tour: dict[str, str] | None = None,
+        autonome: bool = False,
     ) -> TurnResult:
         """Joue un tour — ou, si la conversation en joue déjà un, met le message en file.
 
@@ -1529,6 +1530,7 @@ class SessionStore:
                 delai_s=delai_s,
                 regles=regles,
                 env_tour=env_tour,
+                autonome=autonome,
             )
         finally:
             with self._verrou_des_tours:
@@ -1555,6 +1557,27 @@ class SessionStore:
             courante.claude_session_id = rec.claude_session_id
         self.save(courante)
         self._synchroniser_les_apps(courante)
+
+    # Posé par `lancements` au montage : (conversation, autonome) -> (règles, environnement),
+    # ou None pour une conversation qui n'a pas été lancée.
+    regles_du_lancement: Any = None
+
+    def _regles_d_un_message(
+        self, rec: SessionRecord, autonome: bool
+    ) -> tuple[dict[str, list[str]] | None, dict[str, str] | None]:
+        """Les règles d'un tour qui arrive sans les siennes.
+
+        Un agent lancé garde celles de son lancement (accords, interdits de ses
+        profils, gardes de sa branche) ; une autre conversation reçoit le profil
+        de son projet. Une erreur remonte : le tour ne part pas sans ses interdits.
+        """
+        if rec.lance_par and self.regles_du_lancement is not None:
+            du_lancement = self.regles_du_lancement(rec.session_id, autonome)
+            if du_lancement is not None:
+                return du_lancement
+        if profils_du_projet(self.settings, rec.slug):
+            return regles_du_tour(self.settings, rec.slug, [], Path(rec.cwd), rec.kind), None
+        return None, None
 
     # Posé par `commandes.apps_projets` au montage ; absent : rien en fin de tour.
     synchro_des_apps: Any = None
@@ -1609,6 +1632,7 @@ class SessionStore:
         delai_s: int | None = None,
         regles: dict[str, list[str]] | None = None,
         env_tour: dict[str, str] | None = None,
+        autonome: bool = False,
     ) -> TurnResult:
         """Joue un tour.
 
@@ -1617,6 +1641,10 @@ class SessionStore:
         service), les règles de permission imposées à son fil (`allow`,
         `deny`), et l'environnement de sa copie de travail (les gardes git
         d'une réparation).
+
+        `autonome` dit si ce message peut se servir des accords que le délégué a
+        donnés d'avance à l'agent lancé ici : vrai pour la personne, son délégué
+        et les messages de l'Atelier, faux pour un autre agent.
 
         `peut_attendre` dit si une question d'autorisation peut rester en
         suspens. Vrai seulement quand le tour part par le flux d'événements :
@@ -1697,11 +1725,10 @@ class SessionStore:
             )
         except OSError as exc:
             rec.cause = f"mcp_materialize: {exc}"
-        # Une conversation reçoit le profil de son projet ; un tour d'agent lancé
-        # arrive avec ses règles déjà composées (`lancements`).
-        if regles is None and profils_du_projet(self.settings, rec.slug):
-            regles = regles_du_tour(self.settings, rec.slug, [], Path(rec.cwd), rec.kind)
         try:
+            # Le tour du lancement arrive avec ses règles déjà composées (`lancements`).
+            if regles is None:
+                regles, env_tour = self._regles_d_un_message(rec, autonome)
             result = self.harness.run_turn(
                 session_id,
                 full_message,
@@ -1780,6 +1807,7 @@ class SessionStore:
                 delai_s=delai_s,
                 regles=regles,
                 env_tour=env_tour,
+                autonome=autonome,
             )
 
         # Un tour peut traiter plusieurs messages depuis qu'on écrit pendant
