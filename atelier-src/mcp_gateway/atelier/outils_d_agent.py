@@ -13,6 +13,7 @@ les clés qu'il peut lire. Ce module règle les outils proposés, pas le pod.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Iterable
 
@@ -94,6 +95,63 @@ def autorisations_pour_le_dossier(
         )
     finally:
         conn.close()
+
+
+def _table_des_projets(conn: Any) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS projet_profils (slug TEXT PRIMARY KEY, profils TEXT NOT NULL)")
+
+
+def profils_du_projet(settings: Any, slug: str) -> list[str]:
+    """Le profil par défaut d'un projet. Rangé côté Atelier : un agent écrit dans le dossier du projet."""
+    conn = connect(settings.gateway_db_path)
+    try:
+        _table_des_projets(conn)
+        ligne = conn.execute("SELECT profils FROM projet_profils WHERE slug = ?", (slug,)).fetchone()
+    finally:
+        conn.close()
+    return [str(i) for i in json.loads(ligne[0])] if ligne else []
+
+
+def poser_les_profils_du_projet(settings: Any, slug: str, demandes: Iterable[str]) -> list[str]:
+    """Remplace le profil du projet ; une liste vide le retire. `Refus` si un nom est inconnu."""
+    ids = profils_demandes(settings, demandes)
+    conn = connect(settings.gateway_db_path)
+    try:
+        _table_des_projets(conn)
+        if ids:
+            conn.execute("INSERT OR REPLACE INTO projet_profils (slug, profils) VALUES (?, ?)", (slug, json.dumps(ids)))
+        else:
+            conn.execute("DELETE FROM projet_profils WHERE slug = ?", (slug,))
+        conn.commit()
+    finally:
+        conn.close()
+    return ids
+
+
+def regles_du_tour(
+    settings: Any,
+    slug: str,
+    propres: list[str],
+    dossier: Any,
+    kind: str,
+    regles: dict[str, list[str]] | None = None,
+) -> dict[str, list[str]]:
+    """Ajoute à `regles` ce qu'imposent le profil du projet et les profils propres à l'agent.
+
+    Les refus s'additionnent : un agent ne dépasse pas son projet. Les accords
+    viennent des profils propres s'il en a, de ceux du projet sinon.
+    """
+    du_projet = profils_du_projet(settings, slug)
+    ajouts: dict[str, list[str]] = {}
+    for ids in (du_projet, propres):
+        if ids:
+            ajouts.setdefault("deny", []).extend(refus_pour_le_dossier(settings, ids, dossier, kind))
+    ajouts.update(autorisations_pour_le_dossier(settings, propres or du_projet, dossier, kind))
+    sortie = {cle: list(valeurs) for cle, valeurs in (regles or {}).items()}
+    for cle, valeurs in ajouts.items():
+        if valeurs:
+            sortie[cle] = list(dict.fromkeys([*sortie.get(cle, []), *valeurs]))
+    return sortie
 
 
 def refus_du_profil(

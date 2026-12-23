@@ -476,9 +476,11 @@ export function createCodeChatView(ctx) {
             connecteurs: lues.connecteurs,
             creations: lues.creations,
             details: lues.details,
+            profils: lues.profils,
             actions: {
               nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
               services: () => actions.choisirLesConnecteurs(),
+              choisirProfil: (id) => fiche.choisirProfil(projetFiche.slug, id),
             },
           }),
         );

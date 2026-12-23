@@ -107,8 +107,38 @@ function carteDeListe(doc, titre, id, elements, texteVide, enLigne) {
   return s;
 }
 
-/** La carte de ce que le projet emploie : le mode et les connecteurs. */
-function carteDeConfiguration(doc, { mode, connecteurs, actions }) {
+/** Le profil d'outils par défaut : les conversations et les agents du projet le reçoivent. */
+function choixDuProfil(doc, { disponibles = [], choisis = [], nonLu = false }, choisir) {
+  const dd = el(doc, "dd", "");
+  if (nonLu) {
+    dd.textContent = "Non lu";
+    return dd;
+  }
+  const actuel = choisis[0] || "";
+  if (!disponibles.length && !actuel) {
+    dd.textContent = "Aucun profil créé (Connecteurs, « Profils d'outils »)";
+    return dd;
+  }
+  const select = el(doc, "select", "fiche-profil");
+  select.setAttribute("aria-label", "Profil d'outils du projet");
+  const proposes = [{ id: "", label: "Aucun : tous les connecteurs ci-dessus" }, ...disponibles];
+  if (actuel && !disponibles.some((p) => p.id === actuel)) {
+    proposes.push({ id: actuel, label: "Profil supprimé : aucun connecteur" });
+  }
+  for (const p of proposes) {
+    const option = el(doc, "option", "", p.label || p.id);
+    option.value = p.id;
+    option.selected = p.id === actuel;
+    select.appendChild(option);
+  }
+  select.value = actuel;
+  select.addEventListener("change", () => choisir?.(select.value));
+  dd.appendChild(select);
+  return dd;
+}
+
+/** La carte de ce que le projet emploie : le mode, les connecteurs et le profil. */
+function carteDeConfiguration(doc, { mode, connecteurs, profils, actions }) {
   const conf = carte(doc, "Configuration", "fiche-configuration");
   const dl = el(doc, "dl", "fiche-valeurs");
   dl.appendChild(el(doc, "dt", "", "Mode de travail"));
@@ -131,7 +161,12 @@ function carteDeConfiguration(doc, { mode, connecteurs, actions }) {
     if (connecteurs.heriteDuPool) dd.textContent += noms.length ? " : tout ce qui est branché" : "";
   }
   dl.appendChild(dd);
+  if (profils) {
+    dl.appendChild(el(doc, "dt", "", "Profil d'outils"));
+    dl.appendChild(choixDuProfil(doc, profils, actions.choisirProfil));
+  }
   conf.appendChild(dl);
+  if (profils?.erreur) conf.appendChild(el(doc, "p", "fiche-vide", `Profil non enregistré : ${profils.erreur}`));
   const services = el(doc, "button", "ghost fiche-gerer", "Choisir les connecteurs du projet");
   services.type = "button";
   services.addEventListener("click", () => actions.services());
@@ -183,12 +218,13 @@ function sectionDesCreations(doc, creations) {
  * @param {{ mode?: string, effectif?: string, source?: string } | null} p.mode
  * @param {{ connecteurs: object[], heriteDuPool: boolean } | null} p.connecteurs
  * @param {{ nom: string, titre?: string, etat?: string, mode?: string, ouvrir?: string }[] | null} p.creations
- * @param {{ nouvelle: () => void, services: () => void }} p.actions
+ * @param {{ nouvelle: () => void, services: () => void, choisirProfil?: (id: string) => void }} p.actions
+ * @param {{ disponibles: { id: string, label?: string }[], choisis: string[], erreur?: string } | null} [p.profils]
  * @param {{ gabarit?: string, depot: [string, string][] | null, structure: [string, string][] | null, bureaux: { titre: string, connecteur: string, marques: string[] }[] | null, liens: { projet: string, mot: string }[] | null, alertes?: number, aValider?: number } | null} [p.details]
  *   ce que la carte, le dépôt et le catalogue disent du projet ; `null` d'une lecture = « Non lu », et sans `details` seules la configuration et les créations se montrent
  * @param {Document} [p.doc]
  */
-export function construireFiche({ projet, mode, connecteurs, creations, actions, details = null, doc = document }) {
+export function construireFiche({ projet, mode, connecteurs, creations, actions, details = null, profils = null, doc = document }) {
   const racine = el(doc, "article", "fiche");
   racine.setAttribute("aria-label", `Projet ${projet.title || projet.slug}`);
 
@@ -232,7 +268,7 @@ export function construireFiche({ projet, mode, connecteurs, creations, actions,
 
   // ── Les cartes, dans l'ordre que la structure du projet commande ──
   const fabriques = {
-    configuration: () => carteDeConfiguration(doc, { mode, connecteurs, actions }),
+    configuration: () => carteDeConfiguration(doc, { mode, connecteurs, profils, actions }),
     depot: () => carteDeLignes(doc, "Dépôt", "fiche-depot", details.depot, "Pas de dépôt pour ce projet."),
     structure: () => carteDeLignes(doc, "Structure et déploiement", "fiche-structure", details.structure, "Rien de lu."),
     bureaux: () =>

@@ -117,6 +117,6 @@ désignent `qwen4-35b-moe`. Qwen 4 est souhaité : il se choisit dans les régla
 
 ## 9. Ce qui n'est pas vérifié
 
-- Combien de serveurs du pool déclarent des annotations.
+- Mesuré le 23/12 après déploiement : 126 outils sur 462 portent des annotations, dont 70 en lecture seule.
 - Le comportement d'une règle `ask` en mode sans demande.
 - L'état de R1 sur la version actuelle.

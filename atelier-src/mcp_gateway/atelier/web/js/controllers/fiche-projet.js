@@ -14,7 +14,8 @@ import { bureauxDuProjet, lignesDuDepot, lignesDuDeploiement, liensEnMots } from
  * @param {ReturnType<typeof S.createState>} ctx.state
  * @param {() => void} ctx.render
  * @param {() => void} ctx.writeQuery
- * @param {object} ctx.api — getProjectMode, getProjectMcp, listApps, getProjectGit, executerCommande, getMcpOverview
+ * @param {object} ctx.api — getProjectMode, getProjectMcp, listApps, getProjectGit, executerCommande, getMcpOverview,
+ *   getMcpProfiles, getProfilsDuProjet, poserProfilsDuProjet
  */
 export function createFicheProjet(ctx) {
   const { state, render, writeQuery, api } = ctx;
@@ -30,13 +31,15 @@ export function createFicheProjet(ctx) {
   }
 
   async function lire(slug) {
-    const [mode, mcp, apps, git, carte, catalogue] = await Promise.allSettled([
+    const [mode, mcp, apps, git, carte, catalogue, profils, duProjet] = await Promise.allSettled([
       api.getProjectMode(state.token, slug),
       api.getProjectMcp(state.token, slug),
       api.listApps(slug),
       api.getProjectGit(state.token, slug),
       api.executerCommande("atelier_carte", { forme: "projet", projet: slug }),
       state.mcpOverview ? Promise.resolve(state.mcpOverview) : api.getMcpOverview(state.token),
+      api.getMcpProfiles(state.token),
+      api.getProfilsDuProjet(state.token, slug),
     ]);
     const connecteurs =
       mcp.status === "fulfilled"
@@ -59,6 +62,10 @@ export function createFicheProjet(ctx) {
       details,
       mode: mode.status === "fulfilled" ? mode.value : null,
       connecteurs,
+      profils:
+        profils.status === "fulfilled" && duProjet.status === "fulfilled"
+          ? { disponibles: profils.value.custom || [], choisis: duProjet.value.profils || [] }
+          : { nonLu: true },
       creations:
         apps.status === "fulfilled"
           ? (apps.value.artefacts || []).map((a) => ({
@@ -70,6 +77,20 @@ export function createFicheProjet(ctx) {
             }))
           : null,
     };
+    if (state.ficheProjet === slug) render();
+  }
+
+  /** Pose le profil par défaut du projet ; un échec se dit sur la carte. */
+  async function choisirProfil(slug, id) {
+    const lus = state.fiches[slug]?.profils;
+    if (!lus) return;
+    try {
+      const rendu = await api.poserProfilsDuProjet(slug, id ? [id] : []);
+      lus.choisis = rendu.profils || [];
+      delete lus.erreur;
+    } catch (e) {
+      lus.erreur = e?.message || String(e);
+    }
     if (state.ficheProjet === slug) render();
   }
 
@@ -100,5 +121,5 @@ export function createFicheProjet(ctx) {
     return state.projects.find((p) => p.slug === state.ficheProjet) || null;
   }
 
-  return { ouvrir, fermer, donnees, projetAMontrer, lire };
+  return { ouvrir, fermer, donnees, projetAMontrer, lire, choisirProfil };
 }

@@ -540,7 +540,13 @@ est dans `atelier/outils_d_agent.py`, appliquée à chaque tour d'un lancement. 
 passerelle : la correspondance est directe. Les outils `gateway_*` du connecteur de l'Atelier sont retirés sauf si le profil
 les donne, sans quoi `gateway_call_tool` appellerait n'importe quel service. Un profil supprimé ne laisse aucun connecteur.
 
-Ce qui n'est pas couvert : une conversation d'agent que la personne poursuit elle-même n'est pas limitée ; un agent limité qui
+**Lot B, réalisé le 23/12, sauf VS Code et le terminal.** Le profil du projet se choisit sur sa page ; il est rangé côté
+Atelier (un agent écrit dans le dossier du projet) et seule la session de la personne le pose. La jointure est dans
+`sessions.py` (conversations) et `lancements.py` (agents), sans toucher `harness.py` : les refus du projet et de l'agent
+s'additionnent, les accords viennent des profils de l'agent s'il en a, de ceux du projet sinon.
+
+Ce qui n'est pas couvert (lot A seul) : une conversation d'agent que la personne poursuit elle-même n'est pas limitée
+tant que son projet n'a pas de profil ; un agent limité qui
 garde `atelier_lancer_agent` peut lancer un agent sans profil ; le formulaire de la vue Agents n'a pas encore le champ ; la
 preuve par `system/init` reste à faire sur le pod.
 
