@@ -17,6 +17,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   found ». Le compte Claude partage désormais avec les autres modèles les conversations, les permissions, les hooks
   de garde, le `CLAUDE.md`, les skills et les commandes ; seuls ses identifiants restent à part.
 
+- **La page Connecteurs montre les clients distants dès son ouverture** : la liste n'arrivait qu'après une action
+  sur un connecteur.
+
 - **Demander ou exécuter, outil par outil** : sur la fiche d'un connecteur (Réglages) et dans un profil d'outils,
   chaque service ou outil se règle « sans demander » ou « demander » ; un geste libère les outils qu'un service
   déclare en lecture seule. Les agents lancés reçoivent les règles. Accorder demande la session de la personne.
