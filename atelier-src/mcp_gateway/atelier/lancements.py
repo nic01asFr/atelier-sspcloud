@@ -464,6 +464,9 @@ def environnement_de_la_copie(settings: Any, projet: Path, branche: str) -> dict
 # l'essai du 23/12, une quinzaine étaient l'heure ou un commit local. Le CLI juge chaque commande d'une
 # suite à part. `python`, `curl` et `git push` restent demandés : du code quelconque, le réseau, un envoi.
 COMMANDES_D_UN_AGENT_AUTONOME = ("Bash(date:*)", "Bash(git add:*)", "Bash(git commit:*)")
+# Échanger un fichier du projet avec une application de bureau du projet : l'agent pilote déjà cette
+# application par son connecteur, et la commande reste bornée au projet de la conversation.
+ECHANGES_D_UN_AGENT_AUTONOME = ("mcp__atelier__atelier_app_deposer", "mcp__atelier__atelier_app_rapatrier")
 
 # Refusées au CLI pour un agent sur branche : un refus l'emporte sur tout mode.
 REGLES_REFUSEES_SUR_BRANCHE = [
@@ -648,7 +651,7 @@ class Lanceur:
         except (OSError, ValueError, AttributeError):
             serveurs = {}
         connecteurs = sorted(f"mcp__{n}" for n in serveurs if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE)
-        return [*connecteurs, *COMMANDES_D_UN_AGENT_AUTONOME]
+        return [*connecteurs, *ECHANGES_D_UN_AGENT_AUTONOME, *COMMANDES_D_UN_AGENT_AUTONOME]
 
     def reconcilier(self) -> list[str]:
         """Au démarrage : un lancement « en cours » ou « en attente » sans fil qui le joue a été interrompu.

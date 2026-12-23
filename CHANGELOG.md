@@ -29,6 +29,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   deux heures (30 minutes auparavant ; un automate garde 30 minutes), et une réponse peut faire 16 384 jetons
   (8 192 auparavant : des sous-agents étaient coupés en plein script).
 
+- **Un agent autonome échange des fichiers avec les applications de bureau sans demander** : déposer un script dans
+  Blender ou reprendre un fichier attendait un accord, alors que l'agent pilote déjà l'application.
+
+- **Calculs numpy** : sur un serveur à la mémoire fragmentée, une allocation prenait 13,8 s au lieu de 0,05 s ; les
+  agents et les applications des projets n'utilisent plus les grandes pages mémoire.
+
 - **Un agent lancé à la demande peut travailler deux heures** ; un agent à horaire garde 30 minutes.
 
 - **Réglages d'un connecteur** : « Demander ou exécuter » passe au-dessus de la suppression, qui ferme l'onglet.

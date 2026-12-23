@@ -18,7 +18,7 @@ from mcp_gateway.atelier.api import build_app
 from mcp_gateway.atelier.auth import OwnerAuth
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.decisions import Demande
-from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME
+from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME, ECHANGES_D_UN_AGENT_AUTONOME
 from mcp_gateway.atelier.mcp_endpoint import register_mcp_endpoint
 from mcp_gateway.atelier.outils_conversation import (
     APPEL_INTERACTIF,
@@ -30,7 +30,7 @@ from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
 from mcp_gateway.auth import client_delegue, issue_token
 
 ORIGINE = "https://testserver"
-AUTORISES = ["mcp__blender", "mcp__webtools", *COMMANDES_D_UN_AGENT_AUTONOME]
+AUTORISES = ["mcp__blender", "mcp__webtools", *ECHANGES_D_UN_AGENT_AUTONOME, *COMMANDES_D_UN_AGENT_AUTONOME]
 
 
 def _client(reglages: AtelierSettings) -> TestClient:
@@ -175,6 +175,11 @@ def test_un_agent_autonome_a_les_connecteurs_de_son_projet_d_avance(reglages: At
 def test_les_commandes_accordees_d_avance_n_ouvrent_ni_reseau_ni_code_ni_envoi() -> None:
     """L'heure, et un commit local. `python`, `curl`, `git push` restent demandés."""
     assert COMMANDES_D_UN_AGENT_AUTONOME == ("Bash(date:*)", "Bash(git add:*)", "Bash(git commit:*)")
+
+
+def test_les_echanges_accordes_d_avance_sont_ceux_des_applications_de_bureau() -> None:
+    """Le reste du connecteur `atelier` garde ses propres règles : jamais `mcp__atelier` en entier."""
+    assert ECHANGES_D_UN_AGENT_AUTONOME == ("mcp__atelier__atelier_app_deposer", "mcp__atelier__atelier_app_rapatrier")
 
 
 def test_sans_delegation_l_autonomie_est_refusee_et_dite(reglages: AtelierSettings) -> None:
