@@ -98,6 +98,16 @@ export function createConnectorActions(ctx) {
     });
   }
 
+  /**
+   * Ce que la page Connecteurs lit en arrivant, quel que soit le chemin (onglet
+   * ou adresse). `apres` redessine à chaque arrivée : la plus lente ne retient pas les autres.
+   */
+  async function chargerLaPage(apres = () => {}) {
+    await Promise.all(
+      [chargerCompositions(), profils.charger(), chargerClientsDistants()].map((lecture) => lecture.then(apres)),
+    );
+  }
+
   async function chargerCompositions() {
     try {
       const j = await api.listCompositions(state.token);
@@ -404,6 +414,7 @@ export function createConnectorActions(ctx) {
     ...brouillon,
     profils,
     select,
+    chargerLaPage,
     chargerCompositions,
     chargerClientsDistants,
     revoquerClientDistant,
