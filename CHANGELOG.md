@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Passer une conversation d'un modèle à un modèle Claude, et inversement** : l'envoi répondait « No conversation
+  found ». Le compte Claude partage désormais avec les autres modèles les conversations, les permissions, les hooks
+  de garde, le `CLAUDE.md`, les skills et les commandes ; seuls ses identifiants restent à part.
+
 - **La page Connecteurs montre les clients distants dès son ouverture** : la liste n'arrivait qu'après une action
   sur un connecteur.
 

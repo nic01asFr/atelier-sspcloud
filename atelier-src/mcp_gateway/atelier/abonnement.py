@@ -4,8 +4,11 @@ Les deux autres sources passent par le relais et une clé. L'abonnement n'a ni
 l'un ni l'autre : le CLI parle lui-même à Anthropic, avec la connexion OAuth
 faite par `claude login`. Pour qu'aucun réglage de SSPCloud (adresse du relais,
 `apiKeyHelper` du fichier global) ne prenne le pas sur cette connexion, le CLI
-reçoit un dossier de configuration à part, `~/work/.claude-abonnement`, qui
-porte ses seuls identifiants et ne reçoit rien de l'autre source.
+reçoit un dossier de configuration à part, `~/work/.claude-abonnement`, qui ne
+porte en propre que ses identifiants. Le reste (conversations, permissions,
+hooks, CLAUDE.md, skills) est celui de `~/.claude`
+(`claude_home.partager_avec_le_compte_claude`) : on change de modèle sans
+changer de conversation ni de garde-fous.
 
 Un modèle de cette source s'écrit `claude-abonnement-<alias>` (`opus`,
 `sonnet`, `haiku`) : « claude » dans l'identifiant, parce que c'est ce que le
