@@ -7225,6 +7225,12 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   overflow-wrap: anywhere;
 }
 
+.fiche-profil {
+  max-width: 100%;
+  min-height: var(--cible);
+  font: inherit;
+}
+
 .fiche-gerer {
   align-self: flex-start;
   color: var(--kit-accent);

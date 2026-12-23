@@ -36,6 +36,12 @@ function api(surcharge = {}) {
         },
       };
     },
+    getMcpProfiles: async () => ({ custom: [{ id: "reco", label: "Reco" }] }),
+    getProfilsDuProjet: async () => ({ profils: ["reco"] }),
+    poserProfilsDuProjet: async (slug, ids) => {
+      appels.push(`profils:${slug}:${ids.join()}`);
+      return { profils: ids };
+    },
     getMcpOverview: async () => {
       appels.push("overview");
       return { catalog: { personal: [{ id: "blender", name: "Blender", config: { atelier: { vues: [{ nom: "b", titre: "Bureau", genre: "bureau" }] } } }] } };
@@ -64,6 +70,7 @@ async function lireAvec(surcharge, avant = () => {}) {
   egal(f.details.bureaux.map((b) => b.titre), ["Bureau"], "les bureaux viennent du catalogue des connecteurs du projet");
   egal(f.details.liens, [{ projet: "geo", mot: "proche" }], "les projets liés viennent de la carte");
   egal([f.details.alertes, f.details.aValider], [2, 1], "alertes et propositions se comptent");
+  egal(f.profils, { disponibles: [{ id: "reco", label: "Reco" }], choisis: ["reco"] }, "le profil du projet est lu");
   verifier(appels.includes("atelier_carte:projet:atlas"), "la carte est lue en lecture seule, par la commande existante");
   verifier(appels.includes("overview"), "le catalogue est lu quand il n'est pas déjà là");
 }
@@ -103,6 +110,15 @@ async function lireAvec(surcharge, avant = () => {}) {
   const { f } = await lireAvec({ executerCommande: async () => ({ statut: "fait", resultat: {} }) });
   egal(f.details.structure, null, "une carte sans nœud de projet : non lue");
   egal(f.details.liens, null, "et ses liens avec elle");
+}
+
+{
+  const { f } = await lireAvec({
+    getMcpProfiles: async () => {
+      throw new Error("boum");
+    },
+  });
+  egal(f.profils, { nonLu: true }, "des profils illisibles se disent non lus, sans disparaitre");
 }
 
 bilan();

@@ -24,6 +24,7 @@ from mcp_gateway.atelier.harness import (
     mode_permission_valide,
     new_session_id,
 )
+from mcp_gateway.atelier.outils_d_agent import profils_du_projet, regles_du_tour
 from mcp_gateway.atelier.projects import ProjectStore
 from mcp_gateway.atelier.vscode_handoff import (
     PROGRAMMATIQUE,
@@ -1696,6 +1697,10 @@ class SessionStore:
             )
         except OSError as exc:
             rec.cause = f"mcp_materialize: {exc}"
+        # Une conversation reçoit le profil de son projet ; un tour d'agent lancé
+        # arrive avec ses règles déjà composées (`lancements`).
+        if regles is None and profils_du_projet(self.settings, rec.slug):
+            regles = regles_du_tour(self.settings, rec.slug, [], Path(rec.cwd), rec.kind)
         try:
             result = self.harness.run_turn(
                 session_id,

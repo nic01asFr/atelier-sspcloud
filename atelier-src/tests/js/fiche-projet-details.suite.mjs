@@ -157,4 +157,29 @@ for (const g of ["vide", "", undefined, "inconnu"]) {
   egal(f.querySelectorAll("a.fiche-ouvrir").length, 2, "chaque création a son « Ouvrir »");
 }
 
+// ── Le profil d'outils du projet ──
+{
+  const vus = [];
+  const f = construireFiche({
+    ...base,
+    profils: { disponibles: [{ id: "reco", label: "Reconstitution" }], choisis: [] },
+    actions: { ...actions, choisirProfil: (id) => vus.push(id) },
+  });
+  const choix = f.querySelector("select.fiche-profil");
+  egal(choix?.querySelectorAll("option").length, 2, "aucun profil, ou l'un des profils");
+  verifier(choix?.getAttribute("aria-label"), "le choix a un nom");
+  verifier(choix.textContent.includes("Reconstitution"), "un profil se nomme par son libelle");
+  choix.value = "reco";
+  choix.dispatchEvent(new Event("change"));
+  egal(vus, ["reco"], "choisir pose le profil");
+}
+{
+  const f = construireFiche({ ...base, profils: { disponibles: [], choisis: ["parti"] } });
+  verifier(f.textContent.includes("supprimé"), "un profil disparu se dit : il ne laisse aucun connecteur");
+  verifier(construireFiche({ ...base, profils: { disponibles: [], choisis: [] } }).textContent.includes("Aucun profil créé"), "sans profil, on dit où en créer");
+  const nonLu = construireFiche({ ...base, profils: { nonLu: true } });
+  verifier(!nonLu.querySelector("select.fiche-profil"), "non lu : pas de choix à faire à l'aveugle");
+  verifier(nonLu.textContent.includes("Profil d'outils") && nonLu.textContent.includes("Non lu"), "et la ligne le dit");
+}
+
 bilan();

@@ -168,6 +168,26 @@ export async function getProjectMcp(token, slug) {
   return res.json();
 }
 
+/** Le profil d'outils par défaut d'un projet. */
+export async function getProfilsDuProjet(token, slug) {
+  const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/profils`, {
+    headers: jsonHeaders(token),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Réservé à la session de la personne : un profil peut accorder des outils sans demande. */
+export async function poserProfilsDuProjet(slug, profils) {
+  const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/profils`, {
+    method: "PUT",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ profils }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** L'état du dépôt d'un projet : branche, enregistrements, modifications en attente, adresse du distant (sans secret). */
 export async function getProjectGit(token, slug) {
   const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/git`, {

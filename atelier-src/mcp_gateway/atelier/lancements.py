@@ -59,7 +59,7 @@ from fastapi.responses import JSONResponse
 
 from mcp_gateway.atelier.identite_wikichat import nom_refuse_pour_un_agent
 from mcp_gateway.atelier import projets_aide
-from mcp_gateway.atelier.outils_d_agent import autorisations_pour_le_dossier, refus_pour_le_dossier
+from mcp_gateway.atelier.outils_d_agent import regles_du_tour
 from mcp_gateway.atelier.commandes.modele import (
     ENGAGEANTE,
     LECTURE,
@@ -1054,23 +1054,17 @@ class Lanceur:
             fiche_avant = self.store.get(lancement.conversation)
             dossier = Path(lancement.copie or Path(self.settings.projects_dir) / lancement.projet)
             kind = getattr(fiche_avant, "kind", "") or "code"
-            if lancement.profils:
-                regles["deny"] = regles.get("deny", []) + refus_pour_le_dossier(
-                    self.settings, lancement.profils, dossier, kind
-                )
-            # Ce qui s'exécute sans demander, et ce qui demande : table par défaut et profils.
-            for cle, ajouts in autorisations_pour_le_dossier(
-                self.settings, lancement.profils, dossier, kind
-            ).items():
-                if ajouts:
-                    regles[cle] = list(dict.fromkeys([*regles.get(cle, []), *ajouts]))
+            # Refus des profils (projet et agent), puis ce qui s'exécute sans demander et ce qui demande.
+            regles = regles_du_tour(
+                self.settings, lancement.projet, lancement.profils, dossier, kind, regles
+            )
             resultat = self.store.send(
                 lancement.conversation,
                 message if message is not None else self._avec_la_note_de_supervision(self._consigne(lancement), lancement),
                 peut_attendre=lancement.supervise or message is not None,
                 mode=lancement.mode,
                 delai_s=duree,
-                regles=regles or None,
+                regles=regles,
                 env_tour=env or None,
                 **({"on_event": on_event} if on_event is not None else {}),
             )

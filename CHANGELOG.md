@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un profil d'outils par projet** : sur la page d'un projet, « Profil d'outils » limite ses conversations et ses
+  agents aux outils du profil et leur applique ses accords. Un agent qui a ses propres profils ne dépasse pas celui
+  du projet. Seule la session de la personne le pose. Il ne vaut pas encore pour VS Code ni le terminal.
+
 - **Réglages d'un connecteur** : « Demander ou exécuter » passe au-dessus de la suppression, qui ferme l'onglet.
 
 - **Passer une conversation d'un modèle à un modèle Claude, et inversement** : l'envoi répondait « No conversation

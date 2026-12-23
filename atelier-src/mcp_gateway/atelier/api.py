@@ -25,6 +25,8 @@ from mcp_gateway.compositions.entrees import EntreesInvalides
 from mcp_gateway.atelier import __version__, git_repos
 from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
+from mcp_gateway.atelier.commandes.modele import Refus
+from mcp_gateway.atelier.outils_d_agent import poser_les_profils_du_projet, profils_du_projet
 from mcp_gateway.atelier.version_interface import empreinte as empreinte_interface
 from mcp_gateway.atelier.apps.cadrage import politique_interface
 from mcp_gateway.atelier import autorisations
@@ -112,6 +114,10 @@ class FournisseurBody(BaseModel):
 
 class AbonnementCodeBody(BaseModel):
     code: str = ""
+
+
+class ProfilsDuProjetBody(BaseModel):
+    profils: list[str] = []
 
 
 class AutorisationBody(BaseModel):
@@ -1558,6 +1564,28 @@ def build_app(
         etat = write_project_binding(settings, chemin, list(body.servers))
         return {"slug": slug, "inherits_pool": False, "connectors": etat}
 
+    @router.get("/projects/{slug}/profils")
+    def get_profils_du_projet(slug: str, _owner: str = Depends(require_owner)) -> dict[str, Any]:
+        _project_path(slug)
+        return {"slug": slug, "profils": profils_du_projet(settings, slug)}
+
+    @router.put("/projects/{slug}/profils")
+    def put_profils_du_projet(
+        slug: str,
+        body: ProfilsDuProjetBody,
+        _qui: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        # Un profil peut accorder des outils sans demande : la clé, un agent la lit.
+        if _qui != "session":
+            raise HTTPException(403, "Réservé à la personne : à faire depuis l'interface de l'Atelier.")
+        _project_path(slug)
+        try:
+            profils = poser_les_profils_du_projet(settings, slug, body.profils)
+        except Refus as exc:
+            raise HTTPException(400, str(exc)) from exc
+        _noter_personne("projet", "projet_profils", slug, "fait", profils=profils)
+        return {"slug": slug, "profils": profils}
+
     @router.delete("/projects/{slug}")
     def delete_project(
         slug: str,
@@ -1575,6 +1603,7 @@ def build_app(
             projects.delete(slug)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+        poser_les_profils_du_projet(settings, slug, [])  # un projet homonyme ne doit pas en hériter
         return {"deleted": slug}
 
     @router.get("/vscode/open")
