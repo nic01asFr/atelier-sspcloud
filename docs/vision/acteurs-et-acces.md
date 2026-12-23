@@ -69,7 +69,7 @@ Une conversation comme les autres (donc une fiche, visible dans l'App), avec :
 - `lance_par` et un lien avec son lanceur : ses demandes d'autorisation, **dans le périmètre du lanceur**, remontent à celui-ci (`atelier_decider`) ; le reste revient à la personne ;
 - ce périmètre est tracé en code (`perimetre_du_lanceur.py`) : lire et écrire dans le dossier du projet, commandes locales courantes ; hors périmètre : secrets, `.git`, réseau, `git push`, suppressions récursives, installation de dépendances, autres outils (Onyxia, wikichat, web) ;
 - sur branche (`agent/…`) : copie de travail (`git worktree`), crochets git, fin vérifiée par le code et déposée dans « À valider » ; l'action de fusion est réservée à la personne ;
-- plafonds : durée (1800 s au plus), simultanés, lancements par jour et par origine (24).
+- plafonds : durée (7200 s au plus, 1800 s pour un automate), simultanés, lancements par jour et par origine (24).
 
 ### Agent déclaré (Pilote)
 Un trigger `cron` de wikichat dont l'action lance une session ; « à la demande » = un horaire qui ne tombe jamais. Règles de création (J-b, J-b2) :

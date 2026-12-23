@@ -20,7 +20,7 @@ from mcp_gateway.atelier.harness import ClaudeHarness
 def test_nos_tours_recoivent_la_fenetre_du_modele(reglages) -> None:
     env = ClaudeHarness(reglages)._env(model="qwen3-8-27b")
     assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == str(FENETRES_DES_MODELES["qwen3-8-27b"])
-    assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "8192"
+    assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "16384"
 
 
 def test_les_anciens_reglages_herites_sont_retires(reglages, monkeypatch) -> None:

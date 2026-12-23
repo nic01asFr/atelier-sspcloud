@@ -215,6 +215,23 @@ def test_les_plafonds_tiennent(reglages: AtelierSettings, monkeypatch: pytest.Mo
         assert len(client.app.state.lancements.tous()) == 4
 
 
+@pytest.mark.parametrize(("automate", "attendu"), [(True, 1800), (False, 7200)])
+def test_un_lancement_suivi_dure_plus_longtemps_qu_un_automate(
+    reglages: AtelierSettings, automate: bool, attendu: int
+) -> None:
+    """Une équipe a été coupée à 30 minutes ; un automate, que personne ne suit, garde cette borne."""
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        lanceur = client.app.state.lancements
+        lancement = lanceur.lancer(
+            {"projet": "alpha", "message": "x", "plafonds": {"duree_s": 90000}},
+            acteur="essai", origine="essai", exiger_duree=automate,
+        )
+        assert _fin(client, lancement.id)["plafonds"]["duree_s"] == attendu
+        # Et le tour reçoit bien cette durée, au-delà de celle d'un tour ordinaire (45 min).
+        assert client.app.state.harness.appels[-1]["timeout_s"] == attendu
+
+
 def test_projet_inconnu_ou_assistant_refuses(reglages: AtelierSettings) -> None:
     with _client(reglages) as client:
         assert _lancer(client, projet="fantome").status_code == 403

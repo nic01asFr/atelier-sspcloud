@@ -153,6 +153,10 @@ class Plafonds:
     `par_origine_jour` reprend le `max_per_day` des triggers de wikichat (J-b,
     24) ; `reparations_par_jour` et la durée des réparations, les plafonds des
     gardiens (`gardiens.md` §3.2 : 3 par jour, une à la fois par projet).
+
+    `duree_max_s` borne les automates (wikichat, gardiens) ; `duree_max_suivie_s`,
+    les lancements demandés par la personne, son délégué ou un agent : une équipe
+    qui se coordonne a été coupée à 30 minutes en plein travail, le 23/12.
     """
 
     simultanes: int = 3
@@ -160,6 +164,7 @@ class Plafonds:
     par_origine_jour: int = 24
     duree_defaut_s: int = 900
     duree_max_s: int = 1800
+    duree_max_suivie_s: int = 7200
     reparations_par_jour: int = 3
 
     @classmethod
@@ -170,6 +175,7 @@ class Plafonds:
             par_origine_jour=_entier("ATELIER_LANCEMENTS_PAR_ORIGINE", 24),
             duree_defaut_s=_entier("ATELIER_LANCEMENTS_DUREE_S", 900),
             duree_max_s=_entier("ATELIER_LANCEMENTS_DUREE_MAX_S", 1800),
+            duree_max_suivie_s=_entier("ATELIER_LANCEMENTS_DUREE_MAX_SUIVIE_S", 7200),
             reparations_par_jour=_entier("ATELIER_REPARATIONS_PAR_JOUR", 3),
         )
 
@@ -768,9 +774,11 @@ class Lanceur:
             raise Refus("plafonds.duree_s : un nombre de secondes") from None
         if duree <= 0:
             raise Refus("plafonds.duree_s : positif")
-        if duree > self.plafonds.duree_max_s:
-            avertissements.append(f"durée ramenée de {duree} s à {self.plafonds.duree_max_s} s (plafond)")
-            duree = self.plafonds.duree_max_s
+        # `exiger` : la demande vient d'un automate.
+        plafond = self.plafonds.duree_max_s if exiger else self.plafonds.duree_max_suivie_s
+        if duree > plafond:
+            avertissements.append(f"durée ramenée de {duree} s à {plafond} s (plafond)")
+            duree = plafond
         return duree
 
     def _verifier_les_plafonds(self, origine: str, slug: str, branche: str) -> None:
@@ -1485,7 +1493,7 @@ def inscrire_les_commandes(catalogue: Any, lanceur: Lanceur) -> None:
             "projet": {"type": "string", "description": "Le projet où l'agent travaille."},
             "message": {"type": "string", "description": "Sa mission, en entier."},
             "nom": {"type": "string", "description": "Son nom auprès de wikichat (facultatif)."},
-            "duree_min": {"type": "integer", "description": "Durée maximale en minutes (15 par défaut, 30 au plus)."},
+            "duree_min": {"type": "integer", "description": "Durée maximale en minutes (15 par défaut, 120 au plus ; un automate : 30)."},
             "mode": {"type": "string", "enum": ["plan", "default", "acceptEdits"]},
             "modele": {"type": "string"},
             "autonome": {

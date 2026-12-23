@@ -161,9 +161,11 @@ class AtelierSettings(BaseSettings):
     # Plafond de sortie donné au CLI. Il compte dans la fenêtre du modèle :
     # à 16 384, une conversation de 114 689 jetons faisait 131 073 sur une
     # fenêtre de 131 072 — un jeton de trop, et la compaction elle-même
-    # échouait, ce qui rendait la conversation irrécupérable. Mesuré : à
-    # 8 192 elle passe.
-    max_output_tokens: int = 8192
+    # échouait, ce qui rendait la conversation irrécupérable. C'était avant le
+    # relais, quand le CLI ne voyait pas son décompte. Il le voit désormais et
+    # compacte de lui-même en gardant la place de la sortie. À 8 192, des
+    # sous-agents étaient coupés en plein script (mesuré le 23/12).
+    max_output_tokens: int = 16384
     # Comment travaillent les conversations qui ne disent rien de particulier.
     # `bypassPermissions` fut le comportement historique, seul vivable tant
     # qu'une réponse « toujours » ne tenait pas. Depuis qu'elle tient — le CLI
