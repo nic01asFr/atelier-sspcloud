@@ -38,7 +38,7 @@ def test_la_vraie_fenetre_est_dite_au_cli(reglages, tmp_path: Path) -> None:
     """131 072, pas 40 000 : c'est le relais qui fait tomber la compaction à temps."""
     ecrit = _reglages_ecrits(reglages, tmp_path)
     assert ecrit["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == str(fenetre_minimale()) == "131072"
-    assert ecrit["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "8192"
+    assert ecrit["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "16384"
 
 
 def test_les_surfaces_parlent_au_modele_par_le_relais(reglages, tmp_path: Path) -> None:

@@ -1637,8 +1637,8 @@ class SessionStore:
         """Joue un tour.
 
         `delai_s`, `regles` et `env_tour` sont ceux d'un agent lancé (lot D,
-        `lancements`) : sa durée plafonnée (jamais au-delà de celle du
-        service), les règles de permission imposées à son fil (`allow`,
+        `lancements`) : sa durée, déjà plafonnée par lui (elle peut dépasser
+        celle d'un tour ordinaire), les règles de permission imposées à son fil (`allow`,
         `deny`), et l'environnement de sa copie de travail (les gardes git
         d'une réparation).
 
@@ -1739,7 +1739,7 @@ class SessionStore:
                 transcript_path=Path(rec.transcript_path),
                 log_path=Path(rec.log_path),
                 timeout_s=(
-                    min(int(delai_s), self.settings.turn_timeout_s)
+                    int(delai_s)
                     if delai_s and delai_s > 0
                     else self.settings.turn_timeout_s
                 ),
