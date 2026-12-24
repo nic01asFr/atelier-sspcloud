@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Une copie tronquée de l'extension Claude Code ne laisse plus l'Atelier sans `claude`** : volume plein, le démarrage
+  reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
+  registre des extensions d'accord avec les dossiers, et ne garde plus une copie incomplète.
+
 - **Un onglet « Agents » dans le panneau** : quand un agent en fait travailler d'autres, l'onglet montre toute l'équipe,
   ses sous-agents comme les agents qu'il a lancés dans un projet : mission, modèle, état, dernière étape, réponse. Un
   agent qui finit sans répondre, qui échoue ou qui n'écrit plus se voit. Les accords attendus sont en tête, avec qui les
