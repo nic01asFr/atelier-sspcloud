@@ -6410,7 +6410,9 @@ li[role="button"]:focus-visible {
 .suivi-defaut { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
 .suivi-titre { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .suivi-gravite { font-size: var(--t-s); color: var(--texte-3); white-space: nowrap; }
-.suivi-geste { padding: 0 6px; white-space: nowrap; }
+.suivi-geste { min-height: var(--cible-dense); padding: 0 6px; white-space: nowrap; }
+.suivi-signalements { margin: 6px 0; }
+.suivi-signalements > .btn-sm { margin-top: 4px; }
 .suivi-note, .suivi-vide, .suivi-erreur { margin: 6px 0 0; color: var(--texte-3); }
 
 /* L'historique de la configuration (Réglages) */

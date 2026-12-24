@@ -61,4 +61,82 @@ cliquer(boutons[0]);
 egal(brouillons, [["atelier", "Corrige D-06."]], "le geste prépare la mission dans une conversation du projet");
 egal(appels, 1, "et ne relit rien");
 
+// ── Les signalements : lus, écartés avec un motif, ajoutés par la personne ──
+const envois = [];
+let reponseDuSuivi = { ...RESULTAT, signalements: { nouvelles: 2, liste: [
+  { id: "sg-1", genre: "bug", resume: "Le panneau reste vide", outil: "atelier_montrer", bloquant: true, total: 3 },
+  { id: "sg-2", genre: "evolution", resume: "Trier par date", outil: "", bloquant: false, total: 1 },
+] } };
+let refuser = "";
+globalThis.fetch = async (url, options) => {
+  const nom = String(url).split("/").pop();
+  envois.push([nom, JSON.parse(options.body).arguments]);
+  const refuse = refuser === nom;
+  const corps = refuse ? { statut: "refus", resultat: { erreur: "refusé" } }
+    : { statut: "fait", resultat: nom === "atelier_suivi_atelier" ? reponseDuSuivi : {} };
+  return { status: refuse ? 403 : 200, ok: !refuse, clone() { return { json: async () => corps }; }, json: async () => corps };
+};
+const attendre = () => new Promise((r) => setTimeout(r, 20));
+const fenetres = [];
+const avec = creerSuivi({ actions: {}, rerender: () => {}, ouvrirFenetre: (f) => fenetres.push(f) });
+const trouver = (n, libelle, vus = []) => {
+  if (n.tagName === "button" && texte(n) === libelle) vus.push(n);
+  (n.children || []).forEach((c) => trouver(c, libelle, vus));
+  return vus;
+};
+cliquer(avec.bloc(projet).children[0]);
+await attendre();
+bloc = avec.bloc(projet);
+const lu = texte(bloc);
+porte(lu, "Signalements (2)", "le nombre de signalements nouveaux");
+porte(lu, "Le panneau reste vide", "le résumé d'un signalement");
+porte(lu, "défaut bloquant", "bloquant est écrit, pas seulement coloré");
+porte(lu, "vu 3 fois", "un problème qui revient se voit");
+porte(lu, "évolution", "une évolution se distingue d'un défaut par un mot");
+nePorte(lu, "vu 1 fois", "une seule fois ne se dit pas");
+verifier(lu.indexOf("Signalements") < lu.indexOf("Défauts du registre"), "les signalements passent avant le registre");
+
+const ecarter = trouver(bloc, "Écarter");
+egal(ecarter.length, 2, "chaque signalement s'écarte");
+verifier(ecarter[0].getAttribute("aria-label").includes("Le panneau reste vide"), "le bouton dit lequel à un lecteur d'écran");
+envois.length = 0;
+cliquer(ecarter[0]);
+egal(envois, [], "écarter demande d'abord pourquoi");
+await fenetres.pop().onSubmit({ motif: "déjà réglé" });
+await attendre();
+egal(envois[0], ["atelier_signalement_ecarter", { id: "sg-1", motif: "déjà réglé" }], "le motif part avec l'identifiant");
+egal(envois[1]?.[0], "atelier_suivi_atelier", "puis le suivi se relit");
+
+envois.length = 0;
+cliquer(trouver(avec.bloc(projet), "Signaler un problème")[0]);
+const fenetre = fenetres.pop();
+let refus = "";
+await fenetre.onSubmit({ genre: "bug", resume: "" }).catch((e) => { refus = e.message; });
+verifier(refus && !envois.length, "une fenêtre incomplète n'envoie rien et dit quoi");
+await fenetre.onSubmit({ genre: "bug", resume: "R", attendu: "A", obtenu: "O", bloquant: "non" });
+await attendre();
+egal(envois[0], ["atelier_signaler", { genre: "bug", resume: "R", attendu: "A", obtenu: "O" }], "la personne signale par la même commande");
+egal(envois[1]?.[0], "atelier_suivi_atelier", "et voit son signalement");
+
+refuser = "atelier_signaler";
+refus = "";
+envois.length = 0;
+await fenetre.onSubmit({ genre: "bug", resume: "R", attendu: "A", obtenu: "O" }).catch((e) => { refus = e.message; });
+egal([refus, envois.length], ["refusé", 1], "un refus se lit dans la fenêtre, sans relire le suivi");
+
+// Le suivi illisible : c'est justement là qu'on veut pouvoir signaler.
+refuser = "atelier_suivi_atelier";
+const casse = creerSuivi({ actions: {}, rerender: () => {}, ouvrirFenetre: () => {} });
+cliquer(casse.bloc(projet).children[0]);
+await attendre();
+porte(texte(casse.bloc(projet)), "n'a pas pu être lu", "l'échec est dit");
+egal(trouver(casse.bloc(projet), "Signaler un problème").length, 1, "et l'on peut encore signaler");
+
+reponseDuSuivi = { ...RESULTAT, signalements: { nouvelles: 0, liste: [] } };
+refuser = "";
+const vide = creerSuivi({ actions: {}, rerender: () => {}, ouvrirFenetre: () => {} });
+cliquer(vide.bloc(projet).children[0]);
+await attendre();
+porte(texte(vide.bloc(projet)), "Aucun signalement", "rien à traiter se dit");
+
 bilan("suivi-atelier");

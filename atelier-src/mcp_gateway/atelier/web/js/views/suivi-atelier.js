@@ -2,9 +2,12 @@
 //
 // Lecture seule : la commande `atelier_suivi_atelier` dit où en est l'Atelier ; chaque geste ouvre une
 // conversation dans le projet avec la mission déjà écrite. La personne la relit et l'envoie : c'est son
-// accord. Rien n'est lancé d'ici.
+// accord. Rien n'est lancé d'ici. Deux gestes écrivent, sur les signalements seulement : en ajouter un,
+// en écarter un (réversible, avec un motif que l'auteur recevra).
 import { executerCommande } from "../api.js";
+import { champsDuMotif, champsDuSignalement, signalementDepuis } from "../ui/signaler.js";
 
+const GENRES = { bug: "défaut", evolution: "évolution" };
 const GRAVITES = { C: "critique", G: "grave", M: "moyen", m: "mineur" };
 
 function el(tag, classe, texte) {
@@ -14,7 +17,7 @@ function el(tag, classe, texte) {
   return n;
 }
 
-export function creerSuivi({ actions, rerender }) {
+export function creerSuivi({ actions, rerender, ouvrirFenetre }) {
   const ouverts = new Set();
   const donnees = new Map();
   const erreurs = new Map();
@@ -50,10 +53,73 @@ export function creerSuivi({ actions, rerender }) {
     return li;
   }
 
+  function signaler(slug) {
+    ouvrirFenetre({
+      title: "Signaler un problème",
+      lead: "Un défaut de l'Atelier, ou ce qui lui manque. Les agents signalent au même endroit.",
+      submitLabel: "Signaler",
+      fields: champsDuSignalement(),
+      onSubmit: async (data) => {
+        const demande = signalementDepuis(data);
+        if (demande.refus) throw new Error(demande.refus);
+        await executerCommande("atelier_signaler", demande.args);
+        charger(slug);
+      },
+    });
+  }
+
+  function ecarter(slug, s) {
+    ouvrirFenetre({
+      title: "Écarter ce signalement ?",
+      lead: s.resume,
+      submitLabel: "Écarter",
+      fields: champsDuMotif(),
+      onSubmit: async (data) => {
+        await executerCommande("atelier_signalement_ecarter", { id: s.id, motif: String(data?.motif || "").trim() });
+        charger(slug);
+      },
+    });
+  }
+
+  function ligneDeSignalement(slug, s) {
+    const li = el("li", "suivi-defaut");
+    li.append(el("span", "suivi-gravite", `${GENRES[s.genre] || s.genre}${s.bloquant ? " bloquant" : ""}`));
+    const details = [s.outil, s.total > 1 ? `vu ${s.total} fois` : ""].filter(Boolean).join(", ");
+    li.append(el("span", "suivi-titre", details ? `${s.resume} (${details})` : s.resume));
+    const bouton = el("button", "ghost suivi-geste", "Écarter");
+    bouton.type = "button";
+    bouton.setAttribute("aria-label", `Écarter : ${s.resume}`);
+    bouton.addEventListener("click", () => ecarter(slug, s));
+    li.append(bouton);
+    return li;
+  }
+
+  /** Les signalements nouveaux, et le bouton pour en ajouter un : présent même si le suivi n'a pas pu être lu. */
+  function blocDesSignalements(slug, signalements) {
+    const bloc = el("div", "suivi-signalements");
+    if (signalements) {
+      const n = signalements.nouvelles || 0;
+      const liste = signalements.liste || [];
+      bloc.append(el("p", "suivi-sous-titre", n ? `Signalements (${n})` : "Aucun signalement à examiner"));
+      if (liste.length) {
+        const ul = el("ul", "suivi-defauts");
+        for (const s of liste) ul.append(ligneDeSignalement(slug, s));
+        bloc.append(ul);
+      }
+      if (n > liste.length) bloc.append(el("p", "suivi-note", `Et ${n - liste.length} de plus, une fois ceux-ci examinés.`));
+    }
+    const bouton = el("button", "ghost btn-sm", "Signaler un problème");
+    bouton.type = "button";
+    bouton.addEventListener("click", () => signaler(slug));
+    bloc.append(bouton);
+    return bloc;
+  }
+
   function contenu(slug) {
     const corps = el("div", "suivi-corps");
     if (erreurs.has(slug)) {
       corps.append(el("p", "suivi-erreur", `Le suivi n'a pas pu être lu : ${erreurs.get(slug)}`));
+      corps.append(blocDesSignalements(slug, null));
       return corps;
     }
     const d = donnees.get(slug);
@@ -77,6 +143,7 @@ export function creerSuivi({ actions, rerender }) {
       synthese.append(el("li", null, `Fins enregistrées : ${m.lancements_avec_fin} sur ${m.sur} (${fins}${duree})`));
     }
     corps.append(synthese);
+    corps.append(blocDesSignalements(slug, d.signalements || { nouvelles: 0, liste: [] }));
     const liste = (d.defauts?.liste || []).slice(0, 8);
     if (liste.length) {
       corps.append(el("p", "suivi-sous-titre", `Défauts du registre (${d.defauts.sans_correction_annoncee} sans correction annoncée)`));

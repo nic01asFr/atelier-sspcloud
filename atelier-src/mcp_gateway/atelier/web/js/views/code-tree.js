@@ -4,6 +4,7 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { showContextMenu } from "../ui/context-menu.js";
 import { icone } from "../ui/icones.js";
+import { openModal } from "../ui/modal.js";
 import { creerSuivi } from "./suivi-atelier.js";
 
 /**
@@ -44,7 +45,11 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
 export function createCodeTreeView(ctx) {
   const { state, render, writeQuery, actions } = ctx;
   // Le suivi de l'Atelier a son propre état (ouvert, lu) : il redessine l'arbre de force.
-  const suivi = creerSuivi({ actions, rerender: () => renderProjectTree({ forcer: true }) });
+  const suivi = creerSuivi({
+    actions,
+    rerender: () => renderProjectTree({ forcer: true }),
+    ouvrirFenetre: (fenetre) => openModal(state, fenetre),
+  });
 
   // Contrat de pastilles commun : au repos / en reponse / en erreur. Le texte
   // vient de la même table que la ligne de dessous, pour qu'ils ne se

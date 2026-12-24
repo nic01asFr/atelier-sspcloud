@@ -232,6 +232,10 @@ const ATELIER = {
   atelier_connecteur_accorder: () => "Secret accordé à un connecteur",
   atelier_rappel: () => "Rappel programmé",
   atelier_decider: () => "Décision rendue",
+  atelier_signaler: () => "Signalement d’un problème de l’Atelier",
+  atelier_signalements: () => "Lecture des signalements",
+  atelier_signalement_ecarter: () => "Signalement écarté",
+  atelier_signalement_rouvrir: () => "Signalement rouvert",
   atelier_annuler: () => "Annulation d’une action",
 };
 
