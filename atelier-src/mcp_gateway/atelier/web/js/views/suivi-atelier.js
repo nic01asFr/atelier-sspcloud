@@ -5,7 +5,7 @@
 // accord. Rien n'est lancé d'ici. Deux gestes écrivent, sur les signalements seulement : en ajouter un,
 // en écarter un (réversible, avec un motif que l'auteur recevra).
 import { executerCommande } from "../api.js";
-import { champsDuMotif, champsDuSignalement, signalementDepuis } from "../ui/signaler.js";
+import { champsDeLExamen, champsDuSignalement, signalementDepuis } from "../ui/signaler.js";
 
 const GENRES = { bug: "défaut", evolution: "évolution" };
 const GRAVITES = { C: "critique", G: "grave", M: "moyen", m: "mineur" };
@@ -68,12 +68,20 @@ export function creerSuivi({ actions, rerender, ouvrirFenetre }) {
     });
   }
 
-  function ecarter(slug, s) {
+  /** La fiche entière, puis le motif : on n'écarte pas sur un résumé. */
+  async function examiner(slug, s) {
+    let fiche;
+    try {
+      fiche = (await executerCommande("atelier_signalements", { id: s.id }))?.resultat?.signalement;
+    } catch (err) {
+      erreurs.set(slug, err.message || String(err));
+      rerender();
+      return;
+    }
     ouvrirFenetre({
-      title: "Écarter ce signalement ?",
-      lead: s.resume,
+      title: s.resume,
       submitLabel: "Écarter",
-      fields: champsDuMotif(),
+      fields: champsDeLExamen(fiche || s),
       onSubmit: async (data) => {
         await executerCommande("atelier_signalement_ecarter", { id: s.id, motif: String(data?.motif || "").trim() });
         charger(slug);
@@ -82,14 +90,15 @@ export function creerSuivi({ actions, rerender, ouvrirFenetre }) {
   }
 
   function ligneDeSignalement(slug, s) {
-    const li = el("li", "suivi-defaut");
-    li.append(el("span", "suivi-gravite", `${GENRES[s.genre] || s.genre}${s.bloquant ? " bloquant" : ""}`));
-    const details = [s.outil, s.total > 1 ? `vu ${s.total} fois` : ""].filter(Boolean).join(", ");
-    li.append(el("span", "suivi-titre", details ? `${s.resume} (${details})` : s.resume));
-    const bouton = el("button", "ghost suivi-geste", "Écarter");
+    // Deux lignes : le résumé est une phrase, et l'arbre est étroit.
+    const li = el("li", "suivi-defaut suivi-signalement");
+    li.append(el("span", "suivi-titre", s.resume));
+    const genre = `${GENRES[s.genre] || s.genre}${s.bloquant ? " bloquant" : ""}`;
+    li.append(el("span", "suivi-details", [genre, s.outil, s.total > 1 ? `vu ${s.total} fois` : ""].filter(Boolean).join(" · ")));
+    const bouton = el("button", "ghost suivi-geste", "Examiner");
     bouton.type = "button";
-    bouton.setAttribute("aria-label", `Écarter : ${s.resume}`);
-    bouton.addEventListener("click", () => ecarter(slug, s));
+    bouton.setAttribute("aria-label", `Examiner : ${s.resume}`);
+    bouton.addEventListener("click", () => examiner(slug, s));
     li.append(bouton);
     return li;
   }

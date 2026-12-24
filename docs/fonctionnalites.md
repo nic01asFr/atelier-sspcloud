@@ -207,7 +207,7 @@ l'appel (`tools/call`).
 | Brique | Profil `code` (agent code, agent lancé) | Profil `assistant` |
 |---|---|---|
 | Outils natifs | tous sauf WebSearch | lecture, écriture limitée à `notes/` ; Bash, WebSearch, sous-agents et planification refusés |
-| Serveur `atelier` | **13 outils** : `atelier_artefacts`, `atelier_artefact_creer`, `_verifier`, `_demarrer`, `_arreter`, `_journal`, `atelier_montrer`, `atelier_navigateur_ouvrir`, `atelier_rappel`, `atelier_fiche`, `atelier_demander_au_lanceur`, `atelier_app_deposer`, `atelier_app_rapatrier` ; projet imposé par la conversation | toutes les commandes exposées, plus `gateway_find_tools` et `gateway_call_tool` |
+| Serveur `atelier` | **14 outils** : `atelier_artefacts`, `atelier_artefact_creer`, `_verifier`, `_demarrer`, `_arreter`, `_journal`, `atelier_montrer`, `atelier_navigateur_ouvrir`, `atelier_rappel`, `atelier_fiche`, `atelier_demander_au_lanceur`, `atelier_app_deposer`, `atelier_app_rapatrier`, `atelier_signaler` ; projet imposé par la conversation | toutes les commandes exposées, plus `gateway_find_tools` et `gateway_call_tool` |
 | Connecteurs | ceux choisis pour le projet | tout le pool, par les méta-outils |
 | wikichat | 26 outils bornés au projet (état, notes, mémoire, connaissance, messagerie, tâches, idées) ; ni lancement d'agent, ni trigger, ni routine, ni vue globale | noyau de 10 outils ; le reste par le catalogue de la passerelle |
 | Navigateur | une fenêtre Chrome à lui | idem |
@@ -333,7 +333,10 @@ session de l'interface est « la personne ».
 | | `atelier_memoire` | lecture | | |
 | | `atelier_memoire_proposer` | reversible | `atelier_a_valider_refuser` | |
 | | `atelier_proposer_changement` | reversible | `atelier_a_valider_refuser` | décrit une branche du projet de l'Atelier (commits, fichiers, zones) dans « À valider » ; ne pousse ni ne fusionne ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
-| | `atelier_suivi_atelier` | lecture | | où en est l'Atelier : lancements, à valider, branches à proposer, défauts du registre avec les gestes possibles ; ne passe aucun geste |
+| | `atelier_suivi_atelier` | lecture | | où en est l'Atelier : lancements, à valider, branches à proposer, défauts du registre avec les gestes possibles ; ne passe aucun geste ; les signalements nouveaux y figurent |
+| signalement | `atelier_signaler` | reversible | `atelier_signalement_ecarter` | oui ; accordé d'avance, dix par jour et par conversation (§6) |
+| | `atelier_signalements` | lecture | | |
+| | `atelier_signalement_ecarter` / `_rouvrir` | reversible | l'une l'autre | |
 | | `atelier_instance_historique` | lecture | | l'historique de la configuration de la personne (`~/work/instance/`) : quand, par quoi, quels fichiers ; jamais un secret |
 | | `atelier_instance_restaurer` | engageante | `atelier_instance_restaurer` | remet l'affichage et l'état des projets comme à un état de l'historique, après aperçu et « Oui » ; l'état d'avant est gardé |
 | | `atelier_memoire_retenir`, `_corriger`, `_oublier` | **reservee** | oublier / corriger / retenir | |
@@ -371,7 +374,7 @@ côté serveur (c'est une consigne de l'Assistant) ; pas de coût dans l'aperçu
 
 **Code** : `atelier/commandes/` (`modele.py`, `catalogue.py`, `existants.py`, `natives.py`,
 `agents.py`, `connecteurs.py`, `liens.py`, `migration.py`, `deploiement.py`, `carte.py`,
-`rappel.py`, `routes.py`). **Doc** : [`vision/architecture-transverse.md`](vision/architecture-transverse.md) §1.8.
+`rappel.py`, `signalements.py`, `routes.py`). **Doc** : [`vision/architecture-transverse.md`](vision/architecture-transverse.md) §1.8.
 
 ---
 
@@ -401,6 +404,15 @@ et le note dans `ETAT.md`. Stockage : un fichier par proposition dans
 et l'inverse quand il y en a une. Aucune valeur secrète : les valeurs de `claude-env.sh` sont
 remplacées partout. *La personne* : vue Journal, en phrases, filtrable par projet, acteur et source.
 *L'Assistant* : `atelier_journal`. API : `GET /v1/journal`.
+
+**Signalements** : ce qui ne va pas dans l'Atelier lui-même, ou ce qui lui manque. *Un agent*, quel que soit son projet,
+appelle `atelier_signaler` (défaut ou évolution, attendu, obtenu) sans accord à demander, puis reprend son travail ; une
+commande qui plante le lui rappelle. *La personne* signale et écarte depuis le « Suivi de l'Atelier », sous le projet de
+l'Atelier dans la vue Code. *L'Assistant* : `atelier_signalements`, `_ecarter`, `_rouvrir`. Un même problème fait une
+seule fiche qui compte ses occurrences, dans `~/work/.atelier-etat/signalements/`, secrets retirés. Code :
+`atelier/signalements/`, `commandes/signalements.py`. Pas encore fait : le tri et la correction par des agents, la
+réponse à l'auteur ([conception](superpowers/specs/2026-12-24-signalements-design.md)). Sans projet de l'Atelier désigné,
+le suivi n'a pas d'écran : les fiches se lisent par `atelier_signalements`.
 
 **Annulation** : « Annuler » sur une carte d'action appelle `atelier_annuler(action)`, qui
 applique une fois l'inverse notée au journal. Quand l'auteur de l'action ou la personne annule,

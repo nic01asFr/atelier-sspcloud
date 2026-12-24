@@ -6412,6 +6412,9 @@ li[role="button"]:focus-visible {
 .suivi-gravite { font-size: var(--t-s); color: var(--texte-3); white-space: nowrap; }
 .suivi-geste { min-height: var(--cible-dense); padding: 0 6px; white-space: nowrap; }
 .suivi-signalements { margin: 6px 0; }
+.suivi-signalement { flex-wrap: wrap; align-items: center; row-gap: 0; padding: 4px 0; }
+.suivi-signalement .suivi-titre { flex: 1 0 100%; }
+.suivi-details { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--texte-3); }
 .suivi-signalements > .btn-sm { margin-top: 4px; }
 .suivi-note, .suivi-vide, .suivi-erreur { margin: 6px 0 0; color: var(--texte-3); }
 

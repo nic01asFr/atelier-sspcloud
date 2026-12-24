@@ -1,7 +1,7 @@
 // Ce que la fenêtre « Signaler un problème » envoie, et ce qu'elle refuse avant tout appel.
 import "./dom-minimal.mjs";
 import { bilan, egal, verifier } from "./verifier.mjs";
-import { champsDuMotif, champsDuSignalement, signalementDepuis } from "../../mcp_gateway/atelier/web/js/ui/signaler.js";
+import { champsDeLExamen, champsDuSignalement, signalementDepuis } from "../../mcp_gateway/atelier/web/js/ui/signaler.js";
 
 const complet = { genre: "evolution", resume: " Trier par date ", attendu: "un tri", obtenu: "aucun tri", bloquant: "non" };
 egal(
@@ -20,6 +20,6 @@ egal(
   ["resume", "attendu", "obtenu"],
   "les champs exigés sont ceux de la commande",
 );
-egal(champsDuMotif().map((c) => c.name), ["motif"], "écarter demande un motif");
+egal(champsDeLExamen({}).map((c) => c.name), ["motif"], "une fiche presque vide se lit, et écarter demande un motif");
 
 bilan("signaler");

@@ -1,6 +1,7 @@
 # Signalements : ce que les agents remontent sur l'Atelier, et ce qu'il en fait
 
-> **État au 24/12/2026 : conception, rien n'est implémenté.** Les constats sont lus dans `main` (`d3626a7`) et dans
+> **État au 24/12/2026 : lot 1 codé (branche `signalements`, pas encore fusionné) ; lots 2 à 4 à faire.** Écarts décidés
+> en le codant : voir le [plan du lot 1](../plans/2026-12-24-signalements-lot1.md). Les constats sont lus dans `main` (`d3626a7`) et dans
 > wikichat au commit épinglé par l'image (`70b5b11`). Ce qui n'a pas été éprouvé est marqué « à vérifier ».
 > Réalise l'outil annoncé par [`gardiens.md`](../../vision/gardiens.md) § 3.7 et fournit de la matière à
 > [`auto-amelioration.md`](../../vision/auto-amelioration.md), sans construire cette boucle.
@@ -157,8 +158,8 @@ désactivés. Leur modèle doit être nommé et servi par SSPCloud ou Albert : u
 
 | Lot | Contenu | Utile seul | Zone protégée |
 |---|---|---|---|
-| 1 | signaler, fiches, regroupement, accord d'avance, suivi et bouton | oui : plus rien ne se perd | `profils.py` et son test |
-| 2 | commandes du projet de l'Atelier, agent de tri, refus à vide, pas de branche en lecture seule | oui : fiches triées | `profils.py` |
+| 1 | signaler, fiches, regroupement, accord d'avance, suivi et bouton, lire et écarter | oui : plus rien ne se perd | `profils.py` et deux tests de profils |
+| 2 | rendre un verdict, accès de l'agent de tri aux fiches, agent de tri, refus à vide, pas de branche en lecture seule | oui : fiches triées | `profils.py` |
 | 3 | Atelier candidat, départ de la correction, mise à jour du clone, épreuve, publication | oui | non |
 | 4 | réponse à l'auteur, « en service », réouverture | oui | non |
 

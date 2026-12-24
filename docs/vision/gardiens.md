@@ -480,8 +480,9 @@ signaler plus fort : il propose de le rendre impossible.
   `.mcp.json` ») — il peut les traiter s'il est dans le sujet.
 - Un outil en lecture, `atelier_gardiens_etat(projet)` : alertes, dernières
   exécutions, propositions ouvertes.
-- Un outil `atelier_signaler(resume, preuve)` : un agent qui voit un problème
-  hors de son sujet le dépose au journal au lieu de le corriger en passant.
+- Un outil `atelier_signaler` : un agent qui voit un défaut de l'Atelier hors de
+  son sujet le dépose au lieu de le corriger en passant. **Fait** (24/12), sous
+  forme de fiches : [`fonctionnalites.md`](../fonctionnalites.md) §6.
 - Il ne peut ni faire taire une alerte, ni couper un contrôle.
 - Quand il *est* une proposition : un brief court (constat, preuve, attendu,
   commande de vérification), une branche, un plafond de jetons, et l'arrêt

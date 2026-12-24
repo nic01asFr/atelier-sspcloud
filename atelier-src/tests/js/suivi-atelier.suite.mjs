@@ -68,12 +68,16 @@ let reponseDuSuivi = { ...RESULTAT, signalements: { nouvelles: 2, liste: [
   { id: "sg-2", genre: "evolution", resume: "Trier par date", outil: "", bloquant: false, total: 1 },
 ] } };
 let refuser = "";
+const REPONSES = { atelier_signalements: { signalement: {
+  id: "sg-1", genre: "bug", resume: "Le panneau reste vide", attendu: "la création s'affiche", obtenu: "Erreur 502", contexte: "",
+  outil: "atelier_montrer", total: 3, occurrences: [{ projet: "carte" }, { projet: "" }, { projet: "carte" }, { projet: "bati" }],
+} } };
 globalThis.fetch = async (url, options) => {
   const nom = String(url).split("/").pop();
   envois.push([nom, JSON.parse(options.body).arguments]);
   const refuse = refuser === nom;
   const corps = refuse ? { statut: "refus", resultat: { erreur: "refusé" } }
-    : { statut: "fait", resultat: nom === "atelier_suivi_atelier" ? reponseDuSuivi : {} };
+    : { statut: "fait", resultat: REPONSES[nom] || (nom === "atelier_suivi_atelier" ? reponseDuSuivi : {}) };
   return { status: refuse ? 403 : 200, ok: !refuse, clone() { return { json: async () => corps }; }, json: async () => corps };
 };
 const attendre = () => new Promise((r) => setTimeout(r, 20));
@@ -96,15 +100,23 @@ porte(lu, "évolution", "une évolution se distingue d'un défaut par un mot");
 nePorte(lu, "vu 1 fois", "une seule fois ne se dit pas");
 verifier(lu.indexOf("Signalements") < lu.indexOf("Défauts du registre"), "les signalements passent avant le registre");
 
-const ecarter = trouver(bloc, "Écarter");
-egal(ecarter.length, 2, "chaque signalement s'écarte");
-verifier(ecarter[0].getAttribute("aria-label").includes("Le panneau reste vide"), "le bouton dit lequel à un lecteur d'écran");
+const examiner = trouver(bloc, "Examiner");
+egal(examiner.length, 2, "chaque signalement s'examine");
+verifier(examiner[0].getAttribute("aria-label").includes("Le panneau reste vide"), "le bouton dit lequel à un lecteur d'écran");
 envois.length = 0;
-cliquer(ecarter[0]);
-egal(envois, [], "écarter demande d'abord pourquoi");
-await fenetres.pop().onSubmit({ motif: "déjà réglé" });
+cliquer(examiner[0]);
 await attendre();
-egal(envois[0], ["atelier_signalement_ecarter", { id: "sg-1", motif: "déjà réglé" }], "le motif part avec l'identifiant");
+egal(envois, [["atelier_signalements", { id: "sg-1" }]], "examiner lit la fiche, et n'écarte rien");
+const examen = fenetres.pop();
+const notes = examen.fields.filter((f) => f.type === "note").map((f) => f.label).join(" / ");
+porte(notes, "la création s'affiche", "ce qui était attendu");
+porte(notes, "Erreur 502", "ce qui s'est passé");
+porte(notes, "carte, bati", "les projets où c'est arrivé, une fois chacun");
+nePorte(notes, "Contexte", "un champ vide ne se montre pas");
+envois.length = 0;
+await examen.onSubmit({ motif: "déjà réglé" });
+await attendre();
+egal(envois[0], ["atelier_signalement_ecarter", { id: "sg-1", motif: "déjà réglé" }], "écarter part avec le motif");
 egal(envois[1]?.[0], "atelier_suivi_atelier", "puis le suivi se relit");
 
 envois.length = 0;

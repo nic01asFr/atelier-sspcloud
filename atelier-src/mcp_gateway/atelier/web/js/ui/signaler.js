@@ -66,9 +66,22 @@ export function signalementDepuis(data) {
   return { args };
 }
 
-/** La fenêtre qui demande pourquoi on écarte un signalement : l'auteur recevra ce motif. */
-export function champsDuMotif() {
+/**
+ * La fiche à lire, puis pourquoi l'écarter : l'auteur recevra ce motif s'il signale à nouveau.
+ *
+ * @param {object} fiche ce que rend `atelier_signalements` avec un `id`
+ */
+export function champsDeLExamen(fiche) {
+  const projets = [...new Set((fiche.occurrences || []).map((o) => o.projet).filter(Boolean))];
+  const lignes = [
+    ["Attendu", fiche.attendu],
+    ["Ce qui se passe", fiche.obtenu],
+    ["Contexte", fiche.contexte],
+    ["Outil", fiche.outil],
+    ["Vu dans", projets.join(", ")],
+  ];
   return [
+    ...lignes.filter(([, texte]) => texte).map(([nom, texte]) => ({ type: "note", label: `${nom} : ${texte}` })),
     {
       name: "motif",
       label: "Pourquoi l'écarter ?",
