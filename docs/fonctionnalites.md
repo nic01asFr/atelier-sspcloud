@@ -347,7 +347,7 @@ session de l'interface est « la personne ».
 | | `atelier_agent_activer` | **reservee** | `atelier_agent_desactiver` | |
 | | `atelier_lancer_agent` | engageante | | |
 | | `atelier_lancements` | lecture | | |
-| | `atelier_demander_au_lanceur` | reversible | | |
+| | `atelier_demander_au_lanceur` | reversible | | oui |
 | connecteur | `atelier_connecteur_ajouter` | engageante | `atelier_connecteur_retirer` | |
 | | `atelier_connecteur_retirer` | reversible | `atelier_connecteur_ajouter` (reprise) | |
 | | `atelier_connecteur_accorder` | **reservee** | | |
