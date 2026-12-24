@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un onglet « En cours » dans le panneau** : ce que fait l'agent de la conversation, sans remonter le fil. L'étape et
+  sa durée, son plan, les fichiers qu'il écrit (« Montrer » ouvre une création), vos messages en attente, et les accords
+  à donner. On l'arrête d'ici. Au repos, l'onglet garde le bilan du dernier tour. Il remplace l'onglet « Agents » :
+  l'équipe est en bas. Il n'ouvre jamais le panneau : c'est le bouton « Panneau » qui dit qu'un agent travaille.
+
 - **Télécharger une création depuis le panneau** : un bouton « Télécharger », dans l'onglet et sur la fiche du catalogue,
   enregistre ses fichiers sur votre poste. Un seul fichier est donné tel quel, plusieurs font une archive. Une
   application serveur ne se télécharge pas : son code peut être ailleurs dans le projet.
@@ -30,7 +35,7 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   agent qui finit sans répondre, qui échoue ou qui n'écrit plus se voit. Les accords attendus sont en tête, avec qui les
   demande et qui peut répondre, et se donnent sur place. Un agent lancé s'arrête et s'ouvre d'ici.
 - **Les paroles d'un sous-agent ne passent plus pour celles de l'agent** : elles s'affichaient dans le fil, et sa
-  consigne comme un message de la personne. Elles se lisent maintenant dans son propre fil, depuis l'onglet « Agents ».
+  consigne comme un message de la personne. Elles se lisent maintenant dans son propre fil, depuis l'onglet « En cours ».
 
 - **Une longue conversation n'arrête plus l'Atelier** : la page redemandait un fil de 60 Mo, relu en entier à chaque
   fois ; tout le service se figeait plusieurs secondes, jusqu'à être relancé en plein travail. Le fil part maintenant

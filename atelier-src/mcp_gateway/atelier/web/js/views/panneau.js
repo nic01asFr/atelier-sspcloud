@@ -39,8 +39,9 @@
  * signal passe sur le bouton du panneau. C'est un flux vivant : pas épinglé,
  * et son cadre (donc le screencast) n'existe que tant qu'il est affiché.
  *
- * L'onglet « Agents » (`views/equipe.js`) : présent tant que la conversation a
- * une équipe, en premier. Il n'ouvre jamais le panneau : un accord attendu
+ * L'onglet « En cours » (`views/tour.js` et `views/equipe.js`) : l'agent de la
+ * conversation et son équipe, en premier, dès le premier tour. Il n'ouvre
+ * jamais le panneau : le bouton dit que l'agent travaille, et un accord attendu
  * met un signal.
  */
 
@@ -49,6 +50,7 @@ import { enregistrerSurLePoste } from "../ui/telechargement.js";
 import * as S from "../state.js";
 import { boutonDeFiche, rendrePanneauApplications } from "./applications.js";
 import { creerEquipe } from "./equipe.js";
+import { creerTour } from "./tour.js";
 
 const BAC_A_SABLE =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-same-origin";
@@ -65,12 +67,12 @@ export function estLeNavigateur(vue) {
   return !!(vue && vue.genre === "navigateur");
 }
 
-/** L'onglet « Agents » : l'équipe de la conversation, dessinée ici, sans cadre. */
+/** L'onglet « En cours » : l'agent de la conversation et son équipe, dessinés ici, sans cadre. */
 export function estLEquipe(vue) {
   return !!(vue && vue.genre === "equipe");
 }
 
-const VUE_DE_L_EQUIPE = { id: "equipe", genre: "equipe", titre: "Agents", par: "agent" };
+const VUE_DE_L_EQUIPE = { id: "equipe", genre: "equipe", titre: "En cours", par: "agent" };
 
 /** Un flux vivant : ne tourne que s'il est affiché. */
 export function estUnFluxVivant(vue) {
@@ -269,30 +271,47 @@ export function createPanneauView(ctx) {
   // Les vues dont les fichiers se préparent : leur bouton attend.
   const enPreparation = new Set();
 
-  const zoneEquipe = el("div", "equipe");
-  zoneEquipe.hidden = true;
-  const equipe = creerEquipe({
-    zone: zoneEquipe,
-    api,
-    state,
-    actions: { ouvrirConversation: (projet, id) => ctx.ouvrirConversation?.(projet, id) },
-    apres: suivreLEquipe,
-  });
-
-  /** L'onglet « Agents » vient et part avec l'équipe ; il reste le premier. */
-  function suivreLEquipe() {
-    const autres = local.vues.filter((v) => !estLEquipe(v));
-    local.vues = equipe.existe() ? [VUE_DE_L_EQUIPE, ...autres] : autres;
-    if (!local.vues.some((v) => v.id === local.actif)) local.actif = local.vues.at(-1)?.id || null;
-    rendre();
-  }
-
-  const racine = () => document.getElementById("panneau");
-  const vueCode = () => document.getElementById("view-code");
   // Le projet de la conversation ouverte, par sa fiche d'abord (le projet
   // sélectionné dans l'arbre peut être un autre).
   const projetDeLaConversation = () =>
     state.sessions?.find((s) => s.session_id === state.sessionId)?.slug || state.slug || "";
+
+  const zoneEquipe = el("div", "equipe");
+  zoneEquipe.hidden = true;
+  const tour = creerTour({
+    state,
+    projet: () => projetDeLaConversation(),
+    actions: {
+      arreter: () => ctx.arreterLeTour?.(),
+      retirer: (id) => ctx.retirerDeLaFile?.(id),
+      montrer: (nom) => enregistrer({ projet: projetDeLaConversation(), nom, titre: nom, epingle: "conversation" }),
+    },
+  });
+  const equipe = creerEquipe({
+    zone: zoneEquipe,
+    api,
+    state,
+    tour,
+    actions: { ouvrirConversation: (projet, id) => ctx.ouvrirConversation?.(projet, id) },
+    apres: () => rendre(),
+  });
+
+  /** L'onglet « En cours » vient avec le premier tour, ou l'équipe ; il reste le premier. */
+  function tenirLOngletEnCours() {
+    const autres = local.vues.filter((v) => !estLEquipe(v));
+    const voulu = tour.existe() || equipe.existe();
+    if (voulu !== (autres.length !== local.vues.length)) {
+      // Le catalogue était sous les yeux faute de mieux : il y reste.
+      if (voulu && local.ouvert && !local.vues.length) local.catalogue = true;
+      local.vues = voulu ? [VUE_DE_L_EQUIPE, ...autres] : autres;
+    } else if (voulu && !estLEquipe(local.vues[0])) {
+      local.vues = [VUE_DE_L_EQUIPE, ...autres];
+    }
+    if (!local.vues.some((v) => v.id === local.actif)) local.actif = local.vues.at(-1)?.id || null;
+  }
+
+  const racine = () => document.getElementById("panneau");
+  const vueCode = () => document.getElementById("view-code");
   const dansLAssistant = () => S.estAssistant(state);
 
   function ouvrir(oui) {
@@ -337,7 +356,7 @@ export function createPanneauView(ctx) {
       local.erreur = err.message || String(err);
     }
     rendre();
-    lEquipe.then(() => sessionChargee === sessionId && suivreLEquipe());
+    lEquipe.then(() => sessionChargee === sessionId && rendre());
     // Une conversation dont l'agent a déjà un navigateur ouvert retrouve son
     // onglet, sans ouvrir le panneau.
     try {
@@ -655,10 +674,13 @@ export function createPanneauView(ctx) {
     const aside = racine();
     const code = vueCode();
     if (!aside || !code) return;
+    tenirLOngletEnCours();
     const visible = state.view === "code" && !!state.sessionId && local.ouvert;
     aside.hidden = !visible;
     code.classList.toggle("panneau-ouvert", visible);
-    equipe.montrer(visible && local.actif === VUE_DE_L_EQUIPE.id && !local.catalogue);
+    const enVue = visible && local.actif === VUE_DE_L_EQUIPE.id && !local.catalogue;
+    equipe.montrer(enVue);
+    tour.montrer(enVue);
     if (!visible) {
       // Panneau replié : aucun bureau ne tourne pour rien.
       for (const v of local.vues) {
@@ -673,7 +695,9 @@ export function createPanneauView(ctx) {
       bascule.setAttribute("aria-expanded", visible ? "true" : "false");
       const accord = equipe.attendUnAccord();
       const signal = (local.signal || accord) && !visible ? " ●" : "";
-      bascule.textContent = (local.vues.length ? `Panneau (${local.vues.length})` : "Panneau") + signal;
+      const pages = local.vues.filter((v) => !estLEquipe(v)).length;
+      const travail = tour.enCours() ? " · en cours" : "";
+      bascule.textContent = (pages ? `Panneau (${pages})` : "Panneau") + travail + signal;
       if (signal) bascule.title = accord ? "Un agent attend un accord" : "Le navigateur de l'agent a changé de page";
       else bascule.removeAttribute("title");
     }
@@ -725,7 +749,7 @@ export function createPanneauView(ctx) {
           rendre();
         });
         groupe.append(b);
-        // L'onglet « Agents » suit l'équipe : il n'y a rien à fermer.
+        // L'onglet « En cours » suit la conversation : il n'y a rien à fermer.
         if (estLEquipe(v)) return groupe;
         // Fermer se fait sur l'onglet lui-même, comme partout.
         const fermer = el("button", "panneau-onglet-fermer");
