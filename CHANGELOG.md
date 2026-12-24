@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Plus de carte « Oui » sans issue** : quand un agent essaie d'autoriser à la place de la personne une action qui
+  sort du projet, l'Atelier le lui dit aussitôt, avec la raison. Avant, une carte « Oui » apparaissait, et le « Oui »
+  était refusé. Une carte d'autorisation nomme maintenant l'action et sa portée. `which curl` reste une lecture.
+
 - **Un accord donné au moment où l'agent s'endort n'est plus perdu** : sans réponse pendant dix minutes, un tour se met
   en veille ; une réponse tombée dans cette seconde était enregistrée, mais l'agent ne repartait jamais.
 - **Interroger un autre modèle marche dès le redémarrage** : `atelier_modele_demander` lit la liste des modèles à la

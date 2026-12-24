@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_gateway.atelier.commandes.catalogue import Catalogue, DeclarationOutil
-from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, LECTURE, REVERSIBLE, Effet
+from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, LECTURE, REVERSIBLE, Contexte, Effet, Refus
 
 
 def _lien_conversation(projet: str, conversation: str) -> str:
@@ -136,6 +136,20 @@ def _decider_allegement_du_lanceur(catalogue: Any):
     return allegement
 
 
+def _decider_apercu(catalogue: Any):
+    """La carte d'une autorisation nomme l'action ; hors du périmètre du lanceur, pas de carte mais la raison."""
+
+    def apercu(_ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
+        from mcp_gateway.atelier.outils_conversation import _Refus
+
+        try:
+            return catalogue.outils.apercu_de_la_decision(args)
+        except _Refus as exc:
+            raise Refus(str(exc)) from None
+
+    return apercu
+
+
 # Le mot « création » de l'interface envoyait le modèle vers les compositions
 # (mesuré : 0 sur 6, `docs/archives/vision/mesures-vague1.md`). Les descriptions de la
 # famille des artefacts portent donc les mots que la personne emploie, et
@@ -229,6 +243,7 @@ def declarer_les_existants(catalogue: Catalogue) -> None:
             regles=["un refus passe sans confirmation ; une autorisation demande le « Oui »"],
             carte=_carte_decider,
             allegement=_decider_allegement_du_lanceur(catalogue),
+            apercu=_decider_apercu(catalogue),
         ),
     )
     d(
