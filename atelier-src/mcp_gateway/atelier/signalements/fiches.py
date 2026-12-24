@@ -1,10 +1,10 @@
 """Le registre des signalements : une fiche par problème, dans `~/work/.atelier-etat/signalements/`.
 
 Un agent qui bute sur un défaut le dit une fois ; dix agents qui butent sur le
-même défaut font une fiche et dix occurrences. Le rapprochement est prudent :
-même genre, et la même erreur sur le même outil, ou des résumés proches sur le
-même outil. Chaque occurrence garde ses propres mots : un rapprochement fait à
-tort se voit et se défait à la lecture.
+même défaut font une fiche et dix occurrences. Le rapprochement est prudent,
+car une fiche de trop se regroupe au tri, une demande fondue dans une autre se
+perd : même genre, même outil, et la même erreur ou un résumé fait des mêmes
+mots. Chaque occurrence garde les siens, qu'on lit avant d'écarter la fiche.
 
 Ce module ne connaît ni le service ni le catalogue, et ne retire aucun secret :
 l'appelant filtre ce qu'il lui confie (`commandes/signalements.py`).
@@ -22,7 +22,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from mcp_gateway.atelier.commandes.a_valider import sont_proches
 from mcp_gateway.atelier.commandes.journal import empreinte, maintenant
 
 BUG = "bug"
@@ -48,6 +47,14 @@ _CHEMIN = re.compile(r"(?:[a-z]:)?(?:[\\/][^\s\\/:'\"()]+)+")
 _HEXADECIMAL = re.compile(r"\b(?=[0-9a-f-]*[0-9])[0-9a-f][0-9a-f-]{5,}\b")
 _NOMBRE = re.compile(r"[0-9]+")
 _HORS_MOT = re.compile(r"[^a-z#]+")
+_MOT = re.compile(r"[a-z0-9]+")
+_MOTS_VIDES = frozenset(
+    "a au aux avec ce ces cette d dans de des du elle en est et il je l la le les leur ma mes mon n ne on ou par pas "
+    "plus pour qu que qui s sa se ses si son sont sur un une".split()
+) - {"pas", "plus", "sur", "ne"}
+COUPE = " […] "
+# D'une trace d'appel, l'erreur est à la fin : on en garde plus que du début.
+PART_DU_DEBUT = 0.3
 
 
 class ErreurDeSignalement(ValueError):
@@ -89,6 +96,8 @@ def _fiche(brut: Any) -> Fiche | None:
     textes = (fiche.id, fiche.genre, fiche.resume, fiche.outil, fiche.empreinte, fiche.etat, fiche.modifiee_le)
     if not all(isinstance(t, str) for t in textes) or not isinstance(fiche.total, int):
         return None
+    if not all(isinstance(o, dict) for o in fiche.occurrences):
+        return None
     return fiche
 
 
@@ -97,9 +106,30 @@ def _couper(texte: Any, maximum: int) -> str:
     return texte if len(texte) <= maximum else texte[:maximum] + "…"
 
 
+def _couper_au_milieu(texte: Any, maximum: int = TEXTE_MAX) -> str:
+    texte = str(texte or "").strip()
+    if len(texte) <= maximum:
+        return texte
+    debut = int(maximum * PART_DU_DEBUT)
+    return texte[:debut] + COUPE + texte[-(maximum - debut):]
+
+
+def _sans_accents(texte: str) -> str:
+    return unicodedata.normalize("NFKD", texte.casefold()).encode("ascii", "ignore").decode("ascii")
+
+
+def _memes_mots(resume_a: str, resume_b: str) -> bool:
+    """La même phrase, à l'ordre, aux petits mots et au pluriel près. Un seul mot différent suffit à dire non."""
+    a, b = (
+        {m.rstrip("sx") or m for m in _MOT.findall(_sans_accents(r)) if m not in _MOTS_VIDES}
+        for r in (resume_a, resume_b)
+    )
+    return len(a) >= 2 and a == b
+
+
 def _normaliser(texte: str) -> str:
     """Le texte sans ce qui change d'une fois à l'autre : casse, accents, chemins, identifiants, nombres."""
-    t = unicodedata.normalize("NFKD", texte.casefold()).encode("ascii", "ignore").decode("ascii")
+    t = _sans_accents(texte)
     for motif in (_CHEMIN, _HEXADECIMAL, _NOMBRE):
         t = motif.sub("#", t)
     return " ".join(m for m in _HORS_MOT.split(t) if m)
@@ -107,7 +137,8 @@ def _normaliser(texte: str) -> str:
 
 def empreinte_du_probleme(genre: str, outil: str, obtenu: str, resume: str = "") -> str:
     erreur = _normaliser(obtenu)
-    if len(erreur.split()) < MOTS_D_UNE_ERREUR:
+    # Une évolution n'a pas d'erreur : deux demandes peuvent partir du même constat.
+    if genre == EVOLUTION or len(erreur.split()) < MOTS_D_UNE_ERREUR:
         erreur = f"{erreur} | {_normaliser(resume)}"
     return empreinte(genre, outil.casefold(), erreur)
 
@@ -171,12 +202,11 @@ class RegistreDesSignalements:
             if fiche.empreinte == cle:
                 return fiche
         for fiche in fiches:
-            # Une fiche écartée ne reprend que la même erreur : un résumé proche
+            # Une fiche écartée ne reprend que la même erreur : un même résumé
             # ne doit pas faire taire un problème nouveau.
             if fiche.etat == ECARTEE or fiche.outil.casefold() != outil.casefold():
                 continue
-            # `sont_proches` ne lit que ce qui suit « : » (les titres d'« À valider ») ; ici, tout compte.
-            if sont_proches(fiche.resume.replace(" : ", " "), resume.replace(" : ", " ")):
+            if _memes_mots(fiche.resume, resume):
                 return fiche
         return None
 
@@ -199,7 +229,7 @@ class RegistreDesSignalements:
         if genre not in GENRES:
             raise ErreurDeSignalement(f"genre : {' ou '.join(GENRES)}")
         resume = _couper(" ".join(str(resume or "").split()), RESUME_MAX)
-        attendu, obtenu = _couper(attendu, TEXTE_MAX), _couper(obtenu, TEXTE_MAX)
+        attendu, obtenu, contexte = map(_couper_au_milieu, (attendu, obtenu, contexte))
         for nom, valeur in (("resume", resume), ("attendu", attendu), ("obtenu", obtenu)):
             if not valeur:
                 raise ErreurDeSignalement(f"{nom} requis")
@@ -213,7 +243,9 @@ class RegistreDesSignalements:
             "conversation": conversation,
             "commit": commit,
             "resume": resume,
+            "attendu": attendu,
             "obtenu": obtenu,
+            "contexte": contexte,
         }
         with self._verrou:
             fiche = self._deja_connue(genre, outil, resume, cle)
@@ -225,7 +257,7 @@ class RegistreDesSignalements:
                     resume=resume,
                     attendu=attendu,
                     obtenu=obtenu,
-                    contexte=_couper(contexte, TEXTE_MAX),
+                    contexte=contexte,
                     outil=outil,
                     empreinte=cle,
                     creee_le=quand,

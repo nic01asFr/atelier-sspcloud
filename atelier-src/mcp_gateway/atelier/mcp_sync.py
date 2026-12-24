@@ -1385,6 +1385,8 @@ def autoriser_d_avance_dans_les_reglages_du_dossier(
     tenus = {f"mcp__{n}" for n in connus | set(choisis)}
     permissions = donnees.get("permissions")
     permissions = dict(permissions) if isinstance(permissions, dict) else {}
+    if not isinstance(permissions.get("allow") or [], list):
+        return False
     actuels = [r for r in permissions.get("allow") or [] if isinstance(r, str)]
     # L'ordre déjà écrit est gardé : une liaison sans changement ne réécrit pas le fichier.
     nouveaux = list(dict.fromkeys([r for r in actuels if r not in tenus or r in voulus] + voulus))

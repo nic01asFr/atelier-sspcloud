@@ -300,7 +300,7 @@ d'action. La vérification a lieu dans `Catalogue.executer`, à chaque appel.
 La clé du propriétaire en HTTP compte comme un modèle pour les commandes réservées : seule la
 session de l'interface est « la personne ».
 
-**Le catalogue** (53 commandes ; `GET /v1/commandes` fait foi). Profil `code` : les 10 marquées
+**Le catalogue** (74 commandes ; `GET /v1/commandes` fait foi). Profil `code` : les 14 marquées
 « code » ; profil `assistant` : toutes les exposées.
 
 | Objet | Commande | Classe | Inverse | Code |

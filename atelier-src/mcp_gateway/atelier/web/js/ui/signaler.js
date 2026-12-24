@@ -73,12 +73,14 @@ export function signalementDepuis(data) {
  */
 export function champsDeLExamen(fiche) {
   const projets = [...new Set((fiche.occurrences || []).map((o) => o.projet).filter(Boolean))];
+  const autrement = [...new Set((fiche.occurrences || []).map((o) => o.resume))].filter((r) => r && r !== fiche.resume);
   const lignes = [
     ["Attendu", fiche.attendu],
     ["Ce qui se passe", fiche.obtenu],
     ["Contexte", fiche.contexte],
     ["Outil", fiche.outil],
     ["Vu dans", projets.join(", ")],
+    ...autrement.map((resume) => ["Aussi signalé ainsi", resume]),
   ];
   return [
     ...lignes.filter(([, texte]) => texte).map(([nom, texte]) => ({ type: "note", label: `${nom} : ${texte}` })),

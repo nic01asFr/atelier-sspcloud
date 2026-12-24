@@ -89,13 +89,29 @@ def test_un_secret_ne_reste_nulle_part(atelier: Any, cle_du_proprietaire: str) -
         atelier,
         "atelier_signaler",
         {**BUG, "resume": f"Refus avec {cle_du_proprietaire}", "obtenu": f"401 pour {cle_du_proprietaire}",
-         "contexte": cle_du_proprietaire, "outil": f"x {cle_du_proprietaire}"},
+         "contexte": cle_du_proprietaire, "outil": f"x {cle_du_proprietaire}", "projet": cle_du_proprietaire},
     )
     assert r.statut == FAIT, r.charge
     assert cle_du_proprietaire not in json.dumps(r.charge)
     assert cle_du_proprietaire not in _fichiers(atelier)[0].read_text(encoding="utf-8")
     journal = atelier.app.state.commandes.journal.dossier
     assert not [f for f in journal.glob("*.jsonl") if cle_du_proprietaire in f.read_text(encoding="utf-8")]
+
+
+def test_un_jeton_colle_en_ecartant_ne_reste_pas_au_journal(atelier: Any) -> None:
+    """Le journal ne connaît que les secrets de la personne ; un jeton venu d'ailleurs se reconnaît à sa forme."""
+    jeton = "ghp_" + "a1" * 20
+    ident = _executer(atelier, "atelier_signaler", BUG).charge["signalement"]
+    reponses = [
+        _executer(atelier, "atelier_signalement_ecarter", {"id": ident, "motif": f"voir {jeton}"}, contexte_interface()),
+        _executer(atelier, "atelier_signalement_ecarter", {"id": jeton, "motif": "m"}),
+        _executer(atelier, "atelier_signalement_rouvrir", {"id": jeton}),
+        _executer(atelier, "atelier_signalements", {"id": jeton}),
+    ]
+    assert [r.statut for r in reponses] == [FAIT, REFUSE, REFUSE, REFUSE]
+    assert jeton not in json.dumps([r.charge for r in reponses])
+    journal = atelier.app.state.commandes.journal.dossier
+    assert not [f for f in journal.glob("*.jsonl") if jeton in f.read_text(encoding="utf-8")]
 
 
 def test_un_secret_a_cheval_sur_la_coupe_est_retire_avant(atelier: Any, cle_du_proprietaire: str) -> None:
@@ -148,6 +164,8 @@ def test_une_commande_qui_plante_invite_a_signaler(atelier: Any) -> None:
     r = _executer(atelier, "atelier_essai_casse", {})
     assert r.statut == ERREUR and "atelier_signaler" in r.charge["a_signaler"]
     assert "atelier_essai_casse" in r.charge["a_signaler"]
+    # Un mauvais argument peut aussi faire planter une commande : l'agent regarde d'abord les siens.
+    assert "arguments" in r.charge["a_signaler"]
     assert "a_signaler" not in _executer(atelier, "atelier_essai_casse", {"refuser": True}).charge
 
 

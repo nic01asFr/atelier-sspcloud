@@ -450,13 +450,12 @@ class Catalogue:
         inverse = None
         if effet is not None and commande.inverse and effet.inverse_arguments is not None:
             inverse = {"commande": commande.inverse, "arguments": effet.inverse_arguments}
+        notes = commande.arguments_au_journal(arguments) if commande.arguments_au_journal else arguments
         action: dict[str, Any] = {
             "commande": commande.nom,
             "classe": classe,
             "origine": ctx.origine,
-            "arguments": (
-                commande.arguments_au_journal(arguments) if commande.arguments_au_journal else arguments
-            ),
+            "arguments": notes,
             "avant": effet.avant if effet else None,
             "apres": effet.apres if effet else None,
             "inverse": inverse,
@@ -473,7 +472,7 @@ class Catalogue:
                     acteur=ctx.acteur,
                     objet={
                         "type": commande.objet,
-                        "id": (effet.objet_id if effet and effet.objet_id else _objet_devine(arguments)),
+                        "id": (effet.objet_id if effet and effet.objet_id else _objet_devine({**arguments, **notes})),
                     },
                     action=action,
                     resultat=resultat,
@@ -617,7 +616,7 @@ class Catalogue:
             charge = {"erreur": motif}
             if nom != SIGNALER and self.commande(SIGNALER) is not None:
                 charge["a_signaler"] = (
-                    "L'Atelier a planté, ce n'est pas ta faute : signale-le avec "
+                    "Erreur imprévue de l'Atelier. Vérifie tes arguments ; s'ils sont bons, signale-la avec "
                     f"{SIGNALER} (genre bug, outil {nom}), puis continue autrement."
                 )
             return Reponse(ERREUR, charge, identifiant)

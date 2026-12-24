@@ -1152,6 +1152,9 @@ button:disabled {
 
 .modal-note {
   margin: 0 0 0.6rem;
+  /* Une note peut porter un message d'erreur : ses retours à la ligne, sans débordement. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: var(--t-base);
   line-height: 1.45;
   color: var(--text);

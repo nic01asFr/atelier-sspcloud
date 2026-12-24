@@ -469,6 +469,18 @@ def test_un_projet_qui_herite_du_pool_n_autorise_rien_d_avance(atelier: Any) -> 
     assert [r for r in _autorises(projet) if r.startswith("mcp__")] == ["mcp__atelier__atelier_signaler"]
 
 
+def test_des_accords_mal_ecrits_ne_sont_pas_reecrits(atelier: Any) -> None:
+    """`allow` en texte au lieu d'une liste : le lire lettre à lettre abîmerait le fichier de la personne."""
+    from mcp_gateway.atelier.mcp_sync import lier_le_projet
+
+    projet = _projet(atelier, "bati")
+    fichier = projet / ".claude" / "settings.local.json"
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    fichier.write_text(json.dumps({"permissions": {"allow": "Bash(ls:*)"}}), encoding="utf-8")
+    lier_le_projet(atelier.app.state.settings, projet)
+    assert json.loads(fichier.read_text(encoding="utf-8"))["permissions"]["allow"] == "Bash(ls:*)"
+
+
 def test_signaler_est_accorde_d_avance_dans_tout_projet(atelier: Any) -> None:
     """Un accord que personne ne donnerait : l'agent tairait le défaut. La règle ne porte que cet outil."""
     from mcp_gateway.atelier.mcp_sync import REGLE_DE_SIGNALER, lier_le_projet

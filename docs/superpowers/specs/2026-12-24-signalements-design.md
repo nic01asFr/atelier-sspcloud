@@ -69,7 +69,7 @@ A a été décrite à Nicolas et retenue le 24/12, avec le départ automatique d
 ### 4.2 Regrouper
 
 Une fiche par problème, `~/work/.atelier-etat/signalements/sg-<date>-<hex>.json`, écrite de façon atomique. Même genre et
-même empreinte (outil et message d'erreur normalisé), ou résumés proches : une occurrence de plus, pas une fiche de plus.
+même empreinte (outil et message d'erreur normalisé), ou résumé fait des mêmes mots (un seul mot différent fait deux fiches) : une occurrence de plus, pas une fiche de plus.
 Le tri regroupe ce que le code n'a pas vu.
 
 ### 4.3 Trier : agent « Tri des signalements »

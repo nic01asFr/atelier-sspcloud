@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -72,7 +73,42 @@ def test_un_bug_et_une_evolution_ne_se_melangent_pas(registre: RegistreDesSignal
 def test_un_texte_trop_long_est_coupe_pas_refuse(registre: RegistreDesSignalements) -> None:
     fiche, _ = _bug(registre, resume="mot " * 500, obtenu="Traceback " * 5000)
     assert len(fiche.resume) <= 201 and fiche.resume.endswith("…")
-    assert len(fiche.obtenu) <= 2001 and fiche.obtenu.endswith("…")
+    assert len(fiche.obtenu) <= 2010 and "[…]" in fiche.obtenu
+
+
+def test_une_longue_trace_garde_son_erreur_qui_est_a_la_fin(registre: RegistreDesSignalements) -> None:
+    trace = 'Traceback (most recent call last):\n' + '  File "a.py", line 12, in f\n    appel()\n' * 200
+    fiche, _ = _bug(registre, obtenu=trace + "KeyError: 'projet'")
+    assert fiche.obtenu.startswith("Traceback") and fiche.obtenu.endswith("KeyError: 'projet'")
+    assert _bug(registre, resume="Autre chose casse ici", obtenu=trace + "ZeroDivisionError: division by zero")[1]
+
+
+@pytest.mark.parametrize(
+    "genre, un, deux",
+    [
+        ("evolution", "Pouvoir exporter un projet en zip", "Pouvoir exporter un projet en pdf"),
+        ("bug", "Le panneau reste vide après redémarrage", "Le panneau reste noir après redémarrage"),
+        ("bug", "Le port 8787 ne répond pas", "Le port 8788 ne répond pas"),
+    ],
+)
+def test_un_seul_mot_different_fait_deux_fiches(registre: RegistreDesSignalements, genre: str, un: str, deux: str) -> None:
+    """Une fiche de trop se regroupe au tri ; une demande fondue dans une autre est perdue."""
+    _bug(registre, genre=genre, resume=un, obtenu=f"premier constat pour {un}", outil="")
+    assert _bug(registre, genre=genre, resume=deux, obtenu="second constat sans aucun rapport", outil="")[1]
+
+
+def test_deux_evolutions_au_meme_constat_restent_deux(registre: RegistreDesSignalements) -> None:
+    constat = "aujourd'hui il faut tout faire à la main"
+    _bug(registre, genre="evolution", resume="Trier les créations", obtenu=constat, outil="")
+    assert _bug(registre, genre="evolution", resume="Dupliquer un projet", obtenu=constat, outil="")[1]
+
+
+def test_une_occurrence_garde_tous_ses_mots(registre: RegistreDesSignalements) -> None:
+    _bug(registre)
+    fiche, neuve = _bug(registre, resume="Dit autrement", attendu="autre attente", contexte="autre contexte")
+    assert not neuve
+    derniere = fiche.occurrences[-1]
+    assert (derniere["resume"], derniere["attendu"], derniere["contexte"]) == ("Dit autrement", "autre attente", "autre contexte")
 
 
 @pytest.mark.parametrize("champs", [{"genre": "panne"}, {"resume": "  "}, {"attendu": ""}, {"obtenu": "\n"}])
@@ -82,9 +118,11 @@ def test_un_genre_inconnu_ou_un_texte_vide_est_refuse(registre: RegistreDesSigna
     assert registre.lister() == []
 
 
-@pytest.mark.parametrize("contenu", ["{", "[]", '{"id": "sg-20261224-00000000"}', '{"occurrences": 3}'])
-def test_un_fichier_abime_n_empeche_rien(registre: RegistreDesSignalements, contenu: str) -> None:
+@pytest.mark.parametrize("contenu", ["{", "[]", '{"id": "sg-20261224-00000000"}', '{"occurrences": 3}', None])
+def test_un_fichier_abime_n_empeche_rien(registre: RegistreDesSignalements, contenu: str | None) -> None:
     fiche, _ = _bug(registre)
+    if contenu is None:  # une fiche entière, dont seule une occurrence n'en est pas une
+        contenu = json.dumps({**fiche.to_dict(), "id": "sg-20261224-00000000", "occurrences": ["x"]})
     (registre.dossier / "sg-20261224-00000000.json").write_text(contenu, encoding="utf-8")
     assert [f.id for f in registre.lister()] == [fiche.id]
     assert registre.lire("sg-20261224-00000000") is None

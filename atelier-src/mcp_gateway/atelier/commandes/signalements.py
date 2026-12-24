@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp_gateway.atelier.commandes.catalogue import FAIT, SIGNALER, Catalogue
+from mcp_gateway.atelier.commandes.catalogue import SIGNALER, Catalogue
 from mcp_gateway.atelier.commandes.journal import maintenant
 from mcp_gateway.atelier.commandes.modele import LECTURE, REVERSIBLE, Commande, Contexte, Effet, Refus
 from mcp_gateway.atelier.commandes.profils import fiche_de_la_conversation
@@ -79,13 +79,17 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
     registre = RegistreDesSignalements(dossier_des_signalements(s.settings.work_dir))
     s.signalements = registre
 
+    # Les signalements acceptés aujourd'hui, par acteur. En mémoire : relire le journal du mois à chaque appel
+    # retiendrait tout le service. Un redémarrage remet le compte à zéro, ce qu'un garde-fou supporte.
+    faits: dict[str, int] = {}
+    jour = {"courant": ""}
+
     def _verifier_le_quota(ctx: Contexte) -> None:
-        if ctx.est_la_personne:
-            return
-        du_jour = catalogue.journal.lire(
-            commande=SIGNALER, acteur=ctx.acteur, depuis=maintenant()[:10], limite=1000
-        )
-        if sum(1 for e in du_jour if e.get("resultat") == FAIT) >= PAR_JOUR:
+        aujourd_hui = maintenant()[:10]
+        if jour["courant"] != aujourd_hui:
+            jour["courant"] = aujourd_hui
+            faits.clear()
+        if not ctx.est_la_personne and faits.get(ctx.acteur, 0) >= PAR_JOUR:
             raise Refus(
                 f"{PAR_JOUR} signalements par jour et par conversation : la limite est atteinte. "
                 "Reprends ton travail et dis le reste à la personne dans ta réponse."
@@ -94,7 +98,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
     def _origine(ctx: Contexte, args: dict[str, Any]) -> tuple[str, str]:
         """(conversation, projet) : le projet dit, déjà cadré par le profil, sinon celui de la conversation."""
         conversation = ctx.acteur.removeprefix("conversation:") if ctx.acteur.startswith("conversation:") else ""
-        projet = _texte(args, "projet").strip()[:120]
+        projet = filtre_pour(s.settings).texte(_texte(args, "projet")).strip()[:120]
         if not projet and conversation:
             projet = str(getattr(fiche_de_la_conversation(s.store, conversation), "slug", "") or "")
         return conversation, projet
@@ -119,6 +123,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             )
         except ErreurDeSignalement as exc:
             raise Refus(str(exc)) from exc
+        faits[ctx.acteur] = faits.get(ctx.acteur, 0) + 1
         charge: dict[str, Any] = {
             "signalement": fiche.id,
             "deja_connu": not neuve,
@@ -138,13 +143,17 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             inverse_arguments={"id": fiche.id, "motif": "retiré par son auteur"} if neuve else None,
         )
 
+    def _identifiant(args: dict[str, Any]) -> str:
+        """L'identifiant demandé, sans secret : un refus le répète."""
+        return filtre_pour(s.settings).texte(_texte(args, "id")).strip()[:60]
+
     def lire(ctx: Contexte, args: dict[str, Any]) -> Effet:
         del ctx
-        ident = _texte(args, "id").strip()
+        ident = _identifiant(args)
         if ident:
             fiche = registre.lire(ident)
             if fiche is None:
-                raise Refus(f"signalement inconnu : {ident[:60]}")
+                raise Refus(f"signalement inconnu : {ident}")
             return Effet(charge={"signalement": fiche.to_dict()}, objet_id=fiche.id)
         etat = _texte(args, "etat").strip() or NOUVELLE
         genre = _texte(args, "genre").strip()
@@ -158,7 +167,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
     def _changer(etat: str, titre: str) -> Any:
         def executer(ctx: Contexte, args: dict[str, Any]) -> Effet:
             del ctx
-            ident = _texte(args, "id").strip()
+            ident = _identifiant(args)
             avant = registre.lire(ident)
             motif = filtre_pour(s.settings).texte(_texte(args, "motif"))
             try:
@@ -180,6 +189,12 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             )
 
         return executer
+
+    def _au_journal(args: dict[str, Any]) -> dict[str, Any]:
+        """Le journal retire les secrets de la personne ; ici, aussi ce qui a la forme d'un jeton."""
+        return filtre_pour(s.settings).nettoyer(
+            {nom: args[nom] for nom in ("id", "motif", "etat", "genre") if args.get(nom)}
+        )
 
     identifiant = {"type": "string", "description": "L'identifiant du signalement (sg-…)."}
     catalogue.ajouter(
@@ -233,6 +248,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             classe=LECTURE,
             regles=["lecture seule"],
             executer=lire,
+            arguments_au_journal=_au_journal,
             schema={
                 "type": "object",
                 "properties": {
@@ -252,6 +268,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             inverse=ROUVRIR,
             regles=["la fiche reste sur le volume ; la même erreur resignalée y est comptée sans la rouvrir"],
             executer=_changer(ECARTEE, "Signalement écarté"),
+            arguments_au_journal=_au_journal,
             schema={
                 "type": "object",
                 "properties": {"id": identifiant, "motif": {"type": "string", "description": "Pourquoi, en une phrase."}},
@@ -267,6 +284,7 @@ def inscrire_les_signalements(app: Any, catalogue: Catalogue) -> None:
             classe=REVERSIBLE,
             inverse=ECARTER,
             executer=_changer(NOUVELLE, "Signalement rouvert"),
+            arguments_au_journal=_au_journal,
             schema={"type": "object", "properties": {"id": identifiant}, "required": ["id"]},
         )
     )

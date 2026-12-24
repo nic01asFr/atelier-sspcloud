@@ -21,5 +21,11 @@ egal(
   "les champs exigés sont ceux de la commande",
 );
 egal(champsDeLExamen({}).map((c) => c.name), ["motif"], "une fiche presque vide se lit, et écarter demande un motif");
+const fiche = { resume: "Vide", obtenu: "Erreur 502", occurrences: [{ resume: "Vide" }, { resume: "Rien ne s'affiche" }, { resume: "Rien ne s'affiche" }] };
+egal(
+  champsDeLExamen(fiche).filter((c) => String(c.label).startsWith("Aussi signalé")).map((c) => c.label),
+  ["Aussi signalé ainsi : Rien ne s'affiche"],
+  "les autres façons de le dire se lisent avant d'écarter, une fois chacune",
+);
 
 bilan("signaler");

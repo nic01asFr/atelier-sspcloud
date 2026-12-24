@@ -49,7 +49,7 @@
 - `RegistreDesSignalements(dossier: Path)` : `signaler(*, genre, resume, attendu, obtenu, contexte="", outil="", bloquant=False, acteur="", projet="", conversation="", commit="") -> tuple[Fiche, bool]` (vrai si la fiche est neuve) ; `lire(id) -> Fiche | None` ; `lister(*, etat="", genre="") -> list[Fiche]` (bloquantes d'abord, puis plus récentes) ; `ecarter(id, motif) -> Fiche` ; `rouvrir(id) -> Fiche`
 - `empreinte_du_probleme(genre, outil, obtenu) -> str` ; `dossier_des_signalements(work_dir) -> Path` ; `commit_en_service() -> str` (`ATELIER_COMMIT`, sinon `/opt/atelier/VERSION`, sinon vide)
 
-Règles : l'empreinte ignore casse, accents, nombres, identifiants hexadécimaux et chemins. Regroupement : même genre, et (même empreinte, ou bien fiche non écartée, même outil, et `sont_proches` de `a_valider.py` sur les résumés). Une fiche écartée ne reprend que la même empreinte et reste écartée. Bornes : résumé 200, autres textes 2000, coupés avec « … ». Vingt occurrences détaillées gardées, `total` compte tout. `signaler`, `ecarter` et `rouvrir` sous un seul verrou.
+Règles : l'empreinte ignore casse, accents, nombres, identifiants hexadécimaux et chemins. Regroupement : même genre, et (même empreinte, ou bien fiche non écartée, même outil, et résumés faits des mêmes mots ; `sont_proches` de `a_valider.py`, prévu d'abord, fondait « exporter en zip » et « exporter en pdf »). Une fiche écartée ne reprend que la même empreinte et reste écartée. Bornes : résumé 200, autres textes 2000, coupés avec « … ». Vingt occurrences détaillées gardées, `total` compte tout. `signaler`, `ecarter` et `rouvrir` sous un seul verrou.
 
 - [ ] **Step 1: Tests**
 
@@ -60,7 +60,7 @@ def test_la_meme_erreur_au_detail_pres_compte_une_occurrence(registre):
 def test_des_resumes_proches_sur_le_meme_outil_se_regroupent(registre)
 def test_deux_outils_differents_font_deux_fiches(registre)    # même résumé, outil différent
 def test_un_bug_et_une_evolution_ne_se_melangent_pas(registre)
-def test_un_texte_trop_long_est_coupe_pas_refuse(registre)    # 50 000 caractères : len <= 2001, finit par "…"
+def test_un_texte_trop_long_est_coupe_pas_refuse(registre)    # 50 000 caractères : len <= 2010, coupé au milieu, la fin (l'erreur) est gardée
 def test_un_genre_inconnu_ou_un_texte_vide_est_refuse(registre)
 def test_un_fichier_abime_n_empeche_rien(registre)            # sg-…json = "{" : lister() rend les autres, signaler() marche
 def test_une_fiche_ecartee_ne_reprend_que_la_meme_erreur(registre)
