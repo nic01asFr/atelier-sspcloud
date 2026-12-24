@@ -79,18 +79,35 @@ Le tri regroupe ce que le code n'a pas vu.
   `atelier_signalement_trier` (rendre un verdict). Ni écriture, ni terminal, donc pas de branche.
 - **Verdict** : défaut de l'Atelier, erreur du modèle, service externe, doublon ou évolution ; cause probable, fichiers
   cités, gravité, contournement. Le code refuse un verdict « défaut » qui ne cite aucun fichier existant.
+- **Scénario** : pour un bug, le tri rend aussi une suite d'appels aux commandes de l'Atelier et le résultat attendu.
+  C'est une donnée, pas du code : l'agent n'exécute rien.
+
+### 4.3 bis. Reproduire, par le code : l'Atelier candidat
+
+L'Atelier démarre une seconde instance de lui-même, isolée : dossier de travail et profil jetables, port libre,
+environnement sans secret, `--fake` (aucun modèle appelé). Il y joue le scénario puis l'arrête. Le problème apparaît
+sur la version en service : le bug est **reproduit**. Sinon la fiche passe « à décider ».
+
+Éprouvé le 24/12 sur un poste Windows : prête en 3 à 11 s, page et 70 commandes servies, un projet créé, un refus rendu,
+profil réel intact. **À vérifier dans le pod** : mémoire disponible et durée.
+
+Hors de portée : ce qui dépend d'un vrai modèle, de wikichat, d'un connecteur, ou de l'écran seul.
 
 ### 4.4 Corriger : agent « Correction de l'Atelier »
 
-- **Départ sans accord** si toutes ces conditions tiennent, vérifiées par le code : bug, verdict « défaut de l'Atelier »,
+- **Départ sans accord** si toutes ces conditions tiennent, vérifiées par le code : bug **reproduit** (§ 4.3 bis),
   aucun fichier cité en zone protégée, agent activé, budget du jour non épuisé (deux), aucune autre copie ouverte.
   Sinon la fiche attend, et le code réessaie à la fin du lancement suivant et chaque nuit.
 - **Avant** : le clone est mis à jour par avance rapide seulement ; s'il est modifié ou a divergé, rien ne part et le suivi le dit.
 - **Travail** : une branche `agent/sg-…`, d'abord un test qui échoue, puis la correction.
 - **Droits** : lire et écrire dans la copie, `git add`, `commit`, `status`, `diff`, et `pytest`. Pas de terminal libre.
-- **Épreuve, par le code et non par l'agent** : les tests ajoutés ou modifiés sont joués sur la base, où ils doivent
-  échouer, puis sur la branche, où ils doivent passer. Environnement sans secret, dix minutes au plus.
-- **Sans cette preuve**, le bug n'est pas tenu pour reproduit : la fiche passe « à décider », sans seconde tentative automatique.
+- **Épreuve, par le code et non par l'agent**, dans un environnement sans secret. Quatre contrôles :
+  1. le scénario échoue sur la base et passe sur la branche, chacune dans son Atelier candidat ;
+  2. les tests ajoutés ou modifiés échouent sur la base et passent sur la branche ;
+  3. la suite entière, découpée en parts jouées en parallèle, n'a aucun échec que la base n'a pas ;
+  4. aucun test n'est retiré ni ignoré, et aucun fichier protégé n'est touché.
+- **Un contrôle manqué** : la fiche passe « à décider » avec le motif, sans seconde tentative automatique. Seule une
+  correction validée arrive comme telle dans « À valider ».
 
 ### 4.5 Relire et livrer
 
@@ -101,7 +118,8 @@ d'un projet.
 
 ### 4.6 Répondre et suivre
 
-- Au démarrage, une fiche dont le commit est contenu dans `/opt/atelier/VERSION` passe « en service ».
+- Au démarrage, une fiche dont le commit est contenu dans `/opt/atelier/VERSION` passe « en service », après que son
+  scénario a été rejoué avec succès sur cette version. S'il échoue, elle se rouvre.
 - L'auteur est prévenu par un message direct wikichat, une fois par changement utile (contournement, écartée, en
   service). Un agent absent n'est pas réveillé : la réponse reste sur la fiche.
 - Un signalement identique venu d'un commit qui **contient** la correction rouvre la fiche. Venu d'un commit antérieur,
@@ -129,11 +147,11 @@ désactivés. Leur modèle doit être nommé et servi par SSPCloud ou Albert : u
   [`profils-mesures-p0.md`](../../vision/profils-mesures-p0.md) § 2). D'où son activation par la personne seule.
 - **Le modèle peut mal trier.** Le code vérifie que les fichiers cités existent, pas que la cause est juste. L'épreuve
   arrête une mauvaise correction, au prix d'un lancement.
-- **L'épreuve ne joue que les tests Python touchés** ; la suite entière reste à la CI de la PR. Un bug d'interface sans
-  test Python finit « à décider ».
+- **L'épreuve ne couvre pas tout** : un bug d'écran, de modèle ou de connecteur n'a pas de scénario et finit « à
+  décider ». La CI de la PR rejoue la suite entière sous Linux et fait foi.
 - **Durabilité** : les fiches vivent sur le volume, comme « À valider ». Aucune sauvegarde automatique n'existe
   aujourd'hui ; elles ne survivent à un effacement que si `.atelier-etat` est dans la sauvegarde faite à la main.
-- **À vérifier sur le pod réinstallé** : `pip install --target` de `pytest`, l'accès au réseau de pip, la livraison du message wikichat.
+- **À vérifier sur le pod réinstallé** : mémoire et durée de l'Atelier candidat et de la suite entière, `pip install --target` de `pytest`, l'accès au réseau de pip, la livraison du message wikichat.
 
 ## 7. Lots
 
@@ -141,7 +159,7 @@ désactivés. Leur modèle doit être nommé et servi par SSPCloud ou Albert : u
 |---|---|---|---|
 | 1 | signaler, fiches, regroupement, accord d'avance, suivi et bouton | oui : plus rien ne se perd | `profils.py` et son test |
 | 2 | commandes du projet de l'Atelier, agent de tri, refus à vide, pas de branche en lecture seule | oui : fiches triées | `profils.py` |
-| 3 | départ de la correction, mise à jour du clone, épreuve, publication | oui | non |
+| 3 | Atelier candidat, départ de la correction, mise à jour du clone, épreuve, publication | oui | non |
 | 4 | réponse à l'auteur, « en service », réouverture | oui | non |
 
 **Préalable** : un seul projet de l'Atelier. À la réinstallation, cloner le dépôt sous le nom `atelier`, déjà réservé
