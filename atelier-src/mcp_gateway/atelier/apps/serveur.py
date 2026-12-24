@@ -458,7 +458,7 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             return vers_l_entree(request)
         valeur = jeton_de(vue)
         if valeur is None:
-            return Response(_page("Service indisponible", "Le jeton de ce service est introuvable."), 502,
+            return Response(_page("Jeton manquant", bx.geste_pour_le_jeton(vue)), 502,
                             media_type="text/html; charset=utf-8")
         refus = px.refus_meme_site(request.method, request.headers, service.origine)
         if refus:

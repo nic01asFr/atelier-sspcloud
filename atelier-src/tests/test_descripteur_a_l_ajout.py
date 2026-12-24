@@ -102,6 +102,16 @@ def test_la_proposition_dit_le_secret_a_creer_et_son_contenu(atelier: Any, servi
     assert "http://ue-desktop:8080" in texte
 
 
+def test_une_vue_au_meme_endroit_ne_demande_aucun_secret_de_plus(atelier: Any, service: dict[str, Any]) -> None:
+    service["reponse"] = {"vues": [{"nom": "page", "genre": "application", "titre": "Dessin", "port": 8000, "jeton": {}}]}
+    _ajouter(atelier, {"nom": "dessin", "url": "http://dessin:8000/mcp"})
+    (p,) = _propositions(atelier)
+    assert p.detail["secrets"] == []
+    assert p.detail["jeton_du_connecteur"] == ["page"]
+    assert "Accorder un secret" in p.resume
+    assert "dessin-page" not in f"{p.resume} {p.detail}"
+
+
 def test_la_reponse_de_l_ajout_dit_qu_une_proposition_attend(atelier: Any, service: dict[str, Any]) -> None:
     fait = _ajouter(atelier, {"nom": "unreal", "url": URL})
     assert fait.charge["proposition"] == _propositions(atelier)[0].id

@@ -556,6 +556,20 @@ class Bureaux:
         )
 
 
+def geste_pour_le_jeton(vue: VueService) -> str:
+    """Ce que la personne peut faire quand le jeton de cette vue manque : un geste et un nom, jamais une valeur."""
+    if vue.jeton is not None and vue.jeton.depuis == "entete":
+        return (
+            f"Le connecteur {vue.connecteur} n'a pas encore son jeton, que cette vue réutilise. "
+            "Donnez-le-lui dans l'Atelier : Connecteurs, « Accorder un secret »."
+        )
+    nom = vue.jeton.source if vue.jeton is not None else ""
+    return (
+        f"Le secret « {nom} » est introuvable ou illisible. Créez-le dans l'Atelier : "
+        "Réglages, « Secrets », pour « Bureaux et applications »."
+    )
+
+
 def jeton_de_l_entree(
     entree: dict[str, Any],
     jeton: Jeton,
@@ -597,6 +611,7 @@ __all__ = [
     "VueService",
     "caviarder",
     "entetes_sans_jeton",
+    "geste_pour_le_jeton",
     "jeton_de_l_entree",
     "lire_vue",
     "motifs_du_jeton",
