@@ -13,6 +13,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un panneau à votre largeur** : la poignée entre le fil et le panneau le règle, à la souris ou au clavier, et l'Atelier
+  s'en souvient sur cet appareil. Un bouton l'affiche en pleine largeur. Les gestes de la page tiennent dans la rangée
+  des onglets, pour laisser plus de place à la page.
+- **« Demander un changement » sur la page affichée** : votre message s'ouvre avec la création déjà citée. Ce que vous
+  aviez commencé à écrire reste, et rien ne part sans vous.
+
 - **Un onglet « En cours » dans le panneau** : ce que fait l'agent de la conversation, sans remonter le fil. L'étape et
   sa durée, son plan, les fichiers qu'il écrit (« Montrer » ouvre une création), vos messages en attente, et les accords
   à donner. On l'arrête d'ici. Au repos, l'onglet garde le bilan du dernier tour. Il remplace l'onglet « Agents » :

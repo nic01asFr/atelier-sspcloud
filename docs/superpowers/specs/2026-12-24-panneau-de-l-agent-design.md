@@ -8,6 +8,16 @@ Approuvé par Nicolas le 24/12/2026, en trois PR, dans cet ordre. Chacune sert s
 3. **Désigner un endroit dans la page affichée** pour demander un changement dessus. À concevoir : cela ajoute un script
    aux pages servies.
 
+## 2. La disposition
+
+- **Largeur** : une poignée (`role="separator"`) dans sa propre bande, pour ne couvrir ni la barre de défilement du fil ni
+  la page. De 25 à 75 % de l'écran ; le fil garde toujours sa largeur minimale. Sa bande fait 12 px : sous le plancher de
+  44 px, compensé par le clavier et par « Pleine largeur ».
+- **Pleine largeur** : le panneau passe par-dessus. Le fil garde sa mise en page et l'endroit où il était défilé, et ne se
+  parcourt plus au clavier tant qu'il est couvert. Elle ne survit ni à un repli, ni à un changement de conversation.
+- **« Demander un changement »** : « Dans la création « Titre » (artifacts/nom/) : », à la suite de ce qui est déjà écrit.
+  Rien n'est envoyé. Au téléphone, le panneau se replie pour laisser écrire.
+
 ## 1. L'onglet « En cours »
 
 **Pourquoi.** L'étape, le plan, les fichiers et les messages en attente sont dispersés dans un fil qui défile. L'onglet

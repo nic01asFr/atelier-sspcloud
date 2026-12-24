@@ -558,6 +558,12 @@ redessine). Une vue est épinglée à la conversation (`~/work/panneau/<conversa
 - Un flux vivant (bureau, navigateur) ne s'ouvre que sur un geste ou un événement de navigation,
   n'est jamais épinglé, et s'arrête quand son onglet est masqué.
 
+**La disposition** : la poignée du panneau règle sa largeur (souris, doigt, ou flèches ; Entrée ou un double
+clic rend celle d'origine), retenue sur l'appareil. « Pleine largeur » couvre le fil sans le déplacer. Les
+gestes de la page sont des icônes dans la rangée des onglets ; ils passent dessous quand le panneau est étroit.
+« Demander un changement » cite la création dans le message, sans l'envoyer ; il n'existe pas pour un service
+ni pour le navigateur de l'agent.
+
 **L'onglet « En cours »** : l'agent de la conversation, dès son premier tour. En tête, l'étape, la durée et
 « Arrêter » ; puis les accords attendus, le plan, les fichiers écrits, les messages en attente ; en bas,
 l'équipe : sous-agents de Claude Code et agents lancés (`atelier_lancer_agent`). Au repos, le bilan du
@@ -567,7 +573,7 @@ lisent dans le fil. La règle de qui répond ne change pas : l'agent pilote dans
 Un sous-agent de Claude Code ne s'arrête pas d'ici : il faut passer par l'agent qui l'a appelé.
 Routes : `GET /v1/sessions/{id}/equipe` et `…/equipe/{agent}/fil`.
 
-**Code** : `atelier/panneau.py`, `web/js/views/panneau.js` ; pour « En cours »,
+**Code** : `atelier/panneau.py`, `web/js/views/panneau.js`, `web/js/controllers/largeur-panneau.js` ; pour « En cours »,
 `web/js/ui/lecture-du-tour.js`, `web/js/views/tour.js`, et pour l'équipe `atelier/equipe.py`,
 `web/js/views/equipe.js`. **Doc** : [`vision/panneau.md`](vision/panneau.md).
 
