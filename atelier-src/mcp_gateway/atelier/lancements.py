@@ -601,15 +601,17 @@ class Lanceur:
         ]
         return sortie[: max(1, min(limite, 500))]
 
+    def racine_du_projet(self, lancement: Lancement) -> Path:
+        """Le dossier où le lanceur peut autoriser (`perimetre_du_lanceur`)."""
+        if lancement.projet == self.settings.assistant_slug:
+            return Path(self.settings.assistant_root)
+        return Path(self.settings.projects_dir) / lancement.projet
+
     def demandes_en_attente(self, lancement: Lancement) -> list[dict[str, Any]]:
         """Ce que l'agent supervisé attend : de quoi décider, et si le lanceur le peut."""
         from mcp_gateway.atelier.perimetre_du_lanceur import hors_perimetre, resume_de_la_demande
 
-        racine = (
-            Path(self.settings.assistant_root)
-            if lancement.projet == self.settings.assistant_slug
-            else Path(self.settings.projects_dir) / lancement.projet
-        )
+        racine = self.racine_du_projet(lancement)
         from mcp_gateway.atelier.outils_conversation import DELEGUE_DE_LA_PERSONNE
 
         delegue = bool(DELEGUE_DE_LA_PERSONNE.get())

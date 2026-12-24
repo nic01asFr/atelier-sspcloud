@@ -185,6 +185,30 @@ def bilan_du_result(obj: dict[str, Any]) -> dict[str, Any]:
     return bilan
 
 
+def _signe_d_un_sous_agent(session_id: str, genre: str, obj: dict[str, Any]) -> list[AtelierEvent]:
+    """La ligne d'un sous-agent : un signe qu'il travaille, jamais une parole du fil.
+
+    Le CLI mêle à son flux les lignes des sous-agents, marquées de l'appel qui
+    les a fait naître. Lues comme les autres, leurs paroles s'affichaient comme
+    celles de l'agent principal, et entraient dans la réponse du tour. Leur
+    contenu se lit dans leur propre fil (`equipe.py`).
+    """
+    if genre not in ("assistant", "user"):
+        return []
+    qui = str(obj.get("subagent_type") or "sous-agent")
+    quoi = str(obj.get("task_description") or "")
+    return [
+        AtelierEvent(
+            kind="systeme",
+            session_id=session_id,
+            cause="sous_agent",
+            text=f"{qui} : {quoi}" if quoi else qui,
+            tool_id=str(obj["parent_tool_use_id"]),
+            raw_type=genre,
+        )
+    ]
+
+
 def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
     """Convertit une ligne stream-json CLI en événements typés."""
     line = line.strip()
@@ -198,6 +222,8 @@ def parse_stream_json_line(session_id: str, line: str) -> list[AtelierEvent]:
         return []
 
     t = obj.get("type") or ""
+    if obj.get("parent_tool_use_id"):
+        return _identifier(obj, _signe_d_un_sous_agent(session_id, t, obj))
     events: list[AtelierEvent] = []
 
     if t == "assistant":

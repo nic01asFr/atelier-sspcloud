@@ -4,6 +4,19 @@
 25/09/2026. Suit le format de `docs/vision/cadre.md`. **Proposition, à
 valider.** Aucun code n'a été modifié pour l'écrire.
 
+## État (24/12/2026, branche `section-agents-lot-1`) : l'onglet « Agents »
+
+Un agent qui en mobilise d'autres : la personne voit l'équipe et répond à ses demandes au même endroit. Une seule source,
+`equipe.py`, sert l'écran aujourd'hui, et l'agent pilote au lot 2.
+
+- **Sources, déjà écrites par d'autres** : le CLI tient `<conversation>/subagents/agent-<id>.jsonl` et sa fiche
+  `.meta.json` ; les lancements tiennent la leur ; les demandes sont celles du registre des décisions. Rien n'est ajouté.
+- **De qui vient une demande** : le CLI ne le dit pas. On cherche son `tool_use_id` dans les fils des sous-agents.
+- **Le fil** : une ligne marquée `parent_tool_use_id` n'est plus une parole. En direct elle devient un signal
+  (`systeme`, cause `sous_agent`) ; relue, elle est écartée (`journal.est_d_un_sous_agent`).
+- **Lots suivants** : 2, un outil et des hooks pour l'agent pilote (sous-agent fini sans réponse, en échec, muet, ou qui
+  attend) ; 3, le plan et les messages entre agents.
+
 ## État (19/12/2026, branche `descripteur-de-service`) : le service se décrit lui-même
 
 Poser la clé `atelier` à la main (adresse amont, nom de secret) est un geste réservé à la personne, parce qu'elle contient une adresse interne et la référence d'un secret. Pour que ce ne soit plus à faire pour chaque service, un connecteur peut **publier ses vues** à `/.well-known/atelier-service.json` de son adresse :
