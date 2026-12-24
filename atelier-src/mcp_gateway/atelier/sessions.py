@@ -1536,6 +1536,17 @@ class SessionStore:
             with self._verrou_des_tours:
                 self._reservees.discard(session_id)
 
+    def attendre_la_fin_du_tour(self, session_id: str, delai_s: float) -> bool:
+        """Vrai dès que la conversation ne joue plus de tour ; faux si `delai_s` passe avant."""
+        limite = time.monotonic() + delai_s
+        while True:
+            with self._verrou_des_tours:
+                if session_id not in self._reservees:
+                    return True
+            if time.monotonic() >= limite:
+                return False
+            time.sleep(0.05)
+
     def _ecrire_le_sort_du_tour(self, rec: SessionRecord) -> None:
         """Écrit ce que le tour a décidé — et rien d'autre.
 
