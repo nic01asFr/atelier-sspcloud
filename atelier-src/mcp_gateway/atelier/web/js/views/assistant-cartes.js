@@ -76,6 +76,8 @@ const LIBELLES_D_APERCU = {
 
 // Les champs d'un aperçu qu'on montre, dans cet ordre, s'ils sont simples.
 const CHAMPS_D_APERCU = [
+  ["action", "Action"],
+  ["portee", "Portée"],
   ["projet", "Projet"],
   ["nom", "Nom"],
   ["duree_s", "Durée maximale"],

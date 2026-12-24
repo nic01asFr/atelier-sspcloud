@@ -67,6 +67,11 @@ MOTIFS_INTERDITS = re.compile(
     r"|\b(?:pip3?|npm|npx|yarn|pnpm|uv|apt|apt-get)\b"
     r"|\bpython3?\s+-m\s+(?:pip|venv|ensurepip)\b"
 )
+# `which curl` cherche un programme sans le lancer : son nom n'est pas un appel au réseau. Seule une
+# commande entière faite de noms simples est reconnue ; un chemin, une variable ou une adresse, non.
+_RECHERCHE_DE_PROGRAMMES = re.compile(
+    r"(?:^|(?<=[;&|\n]))[ \t]*which(?:[ \t]+[A-Za-z0-9][A-Za-z0-9._+-]*)+(?=[ \t]*(?:$|[;&|\n]|2?>[ \t]*/dev/null(?:\s|[;&|]|$)))"
+)
 _REDIRECTION_DE_FLUX = re.compile(r"\d*>&\d+")
 _ECRIT_TOUT = re.compile(r"&>>?")
 _SEPARATEURS = re.compile(r"\|\||&&|[;|&\n]|\$\(|`|\)")
@@ -190,6 +195,7 @@ def _synchronisation_du_clone(mots: list[str]) -> bool:
 
 def _commande_locale(commande: str, racine: Path) -> str | None:
     """None si la commande est locale ; sinon, pourquoi elle remonte à la personne."""
+    commande = _RECHERCHE_DE_PROGRAMMES.sub(" which ", commande)
     if MOTIFS_INTERDITS.search(commande) or _SUBSTITUTION.search(commande):
         return "sort du local (réseau, clés, dépôt, envoi, suppression récursive)"
     nette = _ECRIT_TOUT.sub(">", _REDIRECTION_DE_FLUX.sub(" ", commande))

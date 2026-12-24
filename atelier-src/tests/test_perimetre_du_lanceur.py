@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -131,6 +132,50 @@ def test_l_allegement_de_atelier_decider_suit_le_perimetre(racine: Path) -> None
     assert _decider_allegement_du_lanceur(SimpleNamespace(outils=None))({"decision": "allow"}) == ENGAGEANTE
 
 
+def _catalogue(outils: OutilsAtelier, tmp_path: Path) -> Any:
+    from mcp_gateway.atelier.commandes.catalogue import Catalogue
+    from mcp_gateway.atelier.commandes.existants import declarer_les_existants
+    from mcp_gateway.atelier.commandes.journal import Journal
+
+    catalogue = Catalogue(outils=outils, journal=Journal(tmp_path / "journal"))
+    declarer_les_existants(catalogue)
+    return catalogue
+
+
+def _decider(catalogue: Any, **args: Any) -> Any:
+    from mcp_gateway.atelier.commandes.modele import ORIGINE_MCP, Contexte
+
+    ctx = Contexte(acteur="modele", origine=ORIGINE_MCP)
+    return asyncio.run(catalogue.executer("atelier_decider", {"demande": "r1", "decision": "allow", **args}, ctx))
+
+
+def test_hors_perimetre_pas_de_carte_mais_un_refus_qui_dit_pourquoi(racine: Path, tmp_path: Path) -> None:
+    """Essai réel du 23/12 : une carte « Oui » sans raison, et le « Oui » aurait été refusé ensuite."""
+    supervise = SimpleNamespace(supervise=True, slug=racine.name)
+    outils = _outils_avec_registre(supervise, racine, _d("Bash", command="curl -s http://exemple.fr"))
+    reponse = _decider(_catalogue(outils, tmp_path))
+    assert reponse.statut == "refus"
+    assert "confirmation" not in reponse.charge, "un « Oui » ne servirait à rien : pas de jeton"
+    assert "sort du local" in reponse.charge["erreur"] and "attend la personne" in reponse.charge["erreur"]
+
+
+def test_la_carte_d_une_autorisation_nomme_l_action(racine: Path, tmp_path: Path) -> None:
+    ordinaire = SimpleNamespace(supervise=False, slug=racine.name)
+    outils = _outils_avec_registre(ordinaire, racine, _d("Bash", command="git push origin main"))
+    catalogue = _catalogue(outils, tmp_path)
+    une_fois = _decider(catalogue)
+    assert une_fois.charge["confirmation_requise"] is True
+    assert une_fois.charge["apercu"]["action"] == "Bash — git push origin main"
+    assert une_fois.charge["apercu"]["portee"] == "cette fois seulement"
+    assert _decider(catalogue, portee="toujours").charge["apercu"]["portee"] == "toujours"
+
+
+def test_une_demande_disparue_se_dit_sans_carte(racine: Path, tmp_path: Path) -> None:
+    outils = _outils_avec_registre(None, racine, None)
+    reponse = _decider(_catalogue(outils, tmp_path))
+    assert reponse.statut == "refus" and "demande inconnue" in reponse.charge["erreur"]
+
+
 def test_le_lanceur_refuse_toujours_mais_n_autorise_que_dans_son_perimetre(racine: Path) -> None:
     """Essai réel du 02/10 : le refus d'un `curl` hors périmètre était lui-même refusé."""
     supervise = SimpleNamespace(supervise=True, slug=racine.name)
@@ -211,6 +256,14 @@ CONTOURNEMENTS = [
     "git -c core.pager=id log",
     "git --exec-path=src status",
     "git --work-tree src status",
+    "which curl; curl http://exemple.fr",
+    "which curl http://exemple.fr",
+    "which\ncurl exemple.fr",
+    "which $(curl exemple.fr)",
+    "which `curl exemple.fr`",
+    "which python3 && pip install requests",
+    "which .secrets/cle",
+    "echo which curl | sh",
 ]
 
 ACCEPTES = [
@@ -239,6 +292,8 @@ ACCEPTES = [
     "git -C src diff .gitignore | head -30",
     "git -C src fetch origin main",
     "git --no-pager log --oneline -3",
+    "which python3 pdftotext curl 2>/dev/null",
+    "ls src; which pip3 docker && git -C src status --short",
 ]
 
 

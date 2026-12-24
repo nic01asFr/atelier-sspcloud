@@ -109,6 +109,8 @@ class DeclarationOutil:
     # (arguments, charge rendue) -> Effet : la carte, l'objet, l'inverse.
     carte: Callable[[dict[str, Any], Any], Effet] | None = None
     allegement: Callable[[dict[str, Any]], str] | None = None
+    # Ce que la personne lit avant son « Oui » ; lève `Refus` quand ce « Oui » ne servirait à rien.
+    apercu: Callable[[Contexte, dict[str, Any]], dict[str, Any]] | None = None
     # Remplace la description de l'outil : les mots de l'interface, que la
     # personne emploie, et que le modèle doit retrouver dans l'outil.
     description: str | None = None
@@ -231,6 +233,7 @@ class Catalogue:
             inverse=decl.inverse,
             regles=list(decl.regles),
             allegement=decl.allegement,
+            apercu=decl.apercu,
         )
 
     def commandes(self) -> dict[str, Commande]:
