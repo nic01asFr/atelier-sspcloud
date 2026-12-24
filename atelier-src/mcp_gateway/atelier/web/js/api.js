@@ -221,6 +221,23 @@ export async function decisionsEnAttente(token, sessionId = "") {
   return res.json();
 }
 
+/** L'équipe de la conversation : `{membres, demandes, tour_en_cours}` (voir `equipe.py`). */
+export async function equipe(sessionId) {
+  const res = await fetch(`/v1/sessions/${encodeURIComponent(sessionId)}/equipe`, { headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Le fil d'un sous-agent, au format que lit `messagesFromTranscript`. */
+export async function filDuSousAgent(sessionId, agent) {
+  const res = await fetch(
+    `/v1/sessions/${encodeURIComponent(sessionId)}/equipe/${encodeURIComponent(agent)}/fil`,
+    { headers: jsonHeaders() },
+  );
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** Rend la décision au tour qui l'attend. */
 export async function repondreDecision(
   token,

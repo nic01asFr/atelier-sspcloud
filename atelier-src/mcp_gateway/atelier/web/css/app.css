@@ -4018,6 +4018,114 @@ button.session-face-link {
   background: var(--cadre-app-fond);
 }
 
+/* L'onglet « Agents » : ce qui attend un accord, puis l'équipe. Il se dessine
+   ici, à la place d'un cadre. */
+.equipe {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--esp-3);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.equipe-resume,
+.equipe-demande-qui,
+.equipe-demande-regle,
+.equipe-texte {
+  margin: 0;
+}
+
+.equipe-resume,
+.equipe-demande-regle {
+  color: var(--muted);
+}
+
+.equipe-titre {
+  margin: var(--esp-4) 0 var(--esp-2);
+  font-size: 0.875rem;
+}
+
+.equipe-demandes,
+.equipe-membres {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.equipe-demande-qui {
+  font-weight: 600;
+}
+
+.equipe-membre {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.equipe-tete {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--esp-1) var(--esp-2);
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+  cursor: pointer;
+}
+
+.equipe-nom,
+.equipe-sous,
+.equipe-texte {
+  overflow-wrap: anywhere;
+}
+
+.equipe-sous {
+  grid-column: 3 / -1;
+}
+
+.equipe-pli {
+  color: var(--muted);
+}
+
+details[open] > summary > .equipe-pli {
+  transform: rotate(90deg);
+}
+
+.equipe-partie,
+.equipe-fil,
+.equipe-detail > .agent-queue-actions {
+  padding: var(--esp-2) var(--esp-3);
+  border-top: 1px solid var(--line);
+}
+
+.equipe-partie-titre {
+  margin: 0 0 var(--esp-1);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.equipe-texte {
+  white-space: pre-wrap;
+}
+
+.equipe-partie-texte {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.equipe-fil-tete {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  cursor: pointer;
+}
+
 /* Au téléphone : une feuille plein écran, par-dessus le fil. « Replier »
    y ramène ; la conversation reste en dessous, intacte. */
 @media (max-width: 720px) {

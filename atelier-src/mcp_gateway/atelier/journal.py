@@ -101,9 +101,16 @@ DEBUTS_SYNTHETIQUES = (
 )
 
 
+def est_d_un_sous_agent(entree: dict[str, Any]) -> bool:
+    """Une ligne d'un sous-agent : `parent_tool_use_id` dans le flux du CLI, `isSidechain` dans son registre."""
+    return bool(entree.get("parent_tool_use_id") or entree.get("isSidechain"))
+
+
 def est_synthetique(entree: dict[str, Any], texte: str = "") -> bool:
     """Vrai si cette entrée « utilisateur » n'est pas un mot de la personne."""
     if entree.get("isSynthetic") or entree.get("isMeta") or entree.get("isCompactSummary"):
+        return True
+    if est_d_un_sous_agent(entree):
         return True
     return normaliser(texte or texte_dune_entree(entree)).startswith(DEBUTS_SYNTHETIQUES)
 
@@ -154,7 +161,11 @@ def alleger(entree: dict[str, Any], filtrer: Callable[[str], str] | None = None)
 
 
 def _entree_montree(
-    ligne: str, *, allegee: bool = False, filtrer: Callable[[str], str] | None = None
+    ligne: str,
+    *,
+    allegee: bool = False,
+    filtrer: Callable[[str], str] | None = None,
+    sous_agents: bool = False,
 ) -> dict[str, Any] | None:
     """L'entrée d'une ligne de registre, ou rien si elle n'est pas à montrer."""
     ligne = ligne.strip()
@@ -165,6 +176,8 @@ def _entree_montree(
     except json.JSONDecodeError:
         return None
     if not isinstance(e, dict) or e.get("type") not in TYPES_MONTRES:
+        return None
+    if est_d_un_sous_agent(e) and not sous_agents:
         return None
     if allegee:
         e = alleger(e, filtrer)
@@ -275,12 +288,22 @@ class LectureDuFil:
     qu'ajouter : on garde ses entrées allégées et on ne lit que la suite. S'il a
     été coupé ou réécrit (« reprendre ici »), les derniers octets lus ne sont
     plus à leur place, et on repart du début.
+
+    Les lignes des sous-agents n'en sont pas, sauf `sous_agents` : c'est alors
+    le fil de l'un d'eux qu'on lit, et toutes ses lignes sont marquées.
     """
 
     _EMPREINTE = 256
 
-    def __init__(self, filtrer: Callable[[str], str] | None = None, fichiers_max: int = 16) -> None:
+    def __init__(
+        self,
+        filtrer: Callable[[str], str] | None = None,
+        fichiers_max: int = 16,
+        *,
+        sous_agents: bool = False,
+    ) -> None:
         self._filtrer = filtrer
+        self._sous_agents = sous_agents
         self._fichiers_max = fichiers_max
         self._gardes: OrderedDict[Path, _Registre] = OrderedDict()
         self._verrou = threading.Lock()
@@ -313,7 +336,10 @@ class LectureDuFil:
             flux.seek(0)
         for brute in flux:
             e = _entree_montree(
-                brute.decode("utf-8", errors="replace"), allegee=True, filtrer=self._filtrer
+                brute.decode("utf-8", errors="replace"),
+                allegee=True,
+                filtrer=self._filtrer,
+                sous_agents=self._sous_agents,
             )
             if not brute.endswith(b"\n"):
                 # Une ligne sans fin est peut-être en cours d'écriture : on la
@@ -367,6 +393,8 @@ def a_absorber(
                 except json.JSONDecodeError:
                     continue
                 if not isinstance(e, dict) or e.get("type") not in TYPES_MONTRES:
+                    continue
+                if est_d_un_sous_agent(e):
                     continue
                 uid = str(e.get("uuid") or "")
                 if not uid or uid in deja or uid in vus:

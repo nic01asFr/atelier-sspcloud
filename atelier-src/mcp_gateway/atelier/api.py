@@ -80,6 +80,7 @@ from mcp_gateway.atelier.vscode_bridge import (
 )
 from mcp_gateway.atelier.claude_home import aligner_le_lien_claude
 from mcp_gateway.atelier.commandes import enregistrer as enregistrer_les_commandes
+from mcp_gateway.atelier.equipe import Equipe
 from mcp_gateway.atelier.lancements import enregistrer_les_lancements
 from mcp_gateway.atelier.sessions import enregistrer_les_routes_des_processus
 from mcp_gateway.atelier.automates import enregistrer_les_automates
@@ -2454,6 +2455,28 @@ def build_app(
         propre = "\n".join(filtre.texte(ligne) for ligne in text.split("\n"))
         return JSONResponse({"session_id": session_id, "transcript": propre})
 
+    @router.get("/sessions/{session_id}/equipe")
+    def equipe_de_la_conversation(
+        session_id: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Ses sous-agents, les agents qu'elle a lancés, et les demandes qui attendent."""
+        try:
+            return app.state.equipe.de(session_id)
+        except KeyError:
+            raise HTTPException(404, "session not found") from None
+
+    @router.get("/sessions/{session_id}/equipe/{agent}/fil")
+    def fil_d_un_sous_agent(
+        session_id: str,
+        agent: str,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        try:
+            return {"agent": agent, "fil": app.state.equipe.fil(session_id, agent)}
+        except KeyError:
+            raise HTTPException(404, "agent not found") from None
+
     @router.get("/mcp/servers")
     def mcp_list_servers(_owner: str = Depends(require_owner)) -> dict[str, Any]:
         return {"servers": _mcp_store().list_servers(mask=True)}
@@ -3474,6 +3497,7 @@ def build_app(
         app.include_router(routes_push)
     enregistrer_les_commandes(app)
     enregistrer_les_lancements(app)
+    app.state.equipe = Equipe(settings=settings, store=store, lanceur=app.state.lancements)
 
     # `atelier_decider` passe par la même porte que l'écran quand le tour dort.
     def trancher_depuis_l_outil(

@@ -13,6 +13,13 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un onglet « Agents » dans le panneau** : quand un agent en fait travailler d'autres, l'onglet montre toute l'équipe,
+  ses sous-agents comme les agents qu'il a lancés dans un projet : mission, modèle, état, dernière étape, réponse. Un
+  agent qui finit sans répondre, qui échoue ou qui n'écrit plus se voit. Les accords attendus sont en tête, avec qui les
+  demande et qui peut répondre, et se donnent sur place. Un agent lancé s'arrête et s'ouvre d'ici.
+- **Les paroles d'un sous-agent ne passent plus pour celles de l'agent** : elles s'affichaient dans le fil, et sa
+  consigne comme un message de la personne. Elles se lisent maintenant dans son propre fil, depuis l'onglet « Agents ».
+
 - **Une longue conversation n'arrête plus l'Atelier** : la page redemandait un fil de 60 Mo, relu en entier à chaque
   fois ; tout le service se figeait plusieurs secondes, jusqu'à être relancé en plein travail. Le fil part maintenant
   allégé (sans les octets des images, et un résultat d'outil s'arrête à 100 000 caractères, en le disant), et seule sa
