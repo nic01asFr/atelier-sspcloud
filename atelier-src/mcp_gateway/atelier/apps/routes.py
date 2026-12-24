@@ -1,7 +1,8 @@
 """Les routes `/v1/apps` de l'Atelier : les artefacts des projets.
 
-Lister, créer, démarrer, arrêter, lire le journal, ouvrir. Elles vivent sur
-l'origine de l'Atelier et n'y servent aucun contenu d'artefact : « ouvrir »
+Lister, créer, démarrer, arrêter, lire le journal, télécharger, ouvrir. Elles
+vivent sur l'origine de l'Atelier et n'y affichent aucun contenu d'artefact :
+« télécharger » ne rend qu'une pièce jointe, jamais une page ; « ouvrir »
 ne rend qu'un renvoi vers l'hôte des applications, avec un code de passage
 d'usage unique (voir `passage`) — ou, sans hôte des applications, vers
 l'adresse de secours `/v1/artifacts/<projet>/<nom>/` d'un artefact autonome.
@@ -25,7 +26,7 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 
 from mcp_gateway.atelier.apps.bureaux import DeclarationInvalide
 from mcp_gateway.atelier.apps.manifeste import ManifesteInvalide
@@ -37,6 +38,7 @@ from mcp_gateway.atelier.apps.passage import (
 )
 from mcp_gateway.atelier.apps.service import ApplicationInconnue, AutreAuteur, ServiceApps
 from mcp_gateway.atelier.apps.superviseur import ErreurApplication, PlafondAtteint
+from mcp_gateway.atelier.apps.telechargement import RienADonner, preparer
 
 log = logging.getLogger("atelier.apps.routes")
 
@@ -54,6 +56,12 @@ def _erreur(exc: Exception) -> HTTPException:
 
 
 ERREURS = (ApplicationInconnue, ManifesteInvalide, ErreurApplication, AutreAuteur, FileExistsError, ValueError)
+
+
+def _piece_jointe(nom: str) -> str:
+    """L'en-tête qui fait enregistrer, sous ce nom, encodé s'il n'est pas simple."""
+    encode = quote(nom, safe="")
+    return f'attachment; filename="{nom}"' if encode == nom else f"attachment; filename*=utf-8''{encode}"
 
 
 def renvoi_par_code(service: ServiceApps, sid: str, portee: str, destination: str) -> RedirectResponse:
@@ -255,6 +263,30 @@ def enregistrer_routes_apps(
         # écrit, balises comprises. `nosniff` interdit d'y voir du HTML.
         return PlainTextResponse(
             texte, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+        )
+
+    @router.get("/apps/{slug}/{nom}/telecharger", response_model=None)
+    def apps_telecharger(slug: str, nom: str, _owner: str = Depends(require_owner)) -> StreamingResponse:
+        """Les fichiers d'une création autonome : le seul fichier, ou une archive."""
+        try:
+            service.manifeste(slug, nom)  # projet ou création inconnus : 404
+            donne = preparer(service.racine_projet(slug), nom)
+        except RienADonner as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ERREURS as exc:
+            raise _erreur(exc) from None
+        except OSError as exc:
+            log.warning("téléchargement de %s/%s : %s", slug, nom, exc)
+            raise HTTPException(500, f"fichiers illisibles ou place insuffisante ({exc.strerror or exc})") from None
+        return StreamingResponse(
+            donne.blocs(),
+            media_type=donne.type_mime,
+            headers={
+                "Content-Disposition": _piece_jointe(donne.nom),
+                "Content-Length": str(donne.taille),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
         )
 
     @router.get("/apps/{slug}/{nom}/ouvrir", response_model=None)

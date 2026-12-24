@@ -489,8 +489,15 @@ ne s'exécute dans l'origine de l'Atelier.
 *Un agent code* : `atelier_artefact_creer(nom, mode?)`, `atelier_artefact_verifier`,
 `_demarrer`, `_arreter`, `_journal`, `atelier_artefacts` ; sans MCP, `~/work/bin/atelier-app`.
 Il n'agit pas sur la création d'une autre conversation (`forcer` sur demande). *La personne* :
-dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Démarrer,
-Arrêter, Journal, Copier l'URL).
+dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Télécharger,
+Démarrer, Arrêter, Journal, Copier l'URL).
+
+**Télécharger** : sur la fiche du catalogue et dans l'onglet, pour une création autonome. Un seul
+fichier est donné tel quel, au nom de la création ; plusieurs font une archive `.zip`. Ce sont les
+fichiers d'origine, sans les noms cachés, `node_modules`, `artefact.json` ni les liens symboliques.
+Une application serveur ne se télécharge pas : son code peut être ailleurs dans le projet. Une page
+qui lit ses données par script peut ne pas s'afficher en entier une fois ouverte depuis le disque.
+Route : `GET /v1/apps/{projet}/{nom}/telecharger`, toujours en pièce jointe.
 
 **Codes de passage et portée.** Les deux origines ne partagent aucun cookie. Pour ouvrir une
 création, l'Atelier émet un **code** d'usage unique (60 s pour la personne), lié à une **portée**,
@@ -513,7 +520,8 @@ fait) : `acces` vaut `proprietaire` seulement. Sans hôte des applications décl
 grisé.
 
 **Code** : `atelier/artifacts.py`, `artefacts_servis.py`, `outils_conversation.py`, `apps/`
-(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`),
+(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`,
+`telechargement.py`),
 `bin/atelier-app` ; `web/js/views/applications.js`.
 **Doc** : [`atelier-applications.md`](atelier-applications.md),
 [`atelier-hebergement.md`](atelier-hebergement.md).

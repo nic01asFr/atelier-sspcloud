@@ -174,7 +174,34 @@ class Panneau:
             raise KeyError(session_id)
         du_projet = self.vues_du_projet(rec.slug)
         vus = {v["id"] for v in du_projet}
-        return du_projet + [v for v in self.vues_de_la_conversation(session_id) if v["id"] not in vus]
+        return self._avec_mode(
+            du_projet + [v for v in self.vues_de_la_conversation(session_id) if v["id"] not in vus]
+        )
+
+    def _avec_mode(self, vues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Chaque vue dit si sa création est une application serveur.
+
+        Relu à chaque fois et jamais enregistré : une page devient un serveur
+        dès qu'un agent lui écrit un manifeste. Un manifeste illisible compte
+        comme un serveur, comme pour `artefacts_servis.est_service`.
+        """
+        from mcp_gateway.atelier.apps.manifeste import ArtefactInconnu, ManifesteInvalide, charger_manifeste
+
+        racines = {projet: self.dossier_projet(projet) for projet in {str(v.get("projet") or "") for v in vues}}
+
+        def serveur(vue: dict[str, Any]) -> bool:
+            racine = racines[str(vue.get("projet") or "")]
+            if racine is None:
+                return False
+            try:
+                manifeste = charger_manifeste(racine, str(vue.get("nom") or ""))
+            except ManifesteInvalide:
+                return True
+            except (ArtefactInconnu, OSError):
+                return False
+            return manifeste is not None and manifeste.service
+
+        return [{**v, "serveur": serveur(v)} for v in vues]
 
     # ── Écriture ─────────────────────────────────────────────────────
 
@@ -233,7 +260,7 @@ class Panneau:
                 self._ecrire_conversation(session_id, conv)
                 if len(projet) != len(self.vues_du_projet(rec.slug)):
                     self._ecrire_projet(rec.slug, projet)
-        return propre
+        return self._avec_mode([propre])[0]
 
     def retirer(self, session_id: str, vue_id: str) -> bool:
         """Ferme un onglet : il ne revient plus, ni ici ni dans le projet."""

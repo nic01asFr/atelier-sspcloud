@@ -45,6 +45,7 @@
  */
 
 import { icone } from "../ui/icones.js";
+import { enregistrerSurLePoste } from "../ui/telechargement.js";
 import * as S from "../state.js";
 import { boutonDeFiche, rendrePanneauApplications } from "./applications.js";
 import { creerEquipe } from "./equipe.js";
@@ -136,6 +137,14 @@ export function adresseDeLaVue(vue) {
   if (!vue || !vue.projet || !vue.nom) return "";
   const base = `/v1/apps/${encodeURIComponent(vue.projet)}/${encodeURIComponent(vue.nom)}/ouvrir`;
   return vue.chemin ? `${base}?chemin=${encodeURIComponent(vue.chemin)}` : base;
+}
+
+/**
+ * Une création se télécharge si ce sont des fichiers. L'Atelier dit `serveur`
+ * sur chaque vue ; s'il s'est trompé entre-temps, la route refuse et dit pourquoi.
+ */
+export function seTelecharge(vue) {
+  return !!vue && !estUnService(vue) && !estLeNavigateur(vue) && !estLEquipe(vue) && !vue.serveur;
 }
 
 /** La liste des onglets après qu'une vue arrive : même objet, même onglet. */
@@ -257,6 +266,8 @@ export function createPanneauView(ctx) {
   // Les appels d'outils de navigation du tour, reconnus à leur fin (`outil_fin`
   // ne porte que l'identifiant de l'appel).
   const appelsDeNavigation = new Set();
+  // Les vues dont les fichiers se préparent : leur bouton attend.
+  const enPreparation = new Set();
 
   const zoneEquipe = el("div", "equipe");
   zoneEquipe.hidden = true;
@@ -437,6 +448,28 @@ export function createPanneauView(ctx) {
     }
   }
 
+  async function donner(slug, nom) {
+    enregistrerSurLePoste(await api.telechargerApp(slug, nom));
+  }
+
+  /** « Télécharger », depuis l'onglet : la page affichée n'est pas touchée. */
+  async function telecharger(vue) {
+    const conversation = sessionChargee;
+    local.erreur = "";
+    enPreparation.add(vue.id);
+    rendre();
+    let erreur = "";
+    try {
+      await donner(vue.projet, vue.nom);
+    } catch (err) {
+      erreur = `Téléchargement impossible : ${err.message || err}`;
+    }
+    enPreparation.delete(vue.id);
+    // L'échec ne se dit que dans la conversation où le geste a été fait.
+    if (erreur && sessionChargee === conversation) local.erreur = erreur;
+    rendre();
+  }
+
   function detacher(vue) {
     window.open(adresseDeLaVue(vue), "_blank", "noopener");
   }
@@ -561,6 +594,7 @@ export function createPanneauView(ctx) {
             demarrer: (nom) => api.startApp(slug, nom),
             arreter: (nom) => api.stopApp(slug, nom),
             journal: (nom) => api.appJournal(slug, nom, 200),
+            telecharger: (nom) => donner(slug, nom),
             copier: (texte) => (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.resolve()),
             montrer: (f) =>
               enregistrer({ projet: slug, nom: f.nom, titre: f.titre || f.nom, epingle: "conversation" }),
@@ -603,6 +637,7 @@ export function createPanneauView(ctx) {
               demarrer: (nom) => api.startApp(slug, nom),
               arreter: (nom) => api.stopApp(slug, nom),
               journal: (nom) => api.appJournal(slug, nom, 200),
+              telecharger: (nom) => donner(slug, nom),
               copier: (texte) => (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.resolve()),
               montrer: (f) => enregistrer({ projet: slug, nom: f.nom, titre: f.titre || f.nom, epingle: "conversation" }),
               recharger,
@@ -735,6 +770,18 @@ export function createPanneauView(ctx) {
             rendre();
           }
         }, "ghost panneau-btn", "relancer"),
+      );
+      if (seTelecharge(active)) {
+        const attend = enPreparation.has(active.id);
+        const b = bouton(
+          attend ? "Préparation…" : "Télécharger",
+          attend ? "Préparation du fichier…" : "Télécharger les fichiers de cette création",
+          () => telecharger(active), "ghost panneau-btn", "telecharger",
+        );
+        b.disabled = attend;
+        gestes.push(b);
+      }
+      gestes.push(
         bouton("Détacher", "Ouvrir dans un onglet du navigateur", () => detacher(active), "ghost panneau-btn", "detacher"),
       );
       outils.replaceChildren(...gestes);
