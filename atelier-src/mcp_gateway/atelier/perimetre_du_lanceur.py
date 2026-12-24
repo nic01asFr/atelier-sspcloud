@@ -51,6 +51,12 @@ SOUS_COMMANDES_GIT = frozenset(
 # `git merge --ff-only [origin/]branche` (ni option, ni autre dépôt, ni vraie fusion). Le reste
 # de `git` réseau (`push`, `pull`, `remote`, `clone`) reste à la personne.
 _NOM_DE_BRANCHE = re.compile(r"^(?:origin/)?[A-Za-z0-9][A-Za-z0-9._/-]*$")
+# Options de `git` placées avant la sous-commande. `-C <dossier>` est vérifié à part ; toute autre
+# option (`-c core.pager=…`, `--exec-path`, `--git-dir`) peut lancer un programme ou viser un autre
+# dépôt : elle remonte à la personne.
+OPTIONS_GIT_SANS_EFFET = frozenset({"--no-pager", "-P", "--no-optional-locks"})
+# La seule cible hors du projet : y écrire ne garde rien, y lire ne rend rien.
+CORBEILLE = "/dev/null"
 # Ce qui sort du local, quel que soit le programme.
 MOTIFS_INTERDITS = re.compile(
     r"(?:^|[\s/='\"])\.secrets(?:[/\s'\"]|$)"
@@ -130,6 +136,8 @@ def _mot_local(mot: str, racine: Path) -> str | None:
         mot = mot.partition("=")[2]
         if not mot:
             return None
+    if mot == CORBEILLE:
+        return None
     if "$" in mot and mot.replace("$?", "") .count("$"):
         return f"variable non résolue : {mot}"
     if _JOKER_CACHE.search(mot):
@@ -138,6 +146,24 @@ def _mot_local(mot: str, racine: Path) -> str | None:
         if not _dedans(mot.rstrip("*?[") or ".", racine):
             return f"chemin hors du projet : {mot}"
     return None
+
+
+def _git_sans_ses_options(mots: list[str], racine: Path) -> tuple[list[str], str | None]:
+    """`git -C <projet> status` devient `git status`, si le dossier est dans le projet.
+
+    Rend la commande sans ses options globales, et la raison du refus s'il y en a une.
+    """
+    reste = mots[1:]
+    while reste and reste[0].startswith("-"):
+        option = reste.pop(0)
+        if option in OPTIONS_GIT_SANS_EFFET:
+            continue
+        if option != "-C":
+            return mots, f"option de git à vérifier : {option}"
+        dossier = reste.pop(0) if reste else ""
+        if not _dedans(dossier, racine) or _mot_local(dossier, racine):
+            return mots, f"git visant un dossier hors du projet : {dossier or '?'}"
+    return [mots[0], *reste], None
 
 
 def _synchronisation_du_clone(mots: list[str]) -> bool:
@@ -186,7 +212,10 @@ def _commande_locale(commande: str, racine: Path) -> str | None:
         if programme not in PROGRAMMES_LOCAUX:
             return f"programme hors de la liste locale : {programme}"
         if programme == "git":
-            sous = next((m for m in mots[1:] if not m.startswith("-")), "")
+            mots, raison = _git_sans_ses_options(mots, racine)
+            if raison:
+                return raison
+            sous = mots[1] if len(mots) > 1 else ""
             if _synchronisation_du_clone(mots):
                 continue
             if sous not in SOUS_COMMANDES_GIT:
