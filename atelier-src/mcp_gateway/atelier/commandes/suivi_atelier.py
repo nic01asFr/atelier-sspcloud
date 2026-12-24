@@ -27,6 +27,7 @@ NOM = "atelier_suivi_atelier"
 REGISTRE = Path("docs") / "vision" / "registre-des-defauts.md"
 _DEFAUT = re.compile(r"^- \*\*(?P<id>D-\d+)\s+\((?P<gravite>[CGMm])\)\s+[—-]\s+(?P<titre>[^*]+?)\*\*", re.M)
 _LIMITE_DEFAUTS = 12
+_LIMITE_SIGNALEMENTS = 12
 _GRAVITE = {"C": 0, "G": 1, "M": 2, "m": 3}
 
 
@@ -141,6 +142,15 @@ def mesures_des_lancements(liste: list[Any]) -> dict[str, Any]:
     return mesure
 
 
+def signalements_du_suivi(registre: Any) -> dict[str, Any]:
+    """Les signalements que personne n'a encore examinés : leur nombre, et les premiers."""
+    from mcp_gateway.atelier.commandes.signalements import en_bref
+    from mcp_gateway.atelier.signalements import NOUVELLE
+
+    nouvelles = registre.lister(etat=NOUVELLE) if registre is not None else []
+    return {"nouvelles": len(nouvelles), "liste": [en_bref(f) for f in nouvelles[:_LIMITE_SIGNALEMENTS]]}
+
+
 def inscrire_le_suivi(app: Any, catalogue: Catalogue) -> None:
     s = app.state
 
@@ -180,6 +190,7 @@ def inscrire_le_suivi(app: Any, catalogue: Catalogue) -> None:
             "a_valider": en_attente,
             "mesures": mesures,
             "branches_a_proposer": branches_a_proposer(depot),
+            "signalements": signalements_du_suivi(getattr(s, "signalements", None)),
             "defauts": {
                 "total": len(defauts),
                 "sans_correction_annoncee": len(ouverts),
@@ -198,7 +209,7 @@ def inscrire_le_suivi(app: Any, catalogue: Catalogue) -> None:
             objet_id=fiche.slug,
             titre="Suivi de l'Atelier",
             resume=(
-                f"{len(en_attente)} à valider, {len(sortie['branches_a_proposer'])} branche(s) à proposer, "
+                f"{sortie['signalements']['nouvelles']} signalement(s), {len(en_attente)} à valider, {len(sortie['branches_a_proposer'])} branche(s) à proposer, "
                 f"{len(ouverts)} défaut(s) sans correction annoncée"
             ),
             voir="/?view=code",
@@ -209,7 +220,7 @@ def inscrire_le_suivi(app: Any, catalogue: Catalogue) -> None:
             nom=NOM,
             description=(
                 "Où en est l'Atelier, vu depuis son projet : agents lancés, ce qui attend la personne, branches "
-                "prêtes à proposer, défauts du registre avec les gestes possibles. Lecture seule : aucun geste n'est passé."
+                "prêtes à proposer, signalements des agents, défauts du registre avec les gestes possibles. Lecture seule : aucun geste n'est passé."
             ),
             objet="atelier",
             classe=LECTURE,

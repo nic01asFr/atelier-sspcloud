@@ -84,3 +84,19 @@ def test_les_mesures_ne_comptent_que_ce_qui_est_enregistre() -> None:
     assert m == {"lancements_avec_fin": 2, "sur": 3, "par_fin": {"success": 1, "error_max_turns": 1},
                  "duree_moyenne_s": 6.0, "cout_usd_total": 0.1, "refus_par_outil": {"Bash": 2}}
     assert mesures_des_lancements([L(fin={})]) == {"lancements_avec_fin": 0, "sur": 1, "par_fin": {}}
+
+
+def test_le_suivi_montre_les_signalements_nouveaux(atelier) -> None:  # noqa: ANN001
+    (atelier.app.state.settings.projects_dir / "atelier").mkdir(parents=True)
+    assert _suivre(atelier).charge["signalements"] == {"nouvelles": 0, "liste": []}
+    registre = atelier.app.state.signalements
+    for i in range(14):
+        fiche, _ = registre.signaler(
+            genre="bug", resume=f"Problème {'abcdefghijklmn'[i] * 6}", attendu="a", obtenu="b", outil=f"outil-{i}"
+        )
+    registre.ecarter(fiche.id, "voulu")
+    vus = _suivre(atelier).charge["signalements"]
+    assert vus["nouvelles"] == 13 and len(vus["liste"]) == 12
+    assert fiche.id not in [s["id"] for s in vus["liste"]]
+    assert set(vus["liste"][0]) >= {"id", "genre", "resume", "outil", "bloquant", "total", "creee_le"}
+    assert "occurrences" not in vus["liste"][0]

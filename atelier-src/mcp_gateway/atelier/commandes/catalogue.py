@@ -58,6 +58,9 @@ log = logging.getLogger("atelier.commandes")
 
 JETON_DUREE_S = 600
 ARGUMENT_CONFIRMATION = "confirmation"
+# La commande qui signale un défaut de l'Atelier (`signalements.py`) : une
+# commande qui plante la nomme à qui l'a appelée.
+SIGNALER = "atelier_signaler"
 
 FAIT = "fait"
 APERCU = "apercu"
@@ -450,13 +453,12 @@ class Catalogue:
         inverse = None
         if effet is not None and commande.inverse and effet.inverse_arguments is not None:
             inverse = {"commande": commande.inverse, "arguments": effet.inverse_arguments}
+        notes = commande.arguments_au_journal(arguments) if commande.arguments_au_journal else arguments
         action: dict[str, Any] = {
             "commande": commande.nom,
             "classe": classe,
             "origine": ctx.origine,
-            "arguments": (
-                commande.arguments_au_journal(arguments) if commande.arguments_au_journal else arguments
-            ),
+            "arguments": notes,
             "avant": effet.avant if effet else None,
             "apres": effet.apres if effet else None,
             "inverse": inverse,
@@ -473,7 +475,7 @@ class Catalogue:
                     acteur=ctx.acteur,
                     objet={
                         "type": commande.objet,
-                        "id": (effet.objet_id if effet and effet.objet_id else _objet_devine(arguments)),
+                        "id": (effet.objet_id if effet and effet.objet_id else _objet_devine({**arguments, **notes})),
                     },
                     action=action,
                     resultat=resultat,
@@ -614,7 +616,13 @@ class Catalogue:
                 identifiant=identifiant, commande=commande, classe=classe, ctx=ctx,
                 arguments=arguments, resultat=ERREUR, effet=None, debut=debut, motif=motif,
             )
-            return Reponse(ERREUR, {"erreur": motif}, identifiant)
+            charge = {"erreur": motif}
+            if nom != SIGNALER and self.commande(SIGNALER) is not None:
+                charge["a_signaler"] = (
+                    "Erreur imprévue de l'Atelier. Vérifie tes arguments ; s'ils sont bons, signale-la avec "
+                    f"{SIGNALER} (genre bug, outil {nom}), puis continue autrement."
+                )
+            return Reponse(ERREUR, charge, identifiant)
 
         if classe == LECTURE:
             # Une lecture ne change rien : elle n'a ni carte ni ligne au journal
@@ -661,6 +669,7 @@ __all__ = [
     "ErreurDeCommande",
     "FAIT",
     "REFUSE",
+    "SIGNALER",
     "Reponse",
     "contexte_interface",
 ]
