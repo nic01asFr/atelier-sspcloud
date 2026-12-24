@@ -2446,7 +2446,13 @@ def build_app(
         # T10 : la clé du propriétaire ouvre cette route aux agents du pod ; les
         # lignes restent du JSON valide (une marque ne contient ni guillemet ni
         # barre oblique inverse).
-        return JSONResponse({"session_id": session_id, "transcript": filtre_pour(settings).texte(text)})
+        # Ligne par ligne : une expression régulière garde la main tout le temps
+        # d'un appel, et d'un seul bloc un long fil arrêtait tout l'Atelier. Un
+        # secret ne court pas sur deux lignes : dans une chaîne JSON, le retour
+        # à la ligne est échappé.
+        filtre = filtre_pour(settings)
+        propre = "\n".join(filtre.texte(ligne) for ligne in text.split("\n"))
+        return JSONResponse({"session_id": session_id, "transcript": propre})
 
     @router.get("/mcp/servers")
     def mcp_list_servers(_owner: str = Depends(require_owner)) -> dict[str, Any]:

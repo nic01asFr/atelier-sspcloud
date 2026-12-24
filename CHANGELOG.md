@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Une longue conversation n'arrête plus l'Atelier** : la page redemandait un fil de 60 Mo, relu en entier à chaque
+  fois ; tout le service se figeait plusieurs secondes, jusqu'à être relancé en plein travail. Le fil part maintenant
+  allégé (sans les octets des images, et un résultat d'outil s'arrête à 100 000 caractères, en le disant), et seule sa
+  suite est relue. Les WebSockets, dont VS Code, partent sans compression, pour la même raison.
+
 - **Plus de carte « Oui » sans issue** : quand un agent essaie d'autoriser à la place de la personne une action qui
   sort du projet, l'Atelier le lui dit aussitôt, avec la raison. Avant, une carte « Oui » apparaissait, et le « Oui »
   était refusé. Une carte d'autorisation nomme maintenant l'action et sa portée. `which curl` reste une lecture.

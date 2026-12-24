@@ -28,6 +28,15 @@ def create_app():
     return build_app(use_fake=use_fake)
 
 
+def _configuration(application: Any, **reglages: Any) -> uvicorn.Config:
+    """Les réglages communs à tous les serveurs de l'Atelier.
+
+    Sans compression des WebSockets : elle se fait dans la boucle qui sert toutes les requêtes, et les gros envois de
+    VS Code l'arrêtaient plusieurs secondes. Le contrôle de vie du pod n'avait plus de réponse (24/12).
+    """
+    return uvicorn.Config(application, reload=False, ws_per_message_deflate=False, **reglages)
+
+
 class _ServeurSecondaire(uvicorn.Server):
     """Le serveur de l'hôte des applications : il ne capte pas les signaux.
 
@@ -74,23 +83,23 @@ async def _servir_en_releve(
         if apps_port is not None:
             pour.append((atelier.state.app_apps, apps_port, "lifespan_off"))
         for application, p, _ in pour:
-            config = uvicorn.Config(application, host=host, port=p, lifespan="off", reload=False)
+            config = _configuration(application, host=host, port=p, lifespan="off")
             serveur = _ServeurSecondaire(config)
             publics.append(serveur)
             taches.append(asyncio.create_task(serveur.serve(sockets=[_prise_partagee(host, p)])))
 
     if sonde_port is None:
-        principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=port, reload=False))
+        principal = uvicorn.Server(_configuration(atelier, host=host, port=port))
         # Le premier Atelier : son serveur principal EST le public ; ses prises sont partagées.
         taches.append(asyncio.create_task(principal.serve(sockets=[_prise_partagee(host, port)])))
         if apps_port is not None:
             secondaire = _ServeurSecondaire(
-                uvicorn.Config(atelier.state.app_apps, host=host, port=apps_port, lifespan="off", reload=False)
+                _configuration(atelier.state.app_apps, host=host, port=apps_port, lifespan="off")
             )
             publics.append(secondaire)
             taches.append(asyncio.create_task(secondaire.serve(sockets=[_prise_partagee(host, apps_port)])))
     else:
-        principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=sonde_port, reload=False))
+        principal = uvicorn.Server(_configuration(atelier, host=host, port=sonde_port))
         taches.append(asyncio.create_task(principal.serve()))
         boucle.add_signal_handler(signal.SIGUSR1, ouvrir_les_ports)
 
@@ -111,12 +120,12 @@ async def _servir_en_releve(
 
 
 async def _servir(atelier: Any, host: str, port: int, apps_port: int | None) -> None:
-    principal = uvicorn.Server(uvicorn.Config(atelier, host=host, port=port, reload=False))
+    principal = uvicorn.Server(_configuration(atelier, host=host, port=port))
     if apps_port is None:
         await principal.serve()
         return
     secondaire = _ServeurSecondaire(
-        uvicorn.Config(atelier.state.app_apps, host=host, port=apps_port, lifespan="off", reload=False)
+        _configuration(atelier.state.app_apps, host=host, port=apps_port, lifespan="off")
     )
     tache = asyncio.create_task(secondaire.serve())
     try:

@@ -24,6 +24,7 @@ from mcp_gateway.atelier.harness import (
     mode_permission_valide,
     new_session_id,
 )
+from mcp_gateway.atelier.filtre_transcripts import filtre_pour
 from mcp_gateway.atelier.outils_d_agent import profils_du_projet, regles_du_tour
 from mcp_gateway.atelier.projects import ProjectStore
 from mcp_gateway.atelier.vscode_handoff import (
@@ -34,9 +35,9 @@ from mcp_gateway.atelier.vscode_handoff import (
     rendre_visible_a_l_extension,
 )
 from mcp_gateway.atelier.journal import (
+    LectureDuFil,
     a_absorber,
     fondre,
-    histoire_unifiee,
     paroles_humaines,
     uuids_connus,
 )
@@ -531,6 +532,7 @@ class SessionStore:
         # qu'une fois le processus lancé ; entre-temps (compaction, fichiers MCP)
         # un second envoi prenait la fiche « en cours » pour périmée.
         self._reservees: set[str] = set()
+        self._lecture_du_fil = LectureDuFil(filtrer=lambda texte: filtre_pour(settings).texte(texte))
         self._verrou_des_tours = threading.Lock()
         settings.ensure_dirs()
 
@@ -2058,4 +2060,4 @@ class SessionStore:
         # Absorber d'abord : la lecture fondue reste le filet, mais ce qui a
         # été écrit ailleurs doit d'abord entrer dans notre cahier.
         self.absorber_le_cli(rec)
-        return histoire_unifiee(self.registres_de(rec))
+        return self._lecture_du_fil.texte(self.registres_de(rec))
