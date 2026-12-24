@@ -130,6 +130,26 @@ def _secrets_de_l_adresse(url: str) -> list[str]:
     return trouves
 
 
+def reprendre_les_vues_proposees(app: Any) -> list[str]:
+    """Au démarrage : les propositions de vues en attente suivent la règle d'aujourd'hui (`vues_proposees.py`)."""
+    from mcp_gateway.atelier.commandes.vues_proposees import reprendre_les_propositions
+    from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
+    from mcp_gateway.db import connect
+
+    file = getattr(app.state, "a_valider", None)
+    if file is None or not file.lister(source="creation"):
+        return []
+    conn = connect(app.state.settings.gateway_db_path)
+    try:
+        pool = IntegratedMcpStore(conn).list_servers(mask=False)
+    finally:
+        conn.close()
+    repris = reprendre_les_propositions(file, pool)
+    if repris:
+        log.info("propositions de vues remises à jour : %s", ", ".join(repris))
+    return repris
+
+
 def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
     settings = app.state.settings
 
@@ -197,13 +217,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         l'acceptation par la personne qui pose la clé `atelier`. Un service qui ne se
         décrit pas, ou mal, n'est pas une erreur : l'ajout n'en sait rien.
         """
-        from mcp_gateway.atelier.apps.descripteur import (
-            JETON_DU_CONNECTEUR,
-            DescripteurInvalide,
-            cle_atelier_du_descripteur,
-            lire_le_descripteur,
-            reference_du_secret,
-        )
+        from mcp_gateway.atelier.apps.descripteur import DescripteurInvalide, cle_atelier_du_descripteur, lire_le_descripteur
+        from mcp_gateway.atelier.commandes.vues_proposees import deposer_les_vues
 
         url = cfg.get("url")
         file = getattr(app.state, "a_valider", None)
@@ -221,41 +236,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         except Exception as exc:  # noqa: BLE001 — un service qui se décrit mal ne défait pas l'ajout
             log.warning("Descripteur de %s non lu : %s", nom, exc)
             return None
-        vues = cle["vues"]
-        titres = ", ".join(str(v.get("titre") or v["nom"]) for v in vues)
-        secrets_a_creer = [
-            reference_du_secret(nom, v["nom"]) + (" (utilisateur:motdepasse)" if v["jeton"].get("schema") == "basic" else "")
-            for v in vues
-            if "jeton" in v and v["jeton"]["depuis"] != JETON_DU_CONNECTEUR
-        ]
-        jeton_repris = [v["nom"] for v in vues if v.get("jeton", {}).get("depuis") == JETON_DU_CONNECTEUR]
-        resume = f"{nom} propose d'ouvrir {titres} dans le panneau. Accepter pose la déclaration de ses vues."
-        if jeton_repris:
-            resume += (
-                f" Le jeton de {nom} suffit, rien d'autre à créer : s'il ne l'a pas encore, donnez-le-lui"
-                " (Connecteurs > « Accorder un secret »)."
-            )
-        if secrets_a_creer:
-            resume += (
-                " Avant d'ouvrir, créez le secret (Réglages > Secrets, pour « Bureaux et applications ») : "
-                + " ; ".join(secrets_a_creer)
-                + "."
-            )
-        proposition = file.deposer(
-            "creation",
-            f"{nom} : ouvrir {titres} dans le panneau",
-            resume,
-            acteur=ctx.acteur,
-            detail={
-                "connecteur": nom,
-                "vues": [{"nom": v["nom"], "genre": v["genre"], "amont": v["amont"]} for v in vues],
-                "secrets": secrets_a_creer,
-                "jeton_du_connecteur": jeton_repris,
-            },
-            action={"commande": MODIFIER, "arguments": {"nom": nom, CLE_ATELIER: cle}},
-            empreinte=f"descripteur|{nom}|{json.dumps(cle, sort_keys=True)}",
-        )
-        return proposition.id
+        return deposer_les_vues(file, nom, cle, acteur=ctx.acteur).id
 
     def nom_valide(args: dict[str, Any]) -> str:
         from mcp_gateway.atelier.mcp_registry import validate_server_name

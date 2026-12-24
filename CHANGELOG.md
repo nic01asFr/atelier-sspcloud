@@ -16,6 +16,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 - **Un seul jeton pour un service et sa page** : quand un connecteur propose une vue servie à sa propre adresse, elle
   reprend le jeton qu'on lui a accordé, au lieu d'en demander une copie sous un autre nom. Un autre port ou une
   authentification par mot de passe garde son secret à part. Si le jeton manque, la page dit où le donner.
+  Une proposition déjà en attente dans « À valider » suit la même règle : au démarrage, l'ancienne est écartée et la
+  bonne prend sa place. L'accepter suffit, sans retoucher la vue ensuite.
 
 - **Une copie tronquée de l'extension Claude Code ne laisse plus l'Atelier sans `claude`** : volume plein, le démarrage
   reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
