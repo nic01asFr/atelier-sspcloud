@@ -271,7 +271,13 @@ function createApp() {
     }
   };
 
-  const panneau = createPanneauView({ state, api, render });
+  const panneau = createPanneauView({
+    state,
+    api,
+    render,
+    // La conversation d'un agent lancé depuis celle-ci (onglet « Agents »).
+    ouvrirConversation: automatesActions.ouvrirConversation,
+  });
   const fils = createFilsView({ state, api });
   // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.
   const aTraiter = createATraiterActions({

@@ -550,7 +550,15 @@ redessine). Une vue est épinglée à la conversation (`~/work/panneau/<conversa
 - Un flux vivant (bureau, navigateur) ne s'ouvre que sur un geste ou un événement de navigation,
   n'est jamais épinglé, et s'arrête quand son onglet est masqué.
 
-**Code** : `atelier/panneau.py`, `web/js/views/panneau.js`. **Doc** : [`vision/panneau.md`](vision/panneau.md).
+**L'onglet « Agents »** : présent dès que la conversation fait travailler d'autres agents, sous-agents
+de Claude Code ou agents lancés (`atelier_lancer_agent`). Il n'ouvre jamais le panneau seul : un accord
+attendu met un signal sur le bouton. En tête, les accords attendus ; en dessous, l'équipe. La règle de
+qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
+Un sous-agent de Claude Code ne s'arrête pas d'ici : il faut passer par l'agent qui l'a appelé.
+Routes : `GET /v1/sessions/{id}/equipe` et `…/equipe/{agent}/fil`.
+
+**Code** : `atelier/panneau.py`, `web/js/views/panneau.js` ; pour « Agents », `atelier/equipe.py`,
+`web/js/views/equipe.js`. **Doc** : [`vision/panneau.md`](vision/panneau.md).
 
 ### 7.3 Bureaux relayés (QGIS, Blender, n8n)
 
