@@ -10,13 +10,17 @@ silence quand le service ne se décrit pas ou se décrit mal, et l'acceptation.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from mcp_gateway.atelier.api import build_app
 from mcp_gateway.atelier.apps.bureaux import vues_du_pool
-from mcp_gateway.atelier.commandes.a_valider import ACCEPTEE
+from mcp_gateway.atelier.commandes.a_valider import ACCEPTEE, REFUSEE
 from mcp_gateway.atelier.commandes.catalogue import APERCU, FAIT, contexte_interface
+from mcp_gateway.atelier.commandes.connecteurs import reprendre_les_vues_proposees
 from mcp_gateway.atelier.commandes.creations import ServicesCreations
 from mcp_gateway.atelier.commandes.modele import ORIGINE_MCP, Contexte
 from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
@@ -165,3 +169,83 @@ def test_un_modele_ne_peut_pas_accepter_la_proposition(atelier: Any, service: di
     refus = _executer(atelier, "atelier_a_valider_accepter", {"id": p.id}, _modele())
     assert refus.statut != FAIT
     assert "atelier" not in _pool(atelier)["unreal"]
+
+
+# ── Une proposition déposée avant le changement de règle ────────────────────
+
+
+def _ancienne(atelier: Any, nom: str, port: int, **jeton: str) -> Any:
+    """Ce que déposait l'Atelier avant : un secret à part, même pour une vue à l'adresse du connecteur."""
+    cle = {
+        "vues": [
+            {
+                "nom": "page",
+                "genre": "application",
+                "titre": "Dessin",
+                "amont": f"http://{nom}:{port}",
+                "jeton": {"depuis": f"secret:{nom}-page", "pose": "entete:Authorization", **jeton},
+            }
+        ]
+    }
+    return atelier.app.state.a_valider.deposer(
+        "creation",
+        f"{nom} : ouvrir Dessin dans le panneau",
+        f"créez le secret {nom}-page",
+        acteur="client-distant",
+        action={"commande": "atelier_connecteur_modifier", "arguments": {"nom": nom, "atelier": cle}},
+        empreinte=f"descripteur|{nom}|{json.dumps(cle, sort_keys=True)}",
+    )
+
+
+def _reprendre(atelier: Any) -> list[str]:
+    return reprendre_les_vues_proposees(atelier.app)
+
+
+def test_une_ancienne_proposition_est_remplacee_par_la_bonne(atelier: Any, service: dict[str, Any]) -> None:
+    service["reponse"] = None
+    _ajouter(atelier, {"nom": "dessin", "url": "http://dessin:8000/mcp"})
+    ancienne = _ancienne(atelier, "dessin", 8000)
+    assert _reprendre(atelier) == ["dessin"]
+    (p,) = _propositions(atelier)
+    assert p.id != ancienne.id
+    assert p.acteur == "client-distant"
+    assert p.action["arguments"]["atelier"]["vues"][0]["jeton"]["depuis"] == "entete:Authorization"
+    assert p.detail["secrets"] == [] and "dessin-page" not in p.resume
+    ecartee = atelier.app.state.a_valider.lire(ancienne.id)
+    assert ecartee.statut == REFUSEE and p.id in ecartee.decision["motif"]
+    assert "atelier" not in _pool(atelier)["dessin"]  # rien n'est accepté à la place de la personne
+    assert _reprendre(atelier) == []
+    accepte = _executer(atelier, "atelier_a_valider_accepter", {"id": p.id}, contexte_interface())
+    assert accepte.statut == FAIT, accepte.charge
+
+
+@pytest.mark.parametrize(
+    ("port", "jeton"),
+    [(8080, {}), (8000, {"schema": "basic"}), (8000, {"depuis": "secret:autre-nom"})],
+    ids=["autre port", "mot de passe", "secret choisi par la personne"],
+)
+def test_un_secret_encore_utile_reste_demande(atelier: Any, service: dict[str, Any], port: int, jeton: dict[str, str]) -> None:
+    service["reponse"] = None
+    _ajouter(atelier, {"nom": "dessin", "url": "http://dessin:8000/mcp"})
+    ancienne = _ancienne(atelier, "dessin", port, **jeton)
+    assert _reprendre(atelier) == []
+    assert [p.id for p in _propositions(atelier)] == [ancienne.id]
+
+
+def test_un_connecteur_parti_ou_un_autre_hote_ne_change_rien(atelier: Any, service: dict[str, Any]) -> None:
+    service["reponse"] = None
+    _ajouter(atelier, {"nom": "dessin", "url": "http://ailleurs:8000/mcp"})
+    _ancienne(atelier, "dessin", 8000)
+    _ancienne(atelier, "parti", 8000)
+    assert _reprendre(atelier) == []
+    assert len(_propositions(atelier)) == 2
+
+
+def test_le_demarrage_reprend_les_propositions(atelier: Any, service: dict[str, Any]) -> None:
+    service["reponse"] = None
+    _ajouter(atelier, {"nom": "dessin", "url": "http://dessin:8000/mcp"})
+    ancienne = _ancienne(atelier, "dessin", 8000)
+    with TestClient(build_app(settings=atelier.app.state.settings, use_fake=True)):
+        pass
+    (p,) = _propositions(atelier)
+    assert p.id != ancienne.id

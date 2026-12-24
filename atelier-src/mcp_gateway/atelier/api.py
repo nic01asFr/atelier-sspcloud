@@ -819,6 +819,13 @@ def build_app(
             except OSError as exc:
                 log.warning("socle des agents non posé : %s", exc)
             await gateway_startup(app, settings)
+        # Les vues proposées avant un changement de règle : la personne doit accepter la bonne déclaration, pas l'ancienne.
+        from mcp_gateway.atelier.commandes.connecteurs import reprendre_les_vues_proposees
+
+        try:
+            await asyncio.to_thread(reprendre_les_vues_proposees, app)
+        except Exception as exc:  # noqa: BLE001 — une proposition restée ancienne n'empêche pas de démarrer
+            log.warning("propositions de vues non reprises : %s", exc)
         # Les groupes laissés par un Atelier mort sans rien arrêter, puis la
         # surveillance des applications.
         try:
