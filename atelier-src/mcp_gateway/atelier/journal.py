@@ -15,14 +15,27 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from mcp_gateway.atelier.events import sans_substituts
 
 # Ce qu'un lecteur doit voir. Les autres types — événements de flux, opérations
 # de file — appartiennent à la mécanique, pas à la conversation.
 TYPES_MONTRES = ("user", "assistant", "result")
+
+# Le texte d'un résultat d'outil au-delà ne part pas avec le fil : l'écran en
+# montre 4000 caractères, et un seul `Read` en a rendu 11 Mo (24/12).
+TEXTE_MAX_RESULTAT = 100_000
+# Ce que le filtre des secrets voit au-delà de la coupe, pour y reconnaître un
+# secret à cheval. Une valeur connue tient dans 4 Ko (`filtre_transcripts`).
+MARGE_DE_COUPE = 4096
+# Des champs que le CLI écrit pour lui-même ; le premier est le double exact du
+# résultat d'outil. Aucun lecteur du fil ne les ouvre.
+CHAMPS_NON_LUS = ("tool_use_result", "toolUseResult", "wire_tool_inputs", "tool_result_meta")
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Le même geste s'écrit de deux façons : `/compact` chez nous,
@@ -95,35 +108,89 @@ def est_synthetique(entree: dict[str, Any], texte: str = "") -> bool:
     return normaliser(texte or texte_dune_entree(entree)).startswith(DEBUTS_SYNTHETIQUES)
 
 
+def _couper(texte: str, filtrer: Callable[[str], str] | None) -> str:
+    """Le début du texte, et combien il en manque.
+
+    Un secret coupé en deux ne serait plus reconnu par le filtre de sortie : on
+    filtre donc un peu plus loin que la coupe, puis on écarte cette marge.
+    """
+    if len(texte) <= TEXTE_MAX_RESULTAT:
+        return texte
+    debut = texte[: TEXTE_MAX_RESULTAT + MARGE_DE_COUPE]
+    if filtrer is not None:
+        debut = filtrer(debut)
+    debut = debut[: min(TEXTE_MAX_RESULTAT, len(debut) - MARGE_DE_COUPE)]
+    return f"{debut}\n[… résultat coupé : {len(texte) - len(debut)} caractères non affichés]"
+
+
+def _alleger_resultat(valeur: Any, filtrer: Callable[[str], str] | None) -> Any:
+    if isinstance(valeur, str):
+        return _couper(valeur, filtrer)
+    if isinstance(valeur, list):
+        return [_alleger_resultat(v, filtrer) for v in valeur]
+    if isinstance(valeur, dict):
+        # Les octets d'une image ou d'un document : l'écran n'en montre rien.
+        octets = valeur.get("type") == "base64"
+        return {
+            k: "" if octets and k == "data" else _alleger_resultat(v, filtrer) for k, v in valeur.items()
+        }
+    return valeur
+
+
+def alleger(entree: dict[str, Any], filtrer: Callable[[str], str] | None = None) -> dict[str, Any]:
+    """L'entrée sans ce que personne ne lit. Les paroles, elles, restent entières."""
+    allegee = {k: v for k, v in entree.items() if k not in CHAMPS_NON_LUS}
+    message = allegee.get("message")
+    contenu = message.get("content") if isinstance(message, dict) else None
+    if isinstance(contenu, list):
+        allegee["message"] = {
+            **message,
+            "content": [
+                _alleger_resultat(b, filtrer) if isinstance(b, dict) and b.get("type") == "tool_result" else b
+                for b in contenu
+            ],
+        }
+    return allegee
+
+
+def _entree_montree(
+    ligne: str, *, allegee: bool = False, filtrer: Callable[[str], str] | None = None
+) -> dict[str, Any] | None:
+    """L'entrée d'une ligne de registre, ou rien si elle n'est pas à montrer."""
+    ligne = ligne.strip()
+    if not ligne.startswith("{"):
+        return None
+    try:
+        e = json.loads(ligne)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(e, dict) or e.get("type") not in TYPES_MONTRES:
+        return None
+    if allegee:
+        e = alleger(e, filtrer)
+    # Un emoji coupé en deux dans le transcrit du CLI donne un substitut isolé
+    # que `json.loads` accepte mais que la réponse JSON refuse ensuite
+    # d'encoder : on le retire ici.
+    e = sans_substituts(e)
+    if e.get("type") == "user" and est_machinal(texte_dune_entree(e)):
+        return None
+    return e
+
+
 def _entrees(chemin: Path) -> list[dict[str, Any]]:
     if not chemin.is_file():
         return []
-    out: list[dict[str, Any]] = []
     try:
         flux = chemin.open(encoding="utf-8", errors="replace")
     except OSError:
         return []
     with flux:
-        for ligne in flux:
-            ligne = ligne.strip()
-            if not ligne.startswith("{"):
-                continue
-            try:
-                # Un emoji coupé en deux dans le transcrit du CLI donne un
-                # substitut isolé que `json.loads` accepte mais que la réponse
-                # JSON refuse ensuite d'encoder : on le retire ici.
-                e = sans_substituts(json.loads(ligne))
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(e, dict) or e.get("type") not in TYPES_MONTRES:
-                continue
-            if e.get("type") == "user" and est_machinal(texte_dune_entree(e)):
-                continue
-            out.append(e)
-    return out
+        return [e for e in map(_entree_montree, flux) if e is not None]
 
 
-def fondre(registres: list[Path]) -> list[dict[str, Any]]:
+def fondre(
+    registres: list[Path], lire: Callable[[Path], list[dict[str, Any]]] = _entrees
+) -> list[dict[str, Any]]:
     """Une histoire unique, ordonnée, sans doublon.
 
     L'ordre des registres compte : le premier a raison sur la forme. On donne
@@ -154,7 +221,7 @@ def fondre(registres: list[Path]) -> list[dict[str, Any]]:
         # la lisait comme la réponse du tour, puis montrait la vraie réponse une
         # seconde fois (constaté sur le pod le 26/09).
         precedent = ""
-        for e in _entrees(chemin):
+        for e in lire(chemin):
             if e.get("timestamp"):
                 precedent = str(e.get("timestamp"))
             elif precedent:
@@ -183,10 +250,80 @@ def fondre(registres: list[Path]) -> list[dict[str, Any]]:
     return [e for _, _, e in retenues]
 
 
-def histoire_unifiee(registres: list[Path]) -> str:
+def histoire_unifiee(
+    registres: list[Path], lire: Callable[[Path], list[dict[str, Any]]] = _entrees
+) -> str:
     """La conversation fondue, au format de lignes que l'affichage attend."""
-    lignes = [json.dumps(e, ensure_ascii=False) for e in fondre(registres)]
+    lignes = [json.dumps(e, ensure_ascii=False) for e in fondre(registres, lire)]
     return "\n".join(lignes) + ("\n" if lignes else "")
+
+
+@dataclass
+class _Registre:
+    """Ce qu'on a déjà lu d'un registre, et de quoi savoir s'il a été réécrit."""
+
+    entrees: list[dict[str, Any]] = field(default_factory=list)
+    octets: int = 0
+    empreinte: bytes = b""
+    verrou: threading.Lock = field(default_factory=threading.Lock)
+
+
+class LectureDuFil:
+    """Le fil tel que la page le demande : allégé, et sans relire ce qui a été lu.
+
+    La page redemande le fil entier à chaque reprise. Un registre ne fait
+    qu'ajouter : on garde ses entrées allégées et on ne lit que la suite. S'il a
+    été coupé ou réécrit (« reprendre ici »), les derniers octets lus ne sont
+    plus à leur place, et on repart du début.
+    """
+
+    _EMPREINTE = 256
+
+    def __init__(self, filtrer: Callable[[str], str] | None = None, fichiers_max: int = 16) -> None:
+        self._filtrer = filtrer
+        self._fichiers_max = fichiers_max
+        self._gardes: OrderedDict[Path, _Registre] = OrderedDict()
+        self._verrou = threading.Lock()
+
+    def texte(self, registres: list[Path]) -> str:
+        return histoire_unifiee(registres, self._lire)
+
+    def _registre(self, chemin: Path) -> _Registre:
+        with self._verrou:
+            garde = self._gardes.setdefault(chemin, _Registre())
+            self._gardes.move_to_end(chemin)
+            while len(self._gardes) > self._fichiers_max:
+                self._gardes.popitem(last=False)
+            return garde
+
+    def _lire(self, chemin: Path) -> list[dict[str, Any]]:
+        garde = self._registre(chemin)
+        with garde.verrou:
+            try:
+                with chemin.open("rb") as flux:
+                    return self._suivre(flux, garde)
+            except OSError:
+                garde.entrees, garde.octets, garde.empreinte = [], 0, b""
+                return []
+
+    def _suivre(self, flux: Any, garde: _Registre) -> list[dict[str, Any]]:
+        flux.seek(garde.octets - len(garde.empreinte))
+        if flux.read(len(garde.empreinte)) != garde.empreinte:
+            garde.entrees, garde.octets, garde.empreinte = [], 0, b""
+            flux.seek(0)
+        for brute in flux:
+            e = _entree_montree(
+                brute.decode("utf-8", errors="replace"), allegee=True, filtrer=self._filtrer
+            )
+            if not brute.endswith(b"\n"):
+                # Une ligne sans fin est peut-être en cours d'écriture : on la
+                # montre si elle se lit, sans la tenir pour acquise.
+                return [*garde.entrees, e] if e is not None else list(garde.entrees)
+            garde.octets += len(brute)
+            garde.empreinte = (garde.empreinte + brute[-self._EMPREINTE :])[-self._EMPREINTE :]
+            if e is not None:
+                garde.entrees.append(e)
+        return list(garde.entrees)
 
 
 def a_absorber(
