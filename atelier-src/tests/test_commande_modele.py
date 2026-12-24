@@ -145,10 +145,20 @@ def test_les_modeles_du_compte_claude_ne_sont_pas_proposes(monkeypatch: pytest.M
     from mcp_gateway.atelier import abonnement, models_catalog
 
     monkeypatch.setattr(abonnement, "modeles", lambda settings: [("claude-du-compte", "Opus")])
-    monkeypatch.setattr(models_catalog, "list_available_models", lambda settings: {
+    monkeypatch.setattr(models_catalog, "list_available_models", lambda settings, **_: {
         "models": [{"id": "inkling2-mini"}, {"id": "claude-du-compte"}]})
     app = SimpleNamespace(state=SimpleNamespace(settings=None))
     assert _modeles(app) == ["inkling2-mini"]
+
+
+def test_les_modeles_sont_lus_a_la_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Régression (24/12) : après un redémarrage, la liste gardée est vide et le modèle de vision était « inconnu »."""
+    from mcp_gateway.atelier import abonnement, models_catalog
+
+    monkeypatch.setattr(abonnement, "modeles", lambda settings: [])
+    monkeypatch.setattr(models_catalog, "list_available_models", lambda settings, *, en_direct=False: {
+        "models": [{"id": "inkling2-mini"}] if en_direct else []})
+    assert _modeles(SimpleNamespace(state=SimpleNamespace(settings=None))) == ["inkling2-mini"]
 
 
 def test_les_boites_hors_bornes_sont_ecartees() -> None:

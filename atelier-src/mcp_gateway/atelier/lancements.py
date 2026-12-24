@@ -1161,7 +1161,9 @@ class Lanceur:
             # Il dort : pas de conclusion, la copie reste à lui.
             self._journaliser(lancement, ATTEND)
             with self._verrou:
-                self._fils.pop(identifiant, None)
+                # Une réponse a pu relancer le lancement entre-temps : son fil n'est plus celui-ci.
+                if self._fils.get(identifiant) is threading.current_thread():
+                    del self._fils[identifiant]
             return
         if lancement.branche and lancement.copie:
             try:
@@ -1277,6 +1279,15 @@ class Lanceur:
         self._journaliser(dormeur, "reprend")
         fil.start()
         return True
+
+    def attendre_l_endormissement(self, conversation: str, delai_s: float) -> None:
+        """Laisse finir le tour en cours d'un lancement de cette conversation : il n'est « en attente » qu'ensuite."""
+        with self._verrou:
+            en_cours = next(
+                (l.id for l in self.tous() if l.conversation == conversation and l.etat == EN_COURS), ""
+            )
+        if en_cours:
+            self.attendre(en_cours, delai_s)
 
     def attendre(self, identifiant: str, delai_s: float = 10.0) -> Lancement | None:
         """Attend la fin du fil d'un lancement (tests, arrêt propre)."""

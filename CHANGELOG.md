@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un accord donné au moment où l'agent s'endort n'est plus perdu** : sans réponse pendant dix minutes, un tour se met
+  en veille ; une réponse tombée dans cette seconde était enregistrée, mais l'agent ne repartait jamais.
+- **Interroger un autre modèle marche dès le redémarrage** : `atelier_modele_demander` lit la liste des modèles à la
+  source, au lieu d'une liste gardée en mémoire et encore vide.
+
 - **Un agent qui en pilote un autre répond aux lectures courantes** : `git -C <projet> status` et une commande finie
   par `2>/dev/null` remontaient à la personne, alors qu'elles restent dans le projet. Le lanceur y répond maintenant
   lui-même. En échange, une option de `git` capable de lancer un programme (`-c`, `--exec-path`) remonte toujours.

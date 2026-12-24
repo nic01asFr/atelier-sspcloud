@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -466,8 +467,10 @@ def test_la_fiche_dit_en_attente_de_vous_apres_une_veille(atelier: TestClient) -
 # -- les agents lancés ---------------------------------------------------
 
 
-def _lancer_un_agent_qui_dort(reglages: AtelierSettings):
-    """Un client dont le harnais factice endort le premier tour de l'agent lancé."""
+def _lancer_un_agent_qui_dort(reglages: AtelierSettings, avant_de_dormir=lambda: None):
+    """Un client dont le harnais factice endort le premier tour de l'agent lancé.
+
+    `avant_de_dormir` se joue une fois la question en veille, avant que le tour ne rende la main."""
     from mcp_gateway.atelier.api import build_app
     from mcp_gateway.atelier.events import AtelierEvent
     from mcp_gateway.atelier.harness import TurnResult
@@ -494,6 +497,7 @@ def _lancer_un_agent_qui_dort(reglages: AtelierSettings):
                     arguments={"command": "pip install torch"},
                 )
             )
+            avant_de_dormir()
             return TurnResult(session_id=session_id, exit_code=0, events=[ev],
                               log_path="", transcript_path="", text="")
         return TurnResult(session_id=session_id, exit_code=0, events=[],
@@ -543,6 +547,63 @@ def test_la_reponse_relance_le_meme_lancement_jusqu_a_sa_fin(reglages: AtelierSe
         assert messages[1].startswith("[Atelier]") and "pip install torch" in messages[1]
     finally:
         client.__exit__(None, None, None)
+
+
+def test_une_reponse_pendant_l_endormissement_relance_le_lancement(reglages: AtelierSettings) -> None:
+    """Régression (24/12) : accord donné dans la seconde où le tour s'endort. Le lancement n'était pas encore
+    « en attente », le message partait dans la file d'un tour qui finissait, et l'agent ne repartait jamais."""
+    posee, repondu = threading.Event(), threading.Event()
+
+    def avant_de_dormir() -> None:
+        posee.set()
+        repondu.wait(10)
+
+    client, identifiant, messages = _lancer_un_agent_qui_dort(reglages, avant_de_dormir)
+    try:
+        lanceur = client.app.state.lancements
+        assert posee.wait(10)
+        entete = {"Authorization": f"Bearer {_cle(client)}"}
+        r = client.post("/v1/decisions/rq1", headers=entete, json={"decision": "allow"})
+        assert r.json()["reprise"] is True
+        time.sleep(0.3)
+        repondu.set()
+
+        assert _attendre(lambda: lanceur.lire(identifiant).etat == "fini"), lanceur.lire(identifiant).en_dict()
+        assert lanceur.lire(identifiant).texte == "installé"
+        assert len(messages) == 2 and messages[1].startswith("[Atelier]")
+    finally:
+        repondu.set()
+        client.__exit__(None, None, None)
+
+
+def test_une_reponse_pendant_l_endormissement_relance_la_conversation(atelier: TestClient) -> None:
+    """La même course, pour une conversation que la personne a ouverte elle-même."""
+    from mcp_gateway.atelier.harness import TurnResult
+
+    sid = _conversation(atelier)
+    harnais, store = atelier.app.state.harness, atelier.app.state.store
+    posee, repondu, messages = threading.Event(), threading.Event(), []
+
+    def tour(session_id, message, **kw):
+        messages.append(message)
+        if len(messages) == 1:
+            _en_veille(atelier, sid)
+            posee.set()
+            repondu.wait(10)
+        return TurnResult(session_id=sid, exit_code=0, events=[], log_path="", transcript_path="", text="")
+
+    harnais.run_turn = tour  # type: ignore[method-assign]
+    premier = threading.Thread(target=lambda: store.send(sid, "fais-le", peut_attendre=True), daemon=True)
+    premier.start()
+    try:
+        assert posee.wait(10)
+        entete = {"Authorization": f"Bearer {_cle(atelier)}"}
+        assert atelier.post("/v1/decisions/r1", headers=entete, json={"decision": "allow"}).status_code == 200
+        time.sleep(0.3)
+    finally:
+        repondu.set()
+    assert _attendre(lambda: len(messages) == 2), messages
+    assert messages[1].startswith("[Atelier]")
 
 
 def test_arreter_un_agent_qui_dort_ferme_sa_question(reglages: AtelierSettings) -> None:

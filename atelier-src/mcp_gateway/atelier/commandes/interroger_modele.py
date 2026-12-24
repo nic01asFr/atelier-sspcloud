@@ -127,7 +127,7 @@ def _modeles(app: Any) -> list[str]:
 
     settings = app.state.settings
     du_compte = {mid for mid, _ in abonnement.modeles(settings)}
-    vus = [str(m["id"]) for m in list_available_models(settings).get("models") or []]
+    vus = [str(m["id"]) for m in list_available_models(settings, en_direct=True).get("models") or []]
     return [m for m in vus if m not in du_compte]
 
 

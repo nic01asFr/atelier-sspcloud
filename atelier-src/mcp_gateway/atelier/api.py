@@ -103,6 +103,8 @@ from mcp_gateway.atelier.wikichat_pilote_proxy import proxy_wikichat_pilote
 log = logging.getLogger("atelier.api")
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+# Le temps laissé à un tour qui s'endort pour rendre la main, avant de le relancer.
+DELAI_D_ENDORMISSEMENT_S = 15.0
 
 
 class FournisseurBody(BaseModel):
@@ -2265,6 +2267,13 @@ def build_app(
 
         def travail() -> None:
             try:
+                # La réponse a pu arriver pendant que le tour s'endormait : envoyée tout de
+                # suite, elle resterait dans la file d'un tour qui ne la lira plus.
+                store.attendre_la_fin_du_tour(session_id, DELAI_D_ENDORMISSEMENT_S)
+                if lanceur is not None:
+                    lanceur.attendre_l_endormissement(session_id, DELAI_D_ENDORMISSEMENT_S)
+                    if lanceur.reprendre_apres_veille(session_id, message, publier):
+                        return
                 store.send(
                     session_id,
                     message,
