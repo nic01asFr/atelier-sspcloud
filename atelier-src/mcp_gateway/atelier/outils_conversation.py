@@ -891,7 +891,8 @@ class OutilsAtelier:
         from mcp_gateway.atelier.perimetre_du_lanceur import hors_perimetre
 
         racine = Path(self.store.settings.projects_dir) / rec.slug
-        raison = hors_perimetre(demande, racine)
+        dossier_du_lanceur = getattr(self.store, "dossier_du_lanceur", None)
+        raison = hors_perimetre(demande, racine, dossier_du_lanceur(demande.session_id) if dossier_du_lanceur else None)
         if raison is not None:
             raise _Refus(
                 f"hors de ton périmètre de lanceur ({raison}) : cette demande attend la personne, "

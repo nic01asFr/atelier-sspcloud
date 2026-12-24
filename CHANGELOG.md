@@ -13,6 +13,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un agent lancé n'annonce plus un accord que personne ne peut donner** : arrêter, classer ou supprimer la conversation
+  d'un agent endormi effaçait sa demande, mais il restait « Attend un accord » pour toujours, sans carte où répondre. Il
+  est maintenant arrêté avec elle, et le dit. Ceux qui étaient déjà bloqués se débloquent au démarrage de l'Atelier.
+- **L'Assistant accorde à ses agents la lecture de son propre dossier** : il préparait un fichier, lançait un agent pour
+  le copier dans un projet, et n'avait pas le droit de l'y autoriser. Il le peut, fichier par fichier, en lecture ;
+  écrire hors du projet, déplacer, ou lire ailleurs reste à la personne. Il voit aussi les demandes endormies.
 - **Un seul jeton pour un service et sa page** : quand un connecteur propose une vue servie à sa propre adresse, elle
   reprend le jeton qu'on lui a accordé, au lieu d'en demander une copie sous un autre nom. Un autre port ou une
   authentification par mot de passe garde son secret à part. Si le jeton manque, la page dit où le donner.

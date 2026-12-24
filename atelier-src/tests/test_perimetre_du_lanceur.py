@@ -338,3 +338,73 @@ def test_git_c_accepte_le_chemin_complet_du_projet(racine: Path) -> None:
     assert hors_perimetre(_d("Bash", command=f"git -C {projet} push origin main"), racine)
     assert hors_perimetre(_d("Bash", command=f"git -C {projet}/.git status"), racine)
     assert hors_perimetre(_d("Bash", command=f"git -C {projet}-voisin status"), racine)
+
+
+# ── Le dossier de l'Assistant qui a lancé ────────────────────────────────────
+
+
+@pytest.fixture()
+def espaces(tmp_path: Path) -> tuple[Path, Path]:
+    """Le projet, et le dossier de la conversation de l'Assistant qui y a lancé un agent."""
+    projet, assistant = tmp_path / "projects" / "demo", tmp_path / "memoire" / "assistant" / "sessions" / "a1"
+    (projet / "artifacts").mkdir(parents=True)
+    (assistant / ".claude").mkdir(parents=True)
+    (assistant / "page.html").write_text("x", encoding="utf-8")
+    (assistant / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+    (assistant.parent / "autre.txt").write_text("x", encoding="utf-8")
+    return projet, assistant
+
+
+def test_le_lanceur_fait_copier_un_fichier_de_son_propre_dossier(espaces: tuple[Path, Path]) -> None:
+    projet, assistant = espaces
+    page = (assistant / "page.html").as_posix()
+    for demande in (
+        _d("Bash", command=f"cp {page} artifacts/index.html"),
+        _d("Bash", command=f"cp -f '{page}' artifacts/index.html && git add artifacts/index.html"),
+        _d("Bash", command=f"cat {page} | head -5"),
+        _d("Read", file_path=page),
+    ):
+        assert hors_perimetre(demande, projet, assistant) is None, demande.arguments
+        assert hors_perimetre(demande, projet), "sans lanceur connu, la personne décide"
+
+
+def test_le_dossier_du_lanceur_ne_s_ouvre_qu_en_lecture_et_fichier_par_fichier(espaces: tuple[Path, Path]) -> None:
+    projet, assistant = espaces
+    page, dossier = (assistant / "page.html").as_posix(), assistant.as_posix()
+    for demande in (
+        _d("Write", file_path=page),
+        _d("Edit", file_path=page),
+        _d("Bash", command=f"cp artifacts/index.html {page}"),
+        _d("Bash", command=f"cp {page} {dossier}/copie.html"),
+        _d("Bash", command=f"cp -t {dossier} {page}"),
+        _d("Bash", command=f"cp --target-directory={dossier} artifacts/a {page}"),
+        _d("Bash", command=f"cp -s {page} artifacts/lien"),
+        _d("Bash", command=f"cp {page}"),
+        _d("Bash", command=f"mv {page} artifacts/index.html"),
+        _d("Bash", command=f"sed -i s/x/y/ {page}"),
+        _d("Bash", command=f"cat artifacts/a > {page}"),
+        _d("Bash", command=f"touch {page}"),
+        # Une redirection ne fait pas passer la destination de `cp` pour une source.
+        _d("Bash", command=f"cp artifacts/a {page} 2>/dev/null"),
+        _d("Bash", command=f"cp artifacts/a {page} > artifacts/log"),
+        _d("Bash", command=f"cp artifacts/a {page} 2>&1"),
+        *(_d("Bash", command=f"cat artifacts/a {signe} {page}") for signe in (">>", ">|", "&>", ">&", "2>", "<>")),
+        *(_d("Bash", command=f"cat artifacts/a {signe}{page}") for signe in (">", ">>", ">|", "&>", ">&", "2>")),
+        _d("Bash", command=f"cp -r {dossier} artifacts/"),
+        _d("Bash", command=f"cp {dossier}/* artifacts/"),
+        _d("Bash", command=f"cat {dossier}/.claude/settings.json"),
+        _d("Read", file_path=f"{dossier}/.claude/settings.json"),
+        _d("Bash", command=f"cat {dossier}/../autre.txt"),
+        _d("Bash", command=f"cat {dossier}/absent.txt"),
+        _d("Bash", command="cat /etc/hosts"),
+    ):
+        assert hors_perimetre(demande, projet, assistant), demande.arguments
+
+
+def test_un_lien_du_dossier_du_lanceur_ne_mene_pas_ailleurs(espaces: tuple[Path, Path]) -> None:
+    projet, assistant = espaces
+    try:
+        (assistant / "lien.txt").symlink_to(assistant.parent / "autre.txt")
+    except OSError:
+        pytest.skip("liens symboliques indisponibles")
+    assert hors_perimetre(_d("Bash", command=f"cat {(assistant / 'lien.txt').as_posix()}"), projet, assistant)

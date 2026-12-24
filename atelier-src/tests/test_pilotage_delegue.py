@@ -18,7 +18,7 @@ from mcp_gateway.atelier.api import build_app
 from mcp_gateway.atelier.auth import OwnerAuth
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.decisions import Demande
-from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME, ECHANGES_D_UN_AGENT_AUTONOME
+from mcp_gateway.atelier.lancements import COMMANDES_D_UN_AGENT_AUTONOME, ECHANGES_D_UN_AGENT_AUTONOME, Lancement
 from mcp_gateway.atelier.mcp_endpoint import register_mcp_endpoint
 from mcp_gateway.atelier.outils_conversation import (
     APPEL_INTERACTIF,
@@ -126,8 +126,8 @@ def test_le_delegue_lit_ce_qu_il_accorde(reglages: AtelierSettings) -> None:
         demande = Demande(
             request_id="r1", session_id="s1", outil="mcp__webtools__webtools_search", arguments={"query": "colonnade"}
         )
-        lanceur.store.harness.decisions = SimpleNamespace(en_attente=lambda _c: [demande])
-        lancement = SimpleNamespace(projet="alpha", conversation="s1")
+        lanceur.store.harness.decisions = SimpleNamespace(en_attente=lambda _c: [demande], orphelines=list)
+        lancement = Lancement(id="lc-1", origine="", acteur="", projet="alpha", conversation="s1")
         sans = lanceur.demandes_en_attente(lancement)[0]
         assert sans["au_lanceur"] is False and "arguments" not in sans
         marque = DELEGUE_DE_LA_PERSONNE.set("c1")

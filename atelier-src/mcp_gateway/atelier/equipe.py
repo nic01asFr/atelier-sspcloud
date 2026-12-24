@@ -245,7 +245,7 @@ class Equipe:
         for d in sorted(attendues.values(), key=lambda d: d.posee_le):
             if d.session_id in actifs:
                 l = actifs[d.session_id]
-                raison = hors_perimetre(d, self.lanceur.racine_du_projet(l)) if l.supervise else ""
+                raison = hors_perimetre(d, self.lanceur.racine_du_projet(l), self.lanceur.dossier_a_lire(l)) if l.supervise else ""
                 de, nom, repond = l.id, l.nom or l.id, "pilote" if raison is None else "personne"
             elif d.session_id == rec.session_id:
                 auteur = next((m for m, outils in sous_agents if d.tool_use_id and d.tool_use_id in outils), None)

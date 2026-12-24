@@ -103,7 +103,7 @@ class RelaisAuLanceur:
             return
         from mcp_gateway.atelier.perimetre_du_lanceur import hors_perimetre, resume_de_la_demande
 
-        if hors_perimetre(demande, self.projets / lancement.projet) is not None:
+        if hors_perimetre(demande, self.projets / lancement.projet, self.lanceur.dossier_a_lire(lancement)) is not None:
             return  # la personne décide
         with self._verrou:
             if not self._reserver(lancement, f"demande:{demande.request_id}"):
