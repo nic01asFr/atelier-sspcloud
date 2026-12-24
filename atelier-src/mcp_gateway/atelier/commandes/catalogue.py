@@ -58,6 +58,9 @@ log = logging.getLogger("atelier.commandes")
 
 JETON_DUREE_S = 600
 ARGUMENT_CONFIRMATION = "confirmation"
+# La commande qui signale un défaut de l'Atelier (`signalements.py`) : une
+# commande qui plante la nomme à qui l'a appelée.
+SIGNALER = "atelier_signaler"
 
 FAIT = "fait"
 APERCU = "apercu"
@@ -611,7 +614,13 @@ class Catalogue:
                 identifiant=identifiant, commande=commande, classe=classe, ctx=ctx,
                 arguments=arguments, resultat=ERREUR, effet=None, debut=debut, motif=motif,
             )
-            return Reponse(ERREUR, {"erreur": motif}, identifiant)
+            charge = {"erreur": motif}
+            if nom != SIGNALER and self.commande(SIGNALER) is not None:
+                charge["a_signaler"] = (
+                    "L'Atelier a planté, ce n'est pas ta faute : signale-le avec "
+                    f"{SIGNALER} (genre bug, outil {nom}), puis continue autrement."
+                )
+            return Reponse(ERREUR, charge, identifiant)
 
         if classe == LECTURE:
             # Une lecture ne change rien : elle n'a ni carte ni ligne au journal
@@ -658,6 +667,7 @@ __all__ = [
     "ErreurDeCommande",
     "FAIT",
     "REFUSE",
+    "SIGNALER",
     "Reponse",
     "contexte_interface",
 ]
