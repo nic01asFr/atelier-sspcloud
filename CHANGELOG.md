@@ -13,14 +13,14 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
-- **Les agents signalent ce qui ne va pas dans l'Atelier** : un outil qui plante ou une fonction qui manque se signale en
-  un appel (`atelier_signaler`), sans accord à donner. Un même problème fait une seule fiche, qui compte ses
-  occurrences. Vous les lisez, les écartez et en ajoutez depuis le « Suivi de l'Atelier », sous son projet.
-
 - **Un accord donné au moment où l'agent s'endort n'est plus perdu** : sans réponse pendant dix minutes, un tour se met
   en veille ; une réponse tombée dans cette seconde était enregistrée, mais l'agent ne repartait jamais.
 - **Interroger un autre modèle marche dès le redémarrage** : `atelier_modele_demander` lit la liste des modèles à la
   source, au lieu d'une liste gardée en mémoire et encore vide.
+
+- **Les agents signalent ce qui ne va pas dans l'Atelier** : un outil qui plante ou une fonction qui manque se signale en
+  un appel (`atelier_signaler`), sans accord à donner. Un même problème fait une seule fiche, qui compte ses
+  occurrences. Vous les lisez, les écartez et en ajoutez depuis le « Suivi de l'Atelier », sous son projet.
 
 - **Un agent qui en pilote un autre répond aux lectures courantes** : `git -C <projet> status` et une commande finie
   par `2>/dev/null` remontaient à la personne, alors qu'elles restent dans le projet. Le lanceur y répond maintenant
