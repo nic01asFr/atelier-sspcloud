@@ -28,6 +28,7 @@ from mcp_gateway.atelier.commandes.catalogue import FAIT, REFUSE, Catalogue, con
 from mcp_gateway.atelier.commandes.journal import Journal
 from mcp_gateway.atelier.commandes.modele import ORIGINE_MCP, Contexte
 from mcp_gateway.atelier.commandes.natives import Services, inscrire_les_natives
+from mcp_gateway.atelier.decisions import Demande
 
 
 def _modele() -> Contexte:
@@ -208,14 +209,27 @@ def test_l_api_liste_le_catalogue_et_rend_l_apercu_d_une_engageante(atelier, cle
     commandes = {c["nom"]: c for c in atelier.get("/v1/commandes", headers=entetes).json()["commandes"]}
     assert commandes["atelier_projet_creer"]["classe"] == "reversible"
     assert commandes["atelier_projet_creer"]["inverse"] == "atelier_projet_ranger"
-    reponse = atelier.post(
-        "/v1/commandes/atelier_decider",
-        headers=entetes,
-        json={"arguments": {"demande": "inconnue", "decision": "allow"}},
+
+    def decider(demande: str) -> Any:
+        return atelier.post(
+            "/v1/commandes/atelier_decider",
+            headers=entetes,
+            json={"arguments": {"demande": demande, "decision": "allow"}},
+        )
+
+    # Une demande qui n'existe pas ne donne pas de carte : le « Oui » n'aurait rien à accorder.
+    refusee = decider("inconnue")
+    assert refusee.status_code == 403 and "demande inconnue" in refusee.text
+
+    registre = atelier.app.state.harness.decisions
+    registre.deposer_en_veille(
+        Demande(request_id="a-confirmer", session_id="s-1", outil="Bash", arguments={"command": "ls"})
     )
+    reponse = decider("a-confirmer")
     assert reponse.status_code == 200 and reponse.json()["statut"] == "apercu"
     jeton = reponse.json()["resultat"]["confirmation"]
-    # Confirmée, elle s'exécute pour de bon : la demande inconnue est alors refusée par l'outil.
+    # Confirmée, elle s'exécute pour de bon : réglée entre-temps, la demande est refusée par l'outil.
+    registre.clore("a-confirmer", issue="refusee")
     confirme = atelier.post("/v1/commandes/confirmer", headers=entetes, json={"jeton": jeton})
     assert confirme.json()["statut"] == "erreur"
     assert "inconnue" in json.dumps(confirme.json()["resultat"], ensure_ascii=False)

@@ -855,6 +855,22 @@ class OutilsAtelier:
             return False
         return True
 
+    def apercu_de_la_decision(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Ce que la personne lit avant d'accorder. Lève `_Refus` si l'accord serait refusé ensuite."""
+        from mcp_gateway.atelier.decisions import resume_de_l_action
+
+        identifiant = str(args.get("demande") or "")
+        registre = self.harness.decisions
+        demande = registre.demande(identifiant) or registre.demande_tracee(identifiant)
+        if demande is None:
+            raise _Refus(f"demande inconnue : {identifiant}")
+        self._garder_le_perimetre_du_lanceur(demande)
+        toujours = (args.get("portee") or "") == "toujours"
+        return {
+            "action": resume_de_l_action(demande),
+            "portee": "toujours" if toujours else "cette fois seulement",
+        }
+
     def _garder_le_perimetre_du_lanceur(self, demande: Any, exiger_supervision: bool = False) -> None:
         """Un agent supervisé ne reçoit d'un lanceur que ce qui reste dans son projet.
 

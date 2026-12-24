@@ -195,6 +195,12 @@ const MOTS_INTERNES = ["artefact", "MCP", "jeton", "composition", "gabarit", "ex
   cliquer(oui);
   egal(recus[0]?.detail, { jeton: "jeton-123", commande: "atelier_lancer_agent" }, "le « Oui » porte le jeton");
 
+  const accord = texte(carteDAction({
+    ...apercu, commande: "atelier_decider", apercu: { action: "Bash — git push origin main", portee: "cette fois seulement" },
+  }));
+  porte(accord, "git push origin main", "la carte d'une autorisation nomme l'action");
+  porte(accord, "cette fois seulement", "et sa portée");
+
   const refus = carteDAction({ ...apercu, apercu: { refus: "projet inconnu : beta" } });
   egal(refus.querySelectorAll(".msg-carte-oui").length, 0, "un aperçu qui refuse n'offre pas « Oui »");
   porte(texte(refus), "projet inconnu : beta", "et dit pourquoi");
