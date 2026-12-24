@@ -172,42 +172,52 @@ if [ ! -x "$DOSSIER_CODE_SERVER/bin/code-server" ]; then
 fi
 CODE_SERVER="$DOSSIER_CODE_SERVER/bin/code-server"
 [ -w "$EXTENSIONS" ] && echo "{}" > "$EXTENSIONS/.obsolete"
-if ! "$CODE_SERVER" --extensions-dir "$EXTENSIONS" --list-extensions 2>/dev/null | grep -qi '^anthropic\.claude-code$'; then
+# Une extension écrite pendant que le volume était plein est tronquée : le 19 octobre,
+# la 2.1.303 faisait 230 Mo au lieu de 267 et chaque tour mourait en `exit_-7` (Bus error).
+extension_saine() { "$1/resources/native-binary/claude" --version >/dev/null 2>&1; }
+# Une copie vérifiée ou rien : `cp` s'arrête en route quand le disque est plein.
+copier_l_extension() {
+  local copie
+  copie="$2/$(basename "$1")"
+  if cp -a "$1" "$2"/ 2>/dev/null && extension_saine "$copie"; then return 0; fi
+  rm -rf "$copie"
+  return 1
+}
+# Les tronquées partent d'abord, en place comme au cache : `--install-extension --force` ne
+# répare pas un dossier déjà là. Le registre part avec elles et se refait d'après les dossiers ;
+# sinon il nomme la version retirée, et code-server efface toute autre à son démarrage (24/12).
+for extension in "$EXTENSIONS"/anthropic.claude-code-* "$CACHE_EXTENSIONS"/anthropic.claude-code-*; do
+  [ -d "$extension" ] || continue
+  extension_saine "$extension" && continue
+  avertir "extension $(basename "$extension") inutilisable (tronquée ? volume plein ?), retirée de $(dirname "$extension")"
+  rm -rf "$extension"
+  rm -f "$EXTENSIONS/extensions.json"
+done
+ls -d "$EXTENSIONS"/anthropic.claude-code-* >/dev/null 2>&1 || rm -f "$EXTENSIONS/extensions.json"
+extension_inscrite() {
+  "$CODE_SERVER" --extensions-dir "$EXTENSIONS" --list-extensions 2>/dev/null | grep -i '^anthropic\.claude-code$' >/dev/null
+}
+if ! extension_inscrite; then
   # Le cache sur le volume évite de retélécharger l'extension à chaque pod.
   # Seule la plus récente : copier tout le cache remplirait aussi le disque du pod.
   en_cache="$(ls -d "$CACHE_EXTENSIONS"/anthropic.claude-code-* 2>/dev/null | sort -V | tail -1 || true)"
-  if [ -n "$en_cache" ]; then
-    cp -a "$en_cache" "$EXTENSIONS"/ 2>/dev/null || true
+  if [ -n "$en_cache" ] && copier_l_extension "$en_cache" "$EXTENSIONS"; then
+    rm -f "$EXTENSIONS/extensions.json"
   fi
-  if ! "$CODE_SERVER" --extensions-dir "$EXTENSIONS" --list-extensions 2>/dev/null | grep -qi '^anthropic\.claude-code$'; then
+  if ! extension_inscrite; then
     dire "extension Claude Code"
     "$CODE_SERVER" --extensions-dir "$EXTENSIONS" --install-extension anthropic.claude-code --force >/dev/null 2>&1 \
       || avertir "l'extension Claude Code ne s'est pas installée (open-vsx injoignable ?)"
   fi
 fi
-# Une extension écrite pendant que le volume était plein est tronquée : le 19 octobre,
-# la 2.1.303 faisait 230 Mo au lieu de 267 et chaque tour mourait en `exit_-7` (Bus error).
-# On la retire et on reprend la dernière du cache, qui ne reçoit que des copies vérifiées.
-extension=""
-for _ in 1 2; do
-  extension="$(ls -d "$EXTENSIONS"/anthropic.claude-code-* 2>/dev/null | sort -V | tail -1 || true)"
-  if [ -n "$extension" ] && "$extension/resources/native-binary/claude" --version >/dev/null 2>&1; then
-    break
-  fi
-  if [ -n "$extension" ]; then
-    avertir "extension $(basename "$extension") inutilisable (tronquée ? volume plein ?), retirée"
-    # Aussi du cache : sinon la prochaine mise en route la recopierait (19/10, « claude : absent »).
-    rm -rf "$extension" "$CACHE_EXTENSIONS/$(basename "$extension")"
-  fi
-  extension=""
-  repli="$(ls -d "$CACHE_EXTENSIONS"/anthropic.claude-code-* 2>/dev/null | sort -V | tail -1 || true)"
-  [ -n "$repli" ] || break
-  cp -a "$repli" "$EXTENSIONS"/ 2>/dev/null || true
-done
-if [ -n "$extension" ]; then
+extension="$(ls -d "$EXTENSIONS"/anthropic.claude-code-* 2>/dev/null | sort -V | tail -1 || true)"
+if [ -n "$extension" ] && extension_saine "$extension"; then
   # Le cache est sur le volume (9,8 Go) : il ne garde que les deux dernières versions.
   # L'extension se met à jour seule, environ une fois par semaine, ~250 Mo chaque fois.
-  cp -a "$extension" "$CACHE_EXTENSIONS"/ 2>/dev/null || true
+  if [ ! -d "$CACHE_EXTENSIONS/$(basename "$extension")" ]; then
+    copier_l_extension "$extension" "$CACHE_EXTENSIONS" \
+      || avertir "extension $(basename "$extension") non gardée au cache (volume plein ?)"
+  fi
   ls -d "$CACHE_EXTENSIONS"/anthropic.claude-code-* 2>/dev/null | sort -V | head -n -2 | xargs -r rm -rf || true
   ln -sfn "$extension/resources/native-binary/claude" "$BIN/claude"
 else
