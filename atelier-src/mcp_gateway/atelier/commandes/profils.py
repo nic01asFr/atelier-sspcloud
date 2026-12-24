@@ -80,6 +80,10 @@ OUTILS_MEMOIRE_DU_PROJET = ("atelier_rappel", "atelier_fiche")
 # QGIS) : ces commandes prennent le projet de la conversation, n'écrivent que
 # dans `apps/<connecteur>/` et ne lisent que dans le projet.
 OUTILS_DES_APPLICATIONS = ("atelier_app_rapatrier", "atelier_app_deposer")
+# Signaler un défaut de l'Atelier lui-même, ou ce qui lui manque : n'écrit qu'une
+# fiche de signalement. Un défaut rencontré hors de tout projet compte autant,
+# donc un projet qu'on ne peut pas établir n'empêche pas l'appel.
+OUTILS_SANS_PROJET = frozenset({"atelier_signaler"})
 # Interroger l'agent qui l'a lancé : il ne sert que dans un lancement supervisé,
 # et refuse ailleurs en le disant.
 OUTILS_DU_PROFIL_CODE = frozenset(
@@ -87,6 +91,7 @@ OUTILS_DU_PROFIL_CODE = frozenset(
     + ("atelier_montrer", "atelier_navigateur_ouvrir", "atelier_demander_au_lanceur")
     + OUTILS_MEMOIRE_DU_PROJET
     + OUTILS_DES_APPLICATIONS
+    + tuple(OUTILS_SANS_PROJET)
 )
 
 # Les commandes de conversation d'avant la délégation (lot D) : l'Assistant
@@ -117,6 +122,8 @@ INSTRUCTIONS_CODE = (
     "navigateur, atelier_rappel et atelier_fiche pour retrouver les conversations "
     "passées de ton projet, atelier_app_deposer pour donner un fichier de ton projet à une "
     "application de bureau (Blender, QGIS) et atelier_app_rapatrier pour en reprendre un. "
+    "Si l'Atelier lui-même se comporte mal ou qu'une fonction te manque, atelier_signaler le "
+    "note en un appel. "
     "Le projet est celui de ta conversation : inutile de le passer. "
     "Pour voir ou faire agir un autre projet, écris à ses agents par wikichat."
 )
@@ -248,7 +255,8 @@ def message_hors_profil(nom: str) -> str:
     return (
         f"{nom} n'est pas un outil du profil code. Ici : tes créations "
         "(atelier_artefact_*), atelier_montrer, atelier_navigateur_ouvrir, atelier_rappel, "
-        "atelier_fiche, atelier_app_deposer, atelier_app_rapatrier, pour ton projet seulement. "
+        "atelier_fiche, atelier_app_deposer, atelier_app_rapatrier, pour ton projet seulement, et "
+        "atelier_signaler pour un défaut de l'Atelier. "
         "Ce qui touche un autre projet passe par "
         "ses agents, par wikichat."
     )
@@ -416,18 +424,27 @@ def cadrer_les_arguments(
 
     Hors profil `code`, rien ne change. En `code` : le nom doit être permis,
     et `projet` est celui de la conversation (rempli s'il manque, refusé s'il
-    diffère). `auteur` est retiré : c'est la conversation qui agit.
+    diffère ; vide pour un outil de `OUTILS_SANS_PROJET` si on ne le sait pas). `auteur` est retiré : c'est la conversation qui agit.
     """
     profil = profil if profil is not None else profil_courant()
     if not est_restreint(profil):
         return arguments
     if nom not in OUTILS_DU_PROFIL_CODE:
         raise HorsProfil(message_hors_profil(nom))
-    slug = projet_de_la_conversation(
-        store, conversation, projet_annonce if projet_annonce is not None else PROJET_ANNONCE.get()
-    )
+    try:
+        slug = projet_de_la_conversation(
+            store, conversation, projet_annonce if projet_annonce is not None else PROJET_ANNONCE.get()
+        )
+    except HorsProfil:
+        if nom not in OUTILS_SANS_PROJET:
+            raise
+        slug = ""
     cadres = dict(arguments or {})
     demande = str(cadres.get("projet") or "").strip()
+    if demande and not slug:
+        raise HorsProfil(
+            f"projet refusé : {demande}. Ta conversation n'a pas de projet connu : rappelle sans `projet`."
+        )
     if demande and demande != slug:
         raise HorsProfil(
             f"projet refusé : {demande}. Ta conversation appartient au projet {slug} et "
@@ -484,6 +501,7 @@ __all__ = [
     "HorsProfil",
     "INSTRUCTIONS_CODE",
     "OUTILS_DU_PROFIL_CODE",
+    "OUTILS_SANS_PROJET",
     "PROFIL_APPELANT",
     "PROFIL_ASSISTANT",
     "PROFIL_CODE",

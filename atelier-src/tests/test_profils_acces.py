@@ -51,6 +51,8 @@ OUTILS_CODE = {
     # Les fichiers de son projet, entre lui et Blender ou QGIS.
     "atelier_app_rapatrier",
     "atelier_app_deposer",
+    # Signaler un défaut de l'Atelier lui-même.
+    "atelier_signaler",
 }
 
 
@@ -206,6 +208,52 @@ def test_le_profil_code_a_ses_propres_consignes_et_rien_de_la_passerelle(porte: 
     assert porte.rpc("prompts/list", profil="code", conv=conv)["result"]["prompts"] == []
     assert porte.rpc("resources/list", profil="code", conv=conv)["result"]["resources"] == []
     assert "error" in porte.rpc("resources/read", {"uri": "profile://active"}, profil="code", conv=conv)
+
+
+# ── Signaler un défaut de l'Atelier ────────────────────────────────────
+
+SIGNALEMENT = {
+    "genre": "bug",
+    "resume": "La mémoire ne répond plus",
+    "attendu": "une réponse",
+    "obtenu": "délai dépassé après trente secondes",
+}
+
+
+def _projet_note(porte: Porte, charge: dict[str, Any]) -> str:
+    return porte.atelier.app.state.signalements.lire(charge["signalement"]).occurrences[-1]["projet"]
+
+
+def test_un_agent_signale_au_nom_de_son_projet_seulement(porte: Porte) -> None:
+    conv = conversation(porte.atelier)
+    charge, erreur = porte.appeler("atelier_signaler", SIGNALEMENT, profil="code", conv=conv)
+    assert not erreur, charge
+    assert _projet_note(porte, charge) == "demo"
+    charge, erreur = porte.appeler("atelier_signaler", {**SIGNALEMENT, "projet": "autre"}, profil="code", conv=conv)
+    assert erreur and "projet refusé" in charge["erreur"]
+
+
+def test_une_conversation_sans_projet_peut_signaler(porte: Porte) -> None:
+    """Un défaut rencontré hors de tout projet compte autant : il ne se perd pas."""
+    charge, erreur = porte.appeler("atelier_signaler", SIGNALEMENT, profil="code", conv="inconnue-au-terminal")
+    assert not erreur, charge
+    assert _projet_note(porte, charge) == ""
+    # Un projet qu'on ne peut pas vérifier n'est pas noté comme s'il était vrai.
+    charge, erreur = porte.appeler(
+        "atelier_signaler", {**SIGNALEMENT, "projet": "autre"}, profil="code", conv="inconnue-au-terminal"
+    )
+    assert erreur, charge
+
+
+def test_les_autres_outils_exigent_toujours_un_projet(porte: Porte) -> None:
+    charge, erreur = porte.appeler("atelier_artefacts", {}, profil="code", conv="inconnue-au-terminal")
+    assert erreur and "projet ne peut pas être établi" in charge["erreur"]
+
+
+def test_un_agent_code_ne_lit_pas_les_signalements_des_autres(porte: Porte) -> None:
+    for outil in ("atelier_signalements", "atelier_signalement_ecarter", "atelier_signalement_rouvrir"):
+        charge, erreur = porte.appeler(outil, {"id": "x"}, profil="code", conv=conversation(porte.atelier))
+        assert erreur and "profil code" in json.dumps(charge, ensure_ascii=False)
 
 
 # ── Profil code : l'appel ──────────────────────────────────────────────

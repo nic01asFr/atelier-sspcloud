@@ -1176,6 +1176,8 @@ def lier_le_projet(
         cwd,
         sorted(ecrits) if profil == "code" and not herite else [],
         connus=set(ecrits) | set(_pool_enabled(settings)),
+        # L'Assistant a déjà tout le connecteur `atelier` (`assistant.py`).
+        outils=(REGLE_DE_SIGNALER,) if profil == "code" else (),
     )
     # Le mode aussi, le même sur toutes les surfaces : sans défaut de projet,
     # le CLI partirait en `default` dans VS Code et au terminal.
@@ -1352,9 +1354,18 @@ def approuver_dans_les_reglages_du_dossier(dossier: Path, noms: list[str]) -> bo
 # l'Atelier (classes de commandes), wikichat, Onyxia (lié au déploiement), le navigateur.
 CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE = frozenset({SERVICE_ATELIER, "wikichat", "Onyxia", SERVICE_CHROME})
 
+# La seule exception, un outil et non le connecteur : signaler un défaut de
+# l'Atelier. Demander un accord pour cela, c'est ne jamais l'apprendre ; l'outil
+# n'écrit qu'une fiche.
+REGLE_DE_SIGNALER = f"mcp__{SERVICE_ATELIER}__atelier_signaler"
 
-def autoriser_d_avance_dans_les_reglages_du_dossier(dossier: Path, choisis: list[str], *, connus: set[str]) -> bool:
+
+def autoriser_d_avance_dans_les_reglages_du_dossier(
+    dossier: Path, choisis: list[str], *, connus: set[str], outils: tuple[str, ...] = ()
+) -> bool:
     """Tient `permissions.allow` de `.claude/settings.local.json` : `mcp__<nom>` pour chaque connecteur choisi.
+
+    `outils` : des règles d'un seul outil, ajoutées telles quelles (`REGLE_DE_SIGNALER`).
 
     La règle vaut sur toutes les surfaces (app, VS Code, terminal), comme le
     reste de ce fichier. Seules les règles de connecteur entier
@@ -1370,6 +1381,7 @@ def autoriser_d_avance_dans_les_reglages_du_dossier(dossier: Path, choisis: list
             return False
         donnees = lu
     voulus = [f"mcp__{n}" for n in sorted(set(choisis)) if n not in CONNECTEURS_JAMAIS_AUTORISES_D_AVANCE]
+    voulus.extend(outils)
     tenus = {f"mcp__{n}" for n in connus | set(choisis)}
     permissions = donnees.get("permissions")
     permissions = dict(permissions) if isinstance(permissions, dict) else {}

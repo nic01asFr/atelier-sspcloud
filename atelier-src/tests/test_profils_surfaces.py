@@ -19,6 +19,7 @@ from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
 from mcp_gateway.atelier.mcp_sync import (
     ENTETE_PROFIL,
+    REGLE_DE_SIGNALER,
     SELECTION,
     SERVICE_ATELIER,
     configuration_du_profil,
@@ -449,7 +450,8 @@ def test_l_approbation_du_dossier_est_exactement_son_mcp_json(reglages: AtelierS
     locaux = json.loads((projet / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     assert locaux["enabledMcpjsonServers"] == sorted(_lire(projet / ".mcp.json")) == sorted(_approuves(projet))
     assert locaux["disabledMcpjsonServers"] == ["autre"]
-    assert locaux["permissions"]["allow"] == ["Bash(ls:*)"]
+    # Rien d'un connecteur ; signaler un défaut de l'Atelier est accordé partout (`REGLE_DE_SIGNALER`).
+    assert sorted(locaux["permissions"]["allow"]) == sorted(["Bash(ls:*)", REGLE_DE_SIGNALER])
 
 
 def test_le_choix_du_fil_vaut_pour_le_dossier_sur_toutes_les_surfaces(reglages: AtelierSettings) -> None:
