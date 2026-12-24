@@ -18,8 +18,10 @@ personne n'a pas forcément écrit. Il ne nomme donc :
   seul le `port` vient du service. Un service ne peut pas désigner un autre
   service du namespace ;
 - **aucun secret** : le jeton ne porte que son `schema` (et, au besoin, sa
-  `pose`) ; la référence du secret est calculée par l'Atelier,
-  `<connecteur>-<vue>`, que la personne crée dans `~/work/.secrets/apps/` ;
+  `pose`) ; d'où il vient, c'est l'Atelier qui le décide (`jeton_du_connecteur`).
+  Une vue servie à l'adresse même du connecteur reprend le jeton qu'il a déjà.
+  Sinon, la référence du secret est calculée, `<connecteur>-<vue>`, et la
+  personne le crée dans `~/work/.secrets/apps/` ;
 - **ni projets ni autre clé** : seulement des vues.
 
 Le résultat est la clé `atelier` que `apps/bureaux.lire_vue` relit comme une
@@ -49,6 +51,7 @@ _CLES_DU_DESCRIPTEUR = frozenset({"version", "vues"})
 _CLES_D_UNE_VUE = frozenset({"nom", "genre", "titre", "port", "accueil", "chemin", "vnc", "jeton"})
 _CLES_DU_JETON = frozenset({"schema", "pose"})
 POSE_PAR_DEFAUT = "entete:Authorization"
+JETON_DU_CONNECTEUR = "entete:Authorization"
 
 
 class DescripteurInvalide(ValueError):
@@ -58,6 +61,24 @@ class DescripteurInvalide(ValueError):
 def reference_du_secret(connecteur: str, vue: str) -> str:
     """Le nom du fichier de secret d'une vue : calculé par l'Atelier, jamais donné par le service."""
     return f"{connecteur}-{vue}"
+
+
+def jeton_du_connecteur(url: str, port: Any, schema: Any = None) -> bool:
+    """La vue reprend-elle le jeton du connecteur, au lieu d'un secret à part ?
+
+    Oui si elle est servie au même endroit que lui : http, même port (l'hôte est
+    toujours le sien). Le service y reçoit déjà ce jeton à chaque appel d'outil,
+    rien ne part donc ailleurs. Un autre port, ou un connecteur en https (l'amont
+    d'une vue est en http, le jeton partirait en clair), garde un secret à part ;
+    `basic` aussi, qui attend `utilisateur:motdepasse`.
+    """
+    if str(schema or "").strip().lower() == "basic":
+        return False
+    try:
+        morceaux = urlsplit(str(url or ""))
+        return morceaux.scheme == "http" and (morceaux.port or 80) == port
+    except ValueError:
+        return False
 
 
 def _hote_du_connecteur(url: str) -> str:
@@ -82,7 +103,7 @@ def _amont(hote: str, port: Any) -> str:
     return f"http://{hote}:{port}"
 
 
-def _jeton(connecteur: str, nom: str, brut: Any) -> dict[str, str]:
+def _jeton(connecteur: str, nom: str, brut: Any, *, url: str, port: Any) -> dict[str, str]:
     if not isinstance(brut, dict):
         raise DescripteurInvalide("jeton : un objet {schema} attendu")
     inconnues = sorted(set(brut) - _CLES_DU_JETON)
@@ -90,8 +111,13 @@ def _jeton(connecteur: str, nom: str, brut: Any) -> dict[str, str]:
         raise DescripteurInvalide(
             f"jeton : {', '.join(inconnues)} ne se déclare pas ici (l'Atelier nomme le secret lui-même)"
         )
-    jeton = {"depuis": f"secret:{reference_du_secret(connecteur, nom)}", "pose": str(brut.get("pose") or POSE_PAR_DEFAUT)}
     schema = brut.get("schema")
+    depuis = (
+        JETON_DU_CONNECTEUR
+        if jeton_du_connecteur(url, port, schema)
+        else f"secret:{reference_du_secret(connecteur, nom)}"
+    )
+    jeton = {"depuis": depuis, "pose": str(brut.get("pose") or POSE_PAR_DEFAUT)}
     if schema is not None:
         jeton["schema"] = str(schema)
     return jeton
@@ -123,7 +149,7 @@ def cle_atelier_du_descripteur(connecteur: str, url: str, brut: Any) -> dict[str
         declaree = {k: v for k, v in vue.items() if k not in ("port", "jeton")}
         declaree["amont"] = _amont(hote, vue.get("port"))
         if "jeton" in vue:
-            declaree["jeton"] = _jeton(connecteur, nom, vue["jeton"])
+            declaree["jeton"] = _jeton(connecteur, nom, vue["jeton"], url=url, port=vue.get("port"))
         try:
             lire_vue(connecteur, declaree)
         except DeclarationInvalide as exc:
@@ -174,6 +200,7 @@ async def lire_le_descripteur(
 __all__ = [
     "CHEMIN_DU_DESCRIPTEUR",
     "DescripteurInvalide",
+    "JETON_DU_CONNECTEUR",
     "cle_atelier_du_descripteur",
     "lire_le_descripteur",
     "reference_du_secret",

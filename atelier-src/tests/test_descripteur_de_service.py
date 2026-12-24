@@ -77,6 +77,40 @@ def test_sans_jeton_annonce_la_vue_n_a_pas_de_secret() -> None:
     assert vue["amont"] == "http://blender-remote-mcp:8100"
 
 
+# ── Le jeton du connecteur, réutilisé pour une vue servie au même endroit ────
+
+
+def _jeton_propose(url: str, port: int, jeton: dict[str, Any]) -> dict[str, Any]:
+    brut = {"vues": [{"nom": "page", "genre": "application", "port": port, "jeton": jeton}]}
+    return _vue(cle_atelier_du_descripteur("dessin", url, brut))["jeton"]
+
+
+@pytest.mark.parametrize(
+    ("url", "port"), [("http://dessin:8000/mcp", 8000), ("http://dessin/mcp", 80), ("http://DESSIN:8000/mcp", 8000)]
+)
+def test_une_vue_sur_le_port_du_connecteur_reprend_son_jeton(url: str, port: int) -> None:
+    assert _jeton_propose(url, port, {}) == {"depuis": "entete:Authorization", "pose": "entete:Authorization"}
+
+
+def test_la_pose_demandee_par_le_service_est_gardee() -> None:
+    assert _jeton_propose("http://dessin:8000/mcp", 8000, {"pose": "cookie:dessin_token"}) == {
+        "depuis": "entete:Authorization",
+        "pose": "cookie:dessin_token",
+    }
+
+
+@pytest.mark.parametrize(
+    ("url", "port", "jeton"),
+    [
+        ("http://dessin:8000/mcp", 6080, {}),  # un autre port : le jeton n'y est jamais allé
+        ("https://dessin.exemple.fr/mcp", 443, {}),  # l'amont est en http : le jeton partirait en clair
+        ("http://dessin:8000/mcp", 8000, {"schema": "basic"}),  # identifiant:mot de passe, pas le jeton du connecteur
+    ],
+)
+def test_ailleurs_ou_en_basic_le_secret_reste_a_part(url: str, port: int, jeton: dict[str, Any]) -> None:
+    assert _jeton_propose(url, port, jeton)["depuis"] == "secret:dessin-page"
+
+
 # ── Ce qu'un service ne peut pas écrire ─────────────────────────────────────
 
 

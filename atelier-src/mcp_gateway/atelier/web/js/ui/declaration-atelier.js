@@ -93,7 +93,7 @@ export function jetonVersFormulaire(jeton, connecteur, vue) {
   const pose = String(j.pose || "");
   const schema = String(j.schema || "");
   const secret = depuis.startsWith("secret:") ? depuis.slice("secret:".length) : "";
-  if (depuis === POSE_ENTETE && pose === POSE_ENTETE && !schema) return { jeton: "entete" };
+  if (depuis === POSE_ENTETE && pose === POSE_ENTETE && (!schema || schema === "bearer")) return { jeton: "entete" };
   if (secret && pose === POSE_ENTETE && schema === "basic") return { jeton: "basic", secret };
   if (secret && pose === POSE_ENTETE && (!schema || schema === "bearer")) return { jeton: "secret-bearer", secret };
   if (secret && pose.startsWith("cookie:") && !schema) return { jeton: "cookie", secret, cookie: pose.slice("cookie:".length) };

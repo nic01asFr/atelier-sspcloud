@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un seul jeton pour un service et sa page** : quand un connecteur propose une vue servie à sa propre adresse, elle
+  reprend le jeton qu'on lui a accordé, au lieu d'en demander une copie sous un autre nom. Un autre port ou une
+  authentification par mot de passe garde son secret à part. Si le jeton manque, la page dit où le donner.
+
 - **Une copie tronquée de l'extension Claude Code ne laisse plus l'Atelier sans `claude`** : volume plein, le démarrage
   reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
   registre des extensions d'accord avec les dossiers, et ne garde plus une copie incomplète.

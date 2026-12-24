@@ -198,6 +198,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         décrit pas, ou mal, n'est pas une erreur : l'ajout n'en sait rien.
         """
         from mcp_gateway.atelier.apps.descripteur import (
+            JETON_DU_CONNECTEUR,
             DescripteurInvalide,
             cle_atelier_du_descripteur,
             lire_le_descripteur,
@@ -225,9 +226,15 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         secrets_a_creer = [
             reference_du_secret(nom, v["nom"]) + (" (utilisateur:motdepasse)" if v["jeton"].get("schema") == "basic" else "")
             for v in vues
-            if "jeton" in v
+            if "jeton" in v and v["jeton"]["depuis"] != JETON_DU_CONNECTEUR
         ]
+        jeton_repris = [v["nom"] for v in vues if v.get("jeton", {}).get("depuis") == JETON_DU_CONNECTEUR]
         resume = f"{nom} propose d'ouvrir {titres} dans le panneau. Accepter pose la déclaration de ses vues."
+        if jeton_repris:
+            resume += (
+                f" Le jeton de {nom} suffit, rien d'autre à créer : s'il ne l'a pas encore, donnez-le-lui"
+                " (Connecteurs > « Accorder un secret »)."
+            )
         if secrets_a_creer:
             resume += (
                 " Avant d'ouvrir, créez le secret (Réglages > Secrets, pour « Bureaux et applications ») : "
@@ -243,6 +250,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                 "connecteur": nom,
                 "vues": [{"nom": v["nom"], "genre": v["genre"], "amont": v["amont"]} for v in vues],
                 "secrets": secrets_a_creer,
+                "jeton_du_connecteur": jeton_repris,
             },
             action={"commande": MODIFIER, "arguments": {"nom": nom, CLE_ATELIER: cle}},
             empreinte=f"descripteur|{nom}|{json.dumps(cle, sort_keys=True)}",

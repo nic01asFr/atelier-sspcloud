@@ -412,6 +412,24 @@ def test_le_jeton_est_pose_cote_serveur_et_jamais_rendu(monte: Monte) -> None:
         assert r.headers["location"] == "/_services/blender/bureau/vnc.html"
 
 
+@pytest.mark.parametrize(
+    ("depuis", "geste"),
+    [
+        ("entete:Authorization", "Accorder un secret"),
+        ("secret:qgis-bureau", "qgis-bureau"),
+    ],
+)
+def test_un_jeton_absent_dit_le_geste_qui_manque(monte: Monte, depuis: str, geste: str) -> None:
+    pool = lire_le_pool(monte.service.settings)
+    pool["qgis"]["atelier"]["vues"][0]["jeton"] = {"depuis": depuis, "pose": "entete:Authorization"}
+    monte.service.bureaux = Bureaux(lambda: pool, monte.service.settings.secrets_dir / "apps", boucle_locale=True)
+    cookie = entrer_connecteur(monte, "qgis")
+    with client(cookie) as c:
+        r = c.get(f"{monte.base}/_services/qgis/bureau/page")
+    assert r.status_code == 502
+    assert geste in r.text
+
+
 def test_une_reponse_compressee_n_est_pas_relayee_quand_un_jeton_est_pose(monte: Monte) -> None:
     """On ne caviarde pas ce qu'on ne lit pas : mieux vaut une erreur qu'un jeton qui fuit."""
     cookie = entrer_connecteur(monte, "blender")

@@ -87,6 +87,7 @@ const BLENDER = {
   egal(D.jetonEnMots({ depuis: "secret:s", pose: "entete:Authorization", schema: "basic" }), "secret « s » (identifiant:mot de passe)", "en mots, jamais une valeur");
   egal(D.jetonEnMots(undefined), "aucun", "aucun en mots");
   egal(D.jetonEnMots({ depuis: "entete:Authorization", pose: "entete:Authorization" }), "l'en-tête Authorization du connecteur", "l'en-tête en mots");
+  egal(D.jetonEnMots({ depuis: "entete:Authorization", pose: "entete:Authorization", schema: "bearer" }), "l'en-tête Authorization du connecteur", "Bearer écrit ou non, c'est le même cas");
 }
 
 // ── Une vue depuis la fenêtre ────────────────────────────────────────────
