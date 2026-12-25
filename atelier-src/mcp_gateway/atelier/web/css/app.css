@@ -8367,3 +8367,81 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   min-height: var(--cible);
   font: inherit;
 }
+
+/* ── Les agents déclarés d'un projet ───────────────────────────────────────
+   Dans l'arbre, une ligne par agent, en retrait comme les conversations du projet ;
+   sur la fiche, une carte avec de quoi lui parler ou reprendre son dernier fil. */
+.agent-block {
+  margin-left: 13px;
+  padding-left: var(--esp-2);
+  border-left: 1px solid var(--line);
+}
+
+.agent-head {
+  display: grid;
+  grid-template-columns: var(--cible-dense) minmax(0, 1fr) var(--cible-dense);
+  gap: 2px;
+  align-items: center;
+  min-height: var(--cible-dense);
+}
+
+.agent-title {
+  min-height: var(--cible-dense);
+  font-weight: 500;
+}
+
+.agent-title .status-dot {
+  flex: none;
+}
+
+.agent-block .session-list {
+  margin-left: 0;
+}
+
+.fiche-agent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.fiche-agent + .fiche-agent {
+  margin-top: var(--esp-2);
+  padding-top: var(--esp-2);
+  border-top: 1px solid var(--kit-bord);
+}
+
+.fiche-agent-nom {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.fiche-agent-nom .icone {
+  flex: none;
+  color: var(--kit-accent);
+}
+
+.fiche-agent-role {
+  margin: 0;
+}
+
+.fiche-agent-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-1);
+}
+
+.fiche-agent-gestes button {
+  min-height: var(--cible);
+  color: var(--kit-accent);
+}
+
+@media (max-width: 720px) {
+  .agent-head {
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+  }
+
+  .agent-title {
+    min-height: var(--cible);
+  }
+}

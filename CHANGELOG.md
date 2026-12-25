@@ -19,6 +19,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   Une proposition déjà en attente dans « À valider » suit la même règle : au démarrage, l'ancienne est écartée et la
   bonne prend sa place. L'accepter suffit, sans retoucher la vue ensuite.
 
+- **Les agents d'un projet, dans la liste et sur sa fiche** : un agent déclaré sur un projet a sa ligne sous lui, avec son
+  icône et ses propres conversations. « + » ouvre une nouvelle conversation avec lui : vous écrivez votre demande, il la
+  reçoit après sa consigne, dans le contexte du projet. Sur la fiche, une carte « Agents » permet aussi de reprendre sa
+  dernière conversation. Ses limites (lancements par jour, pause) restent tenues.
+
 - **Une copie tronquée de l'extension Claude Code ne laisse plus l'Atelier sans `claude`** : volume plein, le démarrage
   reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
   registre des extensions d'accord avec les dossiers, et ne garde plus une copie incomplète.

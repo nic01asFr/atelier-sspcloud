@@ -223,3 +223,66 @@ def test_la_commande_refuse_des_valeurs_fausses(atelier: Any, monde: dict[str, A
     reponse = _executer(atelier, "atelier_agent_lancer", {"agent": ident, "valeurs": {"rnb": "x"}}, contexte_interface())
     assert reponse.statut == REFUSE
     assert monde["lanceur"].demandes == []
+
+
+# ── Une conversation avec un agent déclaré : sa consigne, puis la demande ────
+
+
+def test_la_demande_suit_la_consigne_et_donne_le_titre(atelier: Any, monde: dict[str, Any]) -> None:
+    from mcp_gateway.atelier.commandes.catalogue import contexte_interface
+
+    ident = _agent(atelier)
+    arguments = {
+        "agent": ident,
+        "valeurs": {"rnb": "NBC3PCQMH64H"},
+        "demande": "Refais seulement la façade nord.\nGarde ${input.rnb} tel quel.",
+        "supervise": True,
+    }
+    apercu = _executer(atelier, "atelier_agent_lancer", arguments, contexte_interface())
+    assert apercu.statut == APERCU, apercu.charge
+    assert "façade nord" in str(apercu.charge)
+    assert monde["lanceur"].demandes == []
+
+    asyncio.run(
+        lancer_l_agent(
+            atelier.app, ident, arguments["valeurs"], acteur="personne", precision=arguments["demande"], supervise=True
+        )
+    )
+    demande = monde["lanceur"].demandes[0]
+    consigne, precision = demande["message"].split("--- Demande pour cette conversation ---")
+    assert "Rendre le bâtiment NBC3PCQMH64H" in consigne
+    assert precision.strip() == arguments["demande"]  # ses `${…}` ne se remplissent pas
+    assert demande["titre"] == "Refais seulement la façade nord."
+    assert demande["supervise"] is True
+
+
+def test_sans_demande_le_lancement_reste_celui_d_avant(atelier: Any, monde: dict[str, Any]) -> None:
+    ident = _agent(atelier)
+    _lancer(atelier, ident, {"rnb": "NBC3PCQMH64H"})
+    demande = monde["lanceur"].demandes[0]
+    assert "titre" not in demande and "supervise" not in demande
+    assert "Demande pour cette conversation" not in demande["message"]
+
+
+def test_les_agents_declares_disent_leur_projet(atelier: Any, monde: dict[str, Any], cle_du_proprietaire: str) -> None:
+    ident = _agent(atelier, description="Reconstruit un bâtiment.")
+    _agent(atelier, projet=None, nom="Libre")
+    entetes = {"Authorization": f"Bearer {cle_du_proprietaire}"}
+    r = atelier.get("/v1/agent/declares", headers=entetes)
+    assert r.status_code == 200, r.text
+    (agent,) = r.json()["agents"]  # sans projet, il n'a pas de place dans la liste
+    assert (agent["id"], agent["nom"], agent["projet"]) == (ident, "Agent bâti 3D", "bati-3d")
+    assert (agent["description"], agent["actif"], agent["horaire"]) == ("Reconstruit un bâtiment.", False, None)
+    assert agent["parametres"]["required"] == ["rnb"]
+    assert "consigne" not in agent
+    assert atelier.get("/v1/agent/declares").status_code == 401
+
+
+def test_un_pilote_muet_se_dit(atelier: Any, monde: dict[str, Any], cle_du_proprietaire: str) -> None:
+    async def muet() -> dict[str, Any]:
+        raise OSError("arrêté")
+
+    monde["pilote"].lire = muet
+    _brancher(atelier, monde["pilote"])
+    r = atelier.get("/v1/agent/declares", headers={"Authorization": f"Bearer {cle_du_proprietaire}"})
+    assert r.status_code == 503

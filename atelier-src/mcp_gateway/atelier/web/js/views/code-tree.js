@@ -2,6 +2,7 @@
 
 import * as S from "../state.js";
 import { $ } from "../core/dom.js";
+import { agentDe, cleDeLAgent, rangerParAgent, resumeDeLAgent, titreSousLAgent } from "../ui/agents-du-projet.js";
 import { showContextMenu } from "../ui/context-menu.js";
 import { icone } from "../ui/icones.js";
 import { openModal } from "../ui/modal.js";
@@ -26,10 +27,14 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
     [...state.expandedSlugs].sort().join(","),
   ];
   const session = (x) =>
-    [x.session_id, x.title || "", x.state || "", x.turns ?? "", x.attend_une_decision ? 1 : 0].join("~");
+    [x.session_id, x.title || "", x.state || "", x.turns ?? "", x.attend_une_decision ? 1 : 0, x.lance_par || ""].join("~");
   for (const p of projets) {
     lignes.push(["P", p.slug, p.title || "", p.archived ? 1 : 0, p.systeme ? 1 : 0, p.path || ""].join("~"));
-    if (state.expandedSlugs.has(p.slug)) for (const x of sessionsDe(p.slug)) lignes.push(session(x));
+    if (!state.expandedSlugs.has(p.slug)) continue;
+    for (const a of state.agentsDeclares || []) {
+      if (a.projet === p.slug) lignes.push(["A", a.id, a.nom, a.actif ? 1 : 0, a.horaire || ""].join("~"));
+    }
+    for (const x of sessionsDe(p.slug)) lignes.push(session(x));
   }
   for (const x of orphelines) lignes.push("O" + session(x));
   return lignes.join("|");
@@ -77,7 +82,7 @@ export function createCodeTreeView(ctx) {
     }
   }
 
-  function renderSessionRow(s, project) {
+  function renderSessionRow(s, project, titre = S.sessionLabel(s)) {
     const li = document.createElement("li");
     li.className = "session-row";
 
@@ -129,7 +134,7 @@ export function createCodeTreeView(ctx) {
     dot.setAttribute("aria-label", toneLabel);
     const titleSpan = document.createElement("span");
     titleSpan.className = "session-title";
-    titleSpan.textContent = S.sessionLabel(s);
+    titleSpan.textContent = titre;
     titleRow.appendChild(dot);
     titleRow.appendChild(titleSpan);
 
@@ -140,7 +145,7 @@ export function createCodeTreeView(ctx) {
     btn.appendChild(titleRow);
     btn.appendChild(metaSpan);
     // Le titre complet au survol : la ligne le tronque.
-    btn.title = `${S.sessionLabel(s)}
+    btn.title = `${titre}
 ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
     btn.addEventListener("click", () => {
       S.setSlug(state, project?.slug || s.slug);
@@ -160,7 +165,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
     menuBtn.className = "ghost session-menu-btn icon-btn";
     menuBtn.appendChild(icone("points"));
     menuBtn.title = "Actions de la conversation";
-    menuBtn.setAttribute("aria-label", `Actions de la conversation « ${S.sessionLabel(s)} »`);
+    menuBtn.setAttribute("aria-label", `Actions de la conversation « ${titre} »`);
     menuBtn.setAttribute("aria-haspopup", "menu");
     menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -173,6 +178,95 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
     return li;
   }
 
+  /** Le bouton qui déplie un projet ou un agent ; `cle` est ce que retient `expandedSlugs`. */
+  function boutonChevron(cle, nom) {
+    const deplie = state.expandedSlugs.has(cle);
+    const chevron = document.createElement("button");
+    chevron.type = "button";
+    chevron.className = "chevron icon-btn";
+    chevron.dataset.cle = cle;
+    chevron.appendChild(icone("chevron-droite"));
+    chevron.setAttribute("aria-expanded", deplie ? "true" : "false");
+    chevron.setAttribute("aria-label", `${deplie ? "Replier" : "Déplier"} ${nom}`);
+    chevron.addEventListener("click", (e) => {
+      S.toggleExpanded(state, cle);
+      renderProjectTree();
+      // Le bouton a été reconstruit : au clavier (un clic sans pointeur a
+      // `detail` à 0), le focus le suit ; à la souris, on ne l'impose pas.
+      if (e.detail !== 0) return;
+      for (const b of $("project-tree")?.querySelectorAll(".chevron") || []) {
+        if (b.dataset.cle === cle) b.focus();
+      }
+    });
+    return chevron;
+  }
+
+  /** Un agent déclaré sous son projet : son icône, son nom, et ses conversations quand on le déplie. */
+  function renderAgentBlock(agent, project) {
+    const cle = cleDeLAgent(project.slug, agent.id);
+    const bloc = document.createElement("div");
+    bloc.className = "agent-block";
+
+    const tete = document.createElement("div");
+    tete.className = "agent-head";
+    const titre = document.createElement("button");
+    titre.type = "button";
+    titre.className = "project-title agent-title";
+    const nom = document.createElement("span");
+    nom.className = "project-title-texte";
+    nom.textContent = agent.nom;
+    titre.append(icone("agent", "project-icone"), nom);
+    const resume = resumeDeLAgent(agent);
+    titre.title = [`Agent ${agent.nom}`, agent.description, resume].filter(Boolean).join("\n");
+    titre.setAttribute("aria-label", `Agent ${agent.nom}, ${resume}`);
+    titre.addEventListener("click", () => {
+      if (agent.declare) actions.ouvrirAgent(agent.id);
+      else {
+        S.toggleExpanded(state, cle);
+        renderProjectTree();
+      }
+    });
+    // Replié, il dit quand même qu'une de ses conversations attend ou travaille.
+    const parlante = agent.sessions.find((s) => s.attend_une_decision) || agent.sessions.find((s) => s.state === "running");
+    if (parlante && !state.expandedSlugs.has(cle)) {
+      const [ton, libelle] = sessionTone(parlante);
+      const point = document.createElement("span");
+      point.className = `status-dot status-dot-${ton}`;
+      titre.appendChild(point);
+      titre.title += `\n${libelle}`;
+      titre.setAttribute("aria-label", `Agent ${agent.nom}, ${libelle}, ${resume}`);
+    }
+    tete.append(boutonChevron(cle, `l'agent ${agent.nom}`), titre);
+    if (agent.declare) {
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "ghost project-new icon-btn";
+      plus.appendChild(icone("plus"));
+      plus.title = `Nouvelle conversation avec ${agent.nom}`;
+      plus.setAttribute("aria-label", plus.title);
+      plus.addEventListener("click", () => actions.solliciterAgent(agent));
+      tete.appendChild(plus);
+    }
+    bloc.appendChild(tete);
+
+    if (state.expandedSlugs.has(cle)) {
+      const ul = document.createElement("ul");
+      ul.className = "session-list";
+      ul.setAttribute("aria-label", `Conversations de l'agent ${agent.nom}`);
+      for (const s of agent.sessions) ul.appendChild(renderSessionRow(s, project, titreSousLAgent(s, agent)));
+      if (!agent.sessions.length) ul.appendChild(ligneVide());
+      bloc.appendChild(ul);
+    }
+    return bloc;
+  }
+
+  function ligneVide() {
+    const li = document.createElement("li");
+    li.className = "session-empty";
+    li.textContent = "Aucune conversation";
+    return li;
+  }
+
   function renderProjectBlock(project) {
     const block = document.createElement("div");
     block.className = "project-block";
@@ -182,23 +276,7 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
     head.className = "project-head";
     const expanded = state.expandedSlugs.has(project.slug);
 
-    const chevron = document.createElement("button");
-    chevron.type = "button";
-    chevron.className = "chevron icon-btn";
-    chevron.appendChild(icone("chevron-droite"));
-    chevron.setAttribute("aria-expanded", expanded ? "true" : "false");
-    chevron.setAttribute("aria-label", `${expanded ? "Replier" : "Déplier"} ${project.title || project.slug}`);
-    chevron.addEventListener("click", (e) => {
-      S.toggleExpanded(state, project.slug);
-      renderProjectTree();
-      // Le bouton a été reconstruit : au clavier (un clic sans pointeur a
-      // `detail` à 0), le focus le suit ; à la souris, on ne l'impose pas.
-      if (e.detail === 0) {
-        for (const bloc of $("project-tree")?.querySelectorAll(".project-block") || []) {
-          if (bloc.dataset.slug === project.slug) bloc.querySelector(".chevron")?.focus();
-        }
-      }
-    });
+    const chevron = boutonChevron(project.slug, project.title || project.slug);
 
     // Renommage inline : un seul geste, a la creation comme plus tard.
     const enEdition = state.editingProjectSlug === project.slug;
@@ -292,20 +370,19 @@ ${project.path} (${project.slug})`;
     if (expanded && project.systeme) block.appendChild(suivi.bloc(project));
 
     if (expanded) {
-      const ul = document.createElement("ul");
-      ul.className = "session-list";
-      const sessions = S.sessionsForSlug(state, project.slug);
-      if (!sessions.length) {
-        const li = document.createElement("li");
-        li.className = "session-empty";
-        li.textContent = "Aucune conversation";
-        ul.appendChild(li);
-      } else {
-        for (const s of sessions) {
-          ul.appendChild(renderSessionRow(s, project));
-        }
+      const { agents, conversations } = rangerParAgent(
+        state.agentsDeclares,
+        S.sessionsForSlug(state, project.slug),
+        project.slug,
+      );
+      for (const agent of agents) block.appendChild(renderAgentBlock(agent, project));
+      if (conversations.length || !agents.length) {
+        const ul = document.createElement("ul");
+        ul.className = "session-list";
+        for (const s of conversations) ul.appendChild(renderSessionRow(s, project));
+        if (!conversations.length) ul.appendChild(ligneVide());
+        block.appendChild(ul);
       }
-      block.appendChild(ul);
     }
     return block;
   }
@@ -358,6 +435,17 @@ ${project.path} (${project.slug})`;
   }
 
   let empreinteRendue = "";
+  let derniereOuverte = null;
+
+  /** Ouvrir la conversation d'un agent déplie cet agent, une fois : on peut le replier ensuite. */
+  function deplierLAgentOuvert() {
+    if (state.sessionId === derniereOuverte) return;
+    const ouverte = (state.sessions || []).find((s) => s.session_id === state.sessionId);
+    if (state.sessionId && !ouverte) return; // pas encore dans la liste
+    derniereOuverte = state.sessionId;
+    const ident = agentDe(ouverte);
+    if (ident) S.ensureExpanded(state, cleDeLAgent(ouverte.slug, ident));
+  }
 
   /** Ne touche que la ligne active : le reste de l'arbre n'a pas bougé. */
   function marquerActive(root) {
@@ -372,6 +460,7 @@ ${project.path} (${project.slug})`;
   function renderProjectTree({ forcer = false } = {}) {
     const root = $("project-tree");
     if (!root) return;
+    deplierLAgentOuvert();
     const projetsVus = S.codeProjects(state);
     const orphelinesVues = S.orphanCodeSessions(state);
     const empreinte = empreinteDeLArbre(state, projetsVus, orphelinesVues, (slug) =>

@@ -42,6 +42,7 @@ import { createAuthController } from "./controllers/auth.js";
 import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createFicheProjet } from "./controllers/fiche-projet.js";
+import { createAgentsDuProjet } from "./controllers/agents-du-projet.js";
 import { createVolet } from "./controllers/volet.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
@@ -108,7 +109,25 @@ function createApp() {
 
   // La fiche d'un projet : la page qu'ouvre un clic sur son nom dans l'arbre.
   const ficheProjet = createFicheProjet({ state, render, writeQuery, api });
-  treeActions.ouvrirFiche = ficheProjet.ouvrir;
+  // Ses agents déclarés : une ligne chacun sous leur projet, une carte sur sa fiche.
+  const agentsDuProjet = createAgentsDuProjet({
+    state,
+    api,
+    render,
+    ouvrirConversation: (id) => {
+      ficheProjet.fermer();
+      return sessionActions.selectSession(id);
+    },
+  });
+  treeActions.ouvrirFiche = (slug) => {
+    ficheProjet.ouvrir(slug);
+    agentsDuProjet.rafraichir();
+  };
+  treeActions.solliciterAgent = agentsDuProjet.solliciter;
+  treeActions.ouvrirAgent = (id) => {
+    navigateView("agent");
+    agentActions.select(id);
+  };
 
   const codeTree = createCodeTreeView({
     state,
@@ -384,6 +403,7 @@ function createApp() {
       aTraiter.rafraichir();
       aTraiter.veiller();
       chargerLaVue(state.view);
+      agentsDuProjet.rafraichir();
       veillerLesGardiens();
       veillerLaVersion();
       veillerLesExecutionsAffichees();
@@ -484,6 +504,8 @@ function createApp() {
     ficheProjet.fermer();
     sessionActions.selectSession(id);
   };
+  filActions.solliciterAgent = treeActions.solliciterAgent;
+  filActions.ouvrirAgent = treeActions.ouvrirAgent;
   filActions.choisirLesConnecteurs = () => composerMcpCtrl.onAdvanced();
 
   function bind() {

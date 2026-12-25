@@ -66,7 +66,7 @@ def modele_servi(settings: Any, modele: str) -> tuple[bool, str]:
     return False, ""
 
 
-async def _agent_du_pilote(app: Any, ident: str) -> dict[str, Any]:
+async def _agents_du_pilote(app: Any) -> list[dict[str, Any]]:
     acces = services_de(app).pilote
     if acces is None:
         raise HorsDuChemin("le Pilote de wikichat n'est pas joignable ici : aucun agent ne peut être lancé")
@@ -74,10 +74,37 @@ async def _agent_du_pilote(app: Any, ident: str) -> dict[str, Any]:
         donnees = await acces.lire()
     except Exception as exc:  # noqa: BLE001
         raise HorsDuChemin(f"Pilote de wikichat illisible : {type(exc).__name__}: {exc}") from None
-    for a in (donnees.get("agents") if isinstance(donnees, dict) else None) or []:
-        if isinstance(a, dict) and str(a.get("id") or "") == ident:
+    agents = (donnees.get("agents") if isinstance(donnees, dict) else None) or []
+    return [a for a in agents if isinstance(a, dict)]
+
+
+async def _agent_du_pilote(app: Any, ident: str) -> dict[str, Any]:
+    for a in await _agents_du_pilote(app):
+        if str(a.get("id") or "") == ident:
             return a
     raise HorsDuChemin(f"agent inconnu : {ident}")
+
+
+async def agents_declares(app: Any) -> list[dict[str, Any]]:
+    """Les agents dédiés à un projet, pour la liste des projets et leur fiche ; sans leur consigne."""
+    settings = app.state.settings
+    registre = RegistreDesParametres(settings)
+    sortie = []
+    for brut in await _agents_du_pilote(app):
+        d = definition_du_pilote(brut)
+        try:
+            projet = _projet_de(settings, d["dossier"])
+            parametres = registre.lire(d["id"]).get("parametres")
+        except Refus:
+            continue  # sans projet, ou d'un nom que l'Atelier ne lance pas
+        sortie.append(
+            {
+                **{cle: d[cle] for cle in ("id", "nom", "description", "horaire", "actif")},
+                "projet": projet,
+                "parametres": parametres or None,
+            }
+        )
+    return sortie
 
 
 def _projet_de(settings: Any, dossier: str) -> str:
@@ -117,10 +144,18 @@ def _tenir_le_budget(lanceur: Any, ident: str, budget: dict[str, Any]) -> None:
             raise Refus(f"{ident} est en pause entre deux lancements : réessayez dans {int(pause - ecoule) + 1} s")
 
 
+# Ce que la personne demande cette fois : après la consigne de l'agent, qui reste son rôle.
+TITRE_DE_LA_PRECISION = "--- Demande pour cette conversation ---"
+
+
 async def preparer_le_lancement(
-    app: Any, ident: str, valeurs: Any, *, exiger_actif: bool = False
+    app: Any, ident: str, valeurs: Any, *, exiger_actif: bool = False, precision: str = ""
 ) -> tuple[dict[str, Any], str, dict[str, Any]]:
     """La demande au lanceur, l'avertissement sur le modèle et le budget ; `Refus` sinon.
+
+    `precision` : la demande propre à cette conversation, ajoutée telle quelle
+    après la consigne remplie. Seule la commande `atelier_agent_lancer`, dont la
+    personne voit l'aperçu, en porte une : ni jeton, ni composition, ni horaire.
 
     `exiger_actif` : sans aperçu confirmé (une étape de composition), seul un
     agent que la personne a activé part.
@@ -152,6 +187,10 @@ async def preparer_le_lancement(
         "modele": modele,
         "outils": list(definition["outils"]),
     }
+    precision = precision.strip()
+    if precision:
+        demande["message"] = f"{consigne.rstrip()}\n\n{TITRE_DE_LA_PRECISION}\n{precision}"
+        demande["titre"] = precision.splitlines()[0][:80]
     if propre.get("profils"):
         demande["profils"] = list(propre["profils"])
     duree_min = propre.get("duree_min")
@@ -170,6 +209,8 @@ async def lancer_l_agent(
     exiger_actif: bool = False,
     branche: str = "",
     reglages_du_pilote: dict[str, Any] | None = None,
+    precision: str = "",
+    supervise: bool = False,
 ) -> Any:
     """Le `Lancement` d'un agent du Pilote, valeurs vérifiées ; `Refus` sinon.
 
@@ -182,8 +223,15 @@ async def lancer_l_agent(
     serveurs), le mode, l'identité wikichat, et la durée quand l'agent n'en
     déclare pas. La consigne, le modèle, le budget et `duree_min` restent ceux
     de l'Atelier.
+
+    `precision` : voir `preparer_le_lancement`. `supervise` : ses demandes
+    d'autorisation sont posées, au lieu d'être refusées.
     """
-    demande, avertissement, budget = await preparer_le_lancement(app, ident, valeurs, exiger_actif=exiger_actif)
+    demande, avertissement, budget = await preparer_le_lancement(
+        app, ident, valeurs, exiger_actif=exiger_actif, precision=precision
+    )
+    if supervise:
+        demande["supervise"] = True
     if branche:
         demande["branche"] = branche
     for cle, valeur in (reglages_du_pilote or {}).items():
@@ -202,4 +250,4 @@ async def lancer_l_agent(
     return lancement
 
 
-__all__ = ["HorsDuChemin", "lancer_l_agent", "modele_servi", "origine_de", "preparer_le_lancement"]
+__all__ = ["HorsDuChemin", "agents_declares", "lancer_l_agent", "modele_servi", "origine_de", "preparer_le_lancement"]
