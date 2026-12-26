@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+# Deux fusions rapprochées : la construction la plus ancienne pouvait finir en
+# dernier et reprendre `latest`. Un nouveau commit arrête celle de sa branche.
+concurrency:
+  group: image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   IMAGE: ghcr.io/nic01asfr/atelier
 
