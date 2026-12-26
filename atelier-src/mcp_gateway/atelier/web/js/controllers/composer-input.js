@@ -331,5 +331,6 @@ export function createComposerInputController(ctx) {
     appliquerModele,
     choisirLeMode,
     retenirLeModeDuProjet,
+    arreterLeTour: onStop,
   };
 }

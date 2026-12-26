@@ -3895,6 +3895,11 @@ button.session-face-link {
   padding-right: 0.2rem;
 }
 
+/* Sans bouton de fermeture, le titre garde sa marge. */
+.panneau-onglet-groupe > .panneau-onglet:last-child {
+  padding-right: 0.6rem;
+}
+
 .panneau-onglet[aria-selected="true"] {
   color: var(--text);
   background: var(--bg);
@@ -4018,8 +4023,71 @@ button.session-face-link {
   background: var(--cadre-app-fond);
 }
 
-/* L'onglet « Agents » : ce qui attend un accord, puis l'équipe. Il se dessine
-   ici, à la place d'un cadre. */
+/* L'onglet « En cours » : l'agent de la conversation, au-dessus de son équipe. */
+.tour-tete,
+.tour-fichier {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.tour-tete {
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.tour-dit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tour-sous {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-plan .plan-travail {
+  gap: var(--esp-1);
+  margin: 0;
+}
+
+.tour-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tour-fichier {
+  min-height: var(--cible);
+  border-top: 1px solid var(--line);
+}
+
+.tour-message {
+  padding: var(--esp-2) 0;
+  white-space: pre-wrap;
+}
+
+.tour-tete > .panneau-btn,
+.tour-fichier > .panneau-btn {
+  flex: none;
+  min-height: var(--cible);
+}
+
+.tour-reste-tete {
+  display: flex;
+  align-items: center;
+  min-height: var(--cible);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* Ce qui attend un accord et l'équipe : l'onglet se dessine ici, à la place d'un cadre. */
 .equipe {
   position: absolute;
   inset: 0;

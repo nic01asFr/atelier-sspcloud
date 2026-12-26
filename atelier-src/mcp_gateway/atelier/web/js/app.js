@@ -275,8 +275,10 @@ function createApp() {
     state,
     api,
     render,
-    // La conversation d'un agent lancé depuis celle-ci (onglet « Agents »).
+    // Les gestes de l'onglet « En cours » : ceux du composeur et du fil.
     ouvrirConversation: automatesActions.ouvrirConversation,
+    arreterLeTour: () => composerInput.arreterLeTour(),
+    retirerDeLaFile: (id) => chat.annulerEnFile(id),
   });
   const fils = createFilsView({ state, api });
   // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.

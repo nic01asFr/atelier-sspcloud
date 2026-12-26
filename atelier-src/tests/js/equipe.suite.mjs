@@ -1,4 +1,4 @@
-// L'onglet « Agents » du panneau : l'équipe de la conversation.
+// L'équipe de la conversation, dans l'onglet « En cours » du panneau.
 //
 // Ce qu'il doit tenir :
 //   - il n'apparaît que si la conversation fait travailler d'autres agents ;
@@ -243,7 +243,7 @@ const vives = (etat) => etat.minuteries.filter((m) => !m.annulee && !m.jouee);
   porte(texte(bascule), "●", "elle met un signal");
   porte(bascule.title, "Un agent attend un accord", "et le signal dit pourquoi");
   cliquer(bascule);
-  egal(onglets().map((b) => texte(b)), ["● Agents", "Carte"], "l'onglet Agents vient en premier");
+  egal(onglets().map((b) => texte(b)), ["● En cours", "Carte"], "l'onglet de l'équipe vient en premier");
   cliquer(onglets()[0]);
   const corps = document.getElementById("panneau-corps");
   verifier(!corps.querySelector(".equipe").hidden, "il montre l'équipe");
@@ -253,7 +253,7 @@ const vives = (etat) => etat.minuteries.filter((m) => !m.annulee && !m.jouee);
   egal(
     document.getElementById("panneau-onglets").querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").includes("Fermer l'onglet")).length,
     1,
-    "l'onglet Agents ne se ferme pas : il suit l'équipe",
+    "l'onglet « En cours » ne se ferme pas : il suit la conversation",
   );
   cliquer(onglets()[1]);
   verifier(corps.querySelector(".equipe").hidden, "un autre onglet le masque");
