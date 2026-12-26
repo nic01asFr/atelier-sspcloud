@@ -3,7 +3,8 @@
  *
  * Le projet est l'objet central de l'Atelier : ce qu'il a produit (créations,
  * en tête), ce qu'il emploie (mode, connecteurs), où il vit (dépôt, structure).
- * Les conversations ne sont pas ici : le panneau de gauche les liste déjà.
+ * Les conversations ne sont pas ici : le panneau de gauche les liste déjà. Les
+ * agents déclarés y sont, avec de quoi leur parler ou reprendre leur dernier fil.
  * La page tient sur un écran de bureau : des cartes courtes, dans un ordre qui
  * suit la structure du projet (une application montre d'abord son déploiement,
  * un projet de données son dépôt). Cette fonction ne fait que dessiner des
@@ -11,6 +12,8 @@
  */
 
 import { LIBELLES_D_ETAT } from "../views/applications.js";
+import { resumeDeLAgent } from "./agents-du-projet.js";
+import { icone } from "./icones.js";
 
 /** Les modes de permission, comme le compositeur les nomme. */
 export const MODES = Object.freeze({
@@ -36,11 +39,11 @@ export function dateLisible(iso) {
  * ce genre de projet. Une structure inconnue ou absente prend l'ordre par défaut.
  */
 export const ORDRE_DES_CARTES = Object.freeze({
-  application: ["structure", "bureaux", "configuration", "depot", "liens"],
-  "service-mcp": ["structure", "configuration", "depot", "bureaux", "liens"],
-  donnees: ["depot", "configuration", "structure", "bureaux", "liens"],
-  document: ["depot", "configuration", "structure", "bureaux", "liens"],
-  defaut: ["configuration", "depot", "structure", "bureaux", "liens"],
+  application: ["agents", "structure", "bureaux", "configuration", "depot", "liens"],
+  "service-mcp": ["agents", "structure", "configuration", "depot", "bureaux", "liens"],
+  donnees: ["agents", "depot", "configuration", "structure", "bureaux", "liens"],
+  document: ["agents", "depot", "configuration", "structure", "bureaux", "liens"],
+  defaut: ["agents", "configuration", "depot", "structure", "bureaux", "liens"],
 });
 
 export function ordreDesCartes(gabarit) {
@@ -174,6 +177,43 @@ function carteDeConfiguration(doc, { mode, connecteurs, profils, actions }) {
   return conf;
 }
 
+/** La carte des agents déclarés : `null` = non lus. */
+function carteDesAgents(doc, agents, actions) {
+  const s = carte(doc, "Agents", "fiche-agents");
+  if (!agents) {
+    s.appendChild(vide(doc, "Non lus."));
+    return s;
+  }
+  if (!agents.length) {
+    s.appendChild(vide(doc, "Aucun agent : un agent se crée dans « Agents », en choisissant ce projet."));
+    return s;
+  }
+  const liste = el(doc, "ul", "fiche-liste");
+  for (const a of agents) {
+    const li = el(doc, "li", "fiche-agent");
+    const nom = el(doc, "span", "fiche-ligne-titre fiche-agent-nom");
+    nom.append(icone("agent"), el(doc, "span", "", a.nom));
+    li.appendChild(nom);
+    if (a.description) li.appendChild(el(doc, "p", "fiche-agent-role", a.description));
+    li.appendChild(el(doc, "span", "fiche-ligne-meta", resumeDeLAgent(a)));
+    const gestes = el(doc, "div", "fiche-agent-gestes");
+    const geste = (texte, but, agir) => {
+      const b = el(doc, "button", "ghost", texte);
+      b.type = "button";
+      b.setAttribute("aria-label", `${texte} : ${but}`);
+      b.addEventListener("click", agir);
+      gestes.appendChild(b);
+    };
+    if (a.declare) geste("Nouvelle conversation", `avec ${a.nom}`, () => actions.solliciterAgent(a));
+    if (a.sessions.length) geste("Reprendre la dernière", `conversation de ${a.nom}`, () => actions.ouvrirConversation(a.sessions[0].session_id));
+    if (a.declare) geste("Réglages", `de ${a.nom}`, () => actions.ouvrirAgent(a.id));
+    li.appendChild(gestes);
+    liste.appendChild(li);
+  }
+  s.appendChild(liste);
+  return s;
+}
+
 /** La rangée des créations : ce que le projet a produit, chacune avec son « Ouvrir ». */
 function sectionDesCreations(doc, creations) {
   const crea = el(doc, "section", "fiche-creations");
@@ -222,9 +262,10 @@ function sectionDesCreations(doc, creations) {
  * @param {{ disponibles: { id: string, label?: string }[], choisis: string[], erreur?: string } | null} [p.profils]
  * @param {{ gabarit?: string, depot: [string, string][] | null, structure: [string, string][] | null, bureaux: { titre: string, connecteur: string, marques: string[] }[] | null, liens: { projet: string, mot: string }[] | null, alertes?: number, aValider?: number } | null} [p.details]
  *   ce que la carte, le dépôt et le catalogue disent du projet ; `null` d'une lecture = « Non lu », et sans `details` seules la configuration et les créations se montrent
+ * @param {object[] | null} [p.agents] ceux de `rangerParAgent` ; `null` = non lus, absent = pas de carte
  * @param {Document} [p.doc]
  */
-export function construireFiche({ projet, mode, connecteurs, creations, actions, details = null, profils = null, doc = document }) {
+export function construireFiche({ projet, mode, connecteurs, creations, actions, details = null, profils = null, agents, doc = document }) {
   const racine = el(doc, "article", "fiche");
   racine.setAttribute("aria-label", `Projet ${projet.title || projet.slug}`);
 
@@ -268,6 +309,7 @@ export function construireFiche({ projet, mode, connecteurs, creations, actions,
 
   // ── Les cartes, dans l'ordre que la structure du projet commande ──
   const fabriques = {
+    agents: () => carteDesAgents(doc, agents, actions),
     configuration: () => carteDeConfiguration(doc, { mode, connecteurs, profils, actions }),
     depot: () => carteDeLignes(doc, "Dépôt", "fiche-depot", details.depot, "Pas de dépôt pour ce projet."),
     structure: () => carteDeLignes(doc, "Structure et déploiement", "fiche-structure", details.structure, "Rien de lu."),
@@ -280,7 +322,7 @@ export function construireFiche({ projet, mode, connecteurs, creations, actions,
   };
   const grille = el(doc, "div", "fiche-grille");
   for (const nom of ordreDesCartes(details?.gabarit)) {
-    if (!details && nom !== "configuration") continue;
+    if (nom === "agents" ? agents === undefined : !details && nom !== "configuration") continue;
     grille.appendChild(fabriques[nom]());
   }
   racine.appendChild(grille);
