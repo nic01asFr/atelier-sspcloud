@@ -12,7 +12,9 @@ L'onglet « Agents » ci-dessous devient « En cours » : l'agent de la conversa
 - **Source** : le fil déjà affiché (`ui/lecture-du-tour.js`). Aucune route, aucun appel de plus pour l'agent lui-même.
 - **Le plan** se lit sous ses deux formes : `TodoWrite`, ou `TaskCreate` et `TaskUpdate`.
 - **Limite** : un fichier écrit par une commande du terminal ne se voit pas.
-- **Suite** : la disposition du panneau et « Demander un changement », puis désigner un endroit dans la page affichée.
+- **Disposition** (branche `disposition-du-panneau`) : largeur réglable et retenue sur l'appareil, pleine largeur, une
+  seule rangée d'en-tête, « Demander un changement ».
+- **Suite** : désigner un endroit dans la page affichée.
 
 ## État (24/12/2026, branche `section-agents-lot-1`) : l'onglet « Agents »
 

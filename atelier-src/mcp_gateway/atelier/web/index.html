@@ -177,12 +177,16 @@
       <!-- Le panneau : hors du fil, pour que ses cadres ne se rechargent pas
            quand le fil se redessine. -->
       <aside id="panneau" class="panneau" hidden aria-label="Panneau">
+        <div id="panneau-poignee" class="panneau-poignee" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panneau" aria-label="Largeur du panneau" aria-valuemin="25" aria-valuemax="75" aria-valuenow="46" title="Glisser, ou flèches gauche et droite, pour régler la largeur ; double clic pour la largeur d’origine"></div>
         <div class="panneau-tete">
-          <button type="button" id="panneau-replier" class="ghost panneau-btn panneau-retour" title="Replier le panneau et revenir au fil" aria-label="Replier le panneau">Replier</button>
-          <div id="panneau-onglets" class="panneau-onglets" role="tablist" aria-label="Onglets du panneau"></div>
-          <button type="button" id="panneau-ajouter" class="ghost panneau-btn panneau-ajouter" title="Montrer une création du projet" aria-label="Montrer une création du projet">+</button>
+          <div class="panneau-rangee">
+            <button type="button" id="panneau-replier" class="ghost panneau-btn panneau-retour" title="Replier le panneau et revenir au fil" aria-label="Replier le panneau">Replier</button>
+            <div id="panneau-onglets" class="panneau-onglets" role="tablist" aria-label="Onglets du panneau"></div>
+            <button type="button" id="panneau-ajouter" class="ghost panneau-btn panneau-ajouter" title="Montrer une création du projet" aria-label="Montrer une création du projet">+</button>
+            <div id="panneau-outils" class="panneau-outils" role="group" aria-label="Page affichée" hidden></div>
+            <button type="button" id="panneau-agrandir" class="ghost panneau-btn panneau-agrandir"></button>
+          </div>
         </div>
-        <div id="panneau-outils" class="panneau-outils" hidden></div>
         <p id="panneau-note" class="panneau-note" hidden></p>
         <div id="panneau-catalogue" class="panneau-catalogue" hidden></div>
         <div id="panneau-corps" class="panneau-corps"></div>

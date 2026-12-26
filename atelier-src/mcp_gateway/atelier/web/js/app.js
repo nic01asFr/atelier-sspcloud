@@ -43,6 +43,7 @@ import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createFicheProjet } from "./controllers/fiche-projet.js";
 import { createVolet } from "./controllers/volet.js";
+import { createLargeurDuPanneau } from "./controllers/largeur-panneau.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
@@ -135,6 +136,8 @@ function createApp() {
     render,
     composerInput,
     actions: filActions,
+    // L'onglet « En cours » dit la même chose que le fil, au même moment.
+    apresLeFil: () => ctx.views.panneau?.suivreLeFil(),
   });
 
   const composerMcpHolder = {};
@@ -279,6 +282,7 @@ function createApp() {
     ouvrirConversation: automatesActions.ouvrirConversation,
     arreterLeTour: () => composerInput.arreterLeTour(),
     retirerDeLaFile: (id) => chat.annulerEnFile(id),
+    preparerLeMessage: (texte) => composerInput.preparer(texte),
   });
   const fils = createFilsView({ state, api });
   // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.
@@ -577,6 +581,7 @@ function createApp() {
     reglagesFil.bind();
     theme.bind();
     volet.bind();
+    createLargeurDuPanneau().bind();
     menuMoi.bind();
     notifications.bind();
     installerRaccourcis({
