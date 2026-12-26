@@ -31,6 +31,9 @@ const attendre = async () => {
   egal(dernierTour([]).blocs.length, 0, "un fil vide n'a pas de tour");
   egal(dernierTour([agent(outil("Read", {}))]).blocs.length, 1, "un agent lancé peut parler le premier");
   egal(dernierTour([moi("x"), agent(), { role: "error", text: "Tour arrêté." }]).erreur, "Tour arrêté.", "un arrêt se dit");
+  egal(dernierTour([moi("x"), agent(outil("Bash", {}), { type: "systeme", text: "Réponse arrêtée." })]).erreur, "Réponse arrêtée.", "dans les mots du fil aussi");
+  const lu = dernierTour([moi("un", { horodatage: "2026-12-24T10:00:00Z" }), agent(outil("Write", { file_path: "a.py" })), moi("précision", { pendantLeTour: true }), agent(outil("Bash", {}))]);
+  egal([lu.debut, lu.blocs.length, lu.commence], [0, 2, "2026-12-24T10:00:00Z"], "un message lu en plein travail garde ce qui précède");
 }
 
 // ── Le plan, sous ses deux formes ───────────────────────────────────────
@@ -208,6 +211,42 @@ function monter(state, actions = {}) {
   egal(lectures.find((l) => l[0] === "montrer"), ["montrer", "demo", "rapport"], "« Montrer » ouvre la création du projet");
   egal(onglets(), ["En cours", "rapport"], "dans son onglet, « En cours » restant le premier");
   egal(texte(bascule), "Panneau (1) · en cours", "« En cours » ne compte pas parmi les pages");
+
+  // Le fil avance sans que toute la page se redessine.
+  const actif = () => document.getElementById("panneau-onglets").querySelectorAll("button").filter((b) => b.getAttribute("aria-selected") === "true").map((b) => texte(b));
+  const onglet = (t) => document.getElementById("panneau-onglets").querySelectorAll("button").find((b) => b.getAttribute("role") === "tab" && texte(b) === t);
+  cliquer(onglet("En cours"));
+  state.messages = [state.messages[0], { ...agent(outil("Write", { file_path: "/w/projects/demo/neuf.py" })), streaming: true }];
+  panneau.suivreLeFil();
+  porte(texte(corps), "neuf.py", "l'onglet suit le fil sans attendre");
+
+  // Une autre conversation, vide, montre le catalogue ; au retour, l'onglet quitté.
+  const pages = { s1: [{ id: "v_r", genre: "creation", projet: "demo", nom: "rapport", titre: "rapport" }, { id: "v_s", genre: "creation", projet: "demo", nom: "site", titre: "site" }], s2: [] };
+  api.panneauVues = async (sid) => ({ vues: pages[sid] });
+  const fil = state.messages;
+  const aller = async (sid, messages) => {
+    Object.assign(state, { sessionId: sid, messages: [], busy: false, chargementFil: sid });
+    panneau.renderPanneau();
+    await attendre();
+    Object.assign(state, { messages, chargementFil: null });
+    panneau.renderPanneau();
+    await attendre();
+  };
+  const catalogue = document.getElementById("panneau-catalogue");
+  await aller("s2", []);
+  verifier(!catalogue.hidden, "une conversation vide montre le catalogue");
+  await aller("s1", fil);
+  verifier(catalogue.hidden, "il ne suit pas dans la conversation qu'on retrouve");
+  egal(actif(), ["En cours"], "l'onglet qu'on regardait revient");
+  cliquer(onglet("rapport"));
+  await aller("s2", []);
+  await aller("s1", fil);
+  egal(actif(), ["rapport"], "une page aussi, même si une autre est venue après");
+  await aller("s2", []);
+  state.messages = [moi("va"), { ...agent(), streaming: true }];
+  state.busy = true;
+  panneau.renderPanneau();
+  verifier(!catalogue.hidden, "le catalogue qu'on regardait reste quand un premier tour part");
 }
 
 bilan("tour");

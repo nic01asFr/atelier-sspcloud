@@ -278,7 +278,14 @@ export function createPanneauView(ctx) {
     // replié le panneau pendant qu'il y était (il ne se rouvre plus seul).
     signal: false,
     replie: false,
+    // Les pages de la conversation arrivent : rien à conclure de leur absence.
+    enLecture: false,
+    // Le catalogue s'est montré faute d'onglet, dans une conversation lue.
+    fauteDeMieux: false,
+    // L'onglet qu'on regardait en quittant cette conversation.
+    aRetrouver: null,
   };
+  const quittes = new Map();
   // Les appels d'outils de navigation du tour, reconnus à leur fin (`outil_fin`
   // ne porte que l'identifiant de l'appel).
   const appelsDeNavigation = new Set();
@@ -316,12 +323,23 @@ export function createPanneauView(ctx) {
     const voulu = tour.existe() || equipe.existe();
     if (voulu !== (autres.length !== local.vues.length)) {
       // Le catalogue était sous les yeux faute de mieux : il y reste.
-      if (voulu && local.ouvert && !local.vues.length) local.catalogue = true;
+      if (voulu && local.ouvert && local.fauteDeMieux) local.catalogue = true;
       local.vues = voulu ? [VUE_DE_L_EQUIPE, ...autres] : autres;
     } else if (voulu && !estLEquipe(local.vues[0])) {
       local.vues = [VUE_DE_L_EQUIPE, ...autres];
     }
+    local.fauteDeMieux = !local.vues.length && !local.enLecture && !state.chargementFil;
+    if (local.aRetrouver && local.vues.some((v) => v.id === local.aRetrouver)) {
+      local.actif = local.aRetrouver;
+      local.aRetrouver = null;
+    }
     if (!local.vues.some((v) => v.id === local.actif)) local.actif = local.vues.at(-1)?.id || null;
+  }
+
+  /** Un onglet choisi, par la personne ou par l'agent, prime sur celui qu'on allait retrouver. */
+  function choisir(id) {
+    local.actif = id;
+    local.aRetrouver = null;
   }
 
   const racine = () => document.getElementById("panneau");
@@ -367,7 +385,11 @@ export function createPanneauView(ctx) {
   }
 
   async function charger(sessionId) {
+    if (sessionChargee && local.actif) quittes.set(sessionChargee, local.actif);
     sessionChargee = sessionId;
+    local.aRetrouver = quittes.get(sessionId) || null;
+    local.enLecture = !!sessionId;
+    local.fauteDeMieux = false;
     for (const f of iframes.values()) f.remove();
     iframes.clear();
     local.vues = [];
@@ -399,8 +421,10 @@ export function createPanneauView(ctx) {
       local.vues = rendu.vues || [];
       local.actif = local.vues.length ? local.vues[local.vues.length - 1].id : null;
     } catch (err) {
+      if (chargement !== demande || sessionChargee !== sessionId) return;
       local.erreur = err.message || String(err);
     }
+    local.enLecture = false;
     rendre();
     lEquipe.then(() => sessionChargee === sessionId && rendre());
     // Une conversation dont l'agent a déjà un navigateur ouvert retrouve son
@@ -423,7 +447,7 @@ export function createPanneauView(ctx) {
     const decision = decisionDuNavigateur(local);
     if (decision === "ouvrir") {
       local.ouvert = true;
-      local.actif = "navigateur";
+      choisir("navigateur");
       local.catalogue = false;
       local.signal = false;
     } else if (decision === "signaler") {
@@ -437,7 +461,7 @@ export function createPanneauView(ctx) {
     if (!vue?.id) return;
     const deja = local.vues.some((v) => v.id === vue.id);
     local.vues = fusionnerVues(local.vues, vue);
-    local.actif = vue.id;
+    choisir(vue.id);
     local.ouvert = true;
     local.catalogue = false;
     local.erreur = "";
@@ -776,7 +800,7 @@ export function createPanneauView(ctx) {
         // Une seule tabulation pour l'ensemble des onglets ; ← → Début Fin les parcourent.
         b.setAttribute("tabindex", actif ? "0" : "-1");
         b.addEventListener("click", () => {
-          local.actif = v.id;
+          choisir(v.id);
           local.catalogue = false;
           local.erreur = "";
           local.defiler = true;
@@ -787,7 +811,7 @@ export function createPanneauView(ctx) {
           const cible = ongletVoisin(local.vues, v.id, ev.key);
           if (!cible) return;
           ev.preventDefault();
-          local.actif = cible.id;
+          choisir(cible.id);
           local.catalogue = false;
           local.erreur = "";
           local.defiler = true;
@@ -955,5 +979,5 @@ export function createPanneauView(ctx) {
     rendre();
   }
 
-  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, relireLEquipe: equipe.relire };
+  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, suivreLeFil: tour.suivre, relireLEquipe: equipe.relire };
 }

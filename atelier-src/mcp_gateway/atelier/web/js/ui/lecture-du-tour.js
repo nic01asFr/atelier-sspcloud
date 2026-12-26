@@ -8,28 +8,33 @@
 import { nomDeFichier } from "./etapes.js";
 
 const ECRITURES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+// Les mots du fil quand la personne a arrêté l'agent.
+const ARRET = "Réponse arrêtée.";
 const CREATION = /(?:^|\/)artifacts\/([a-z0-9][a-z0-9-]{0,39})\//;
 
 /**
  * Le dernier tour : du dernier mot de la personne à la fin du fil.
  *
- * `debut` est le rang de ce mot, -1 si l'agent a parlé le premier.
+ * `debut` est le rang de ce mot, -1 si l'agent a parlé le premier. Un message
+ * lu en plein travail (`pendantLeTour`) n'ouvre pas de tour : ce que l'agent a
+ * déjà fait reste de celui-ci.
  */
 export function dernierTour(messages) {
   const liste = messages || [];
   let debut = -1;
-  for (let i = liste.length - 1; i >= 0 && debut < 0; i--) if (liste[i].role === "user") debut = i;
+  for (let i = liste.length - 1; i >= 0 && debut < 0; i--) if (liste[i].role === "user" && !liste[i].pendantLeTour) debut = i;
   const suite = liste.slice(debut + 1);
   const reponses = suite.filter((m) => m.role === "assistant");
   const derniere = reponses.at(-1);
   const fin = suite.at(-1);
+  const dernierBloc = derniere?.blocks?.at(-1);
   return {
     debut,
     blocs: reponses.flatMap((m) => m.blocks || []),
     phase: (derniere?.streaming && derniere.phase) || "",
     commence: liste[debut]?.horodatage || "",
     fini: derniere?.horodatage || "",
-    erreur: fin?.role === "error" ? fin.text || "" : "",
+    erreur: fin?.role === "error" ? fin.text || "" : dernierBloc?.type === "systeme" && dernierBloc.text === ARRET ? ARRET : "",
   };
 }
 

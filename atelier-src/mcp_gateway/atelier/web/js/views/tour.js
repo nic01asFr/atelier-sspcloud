@@ -217,6 +217,11 @@ export function creerTour({
     else rythmer();
   }
 
+  /** Le fil a changé : ce qu'on regarde le dit du même pas, le reste attendra d'être vu. */
+  function suivre() {
+    if (visible) rendre();
+  }
+
   rendre();
-  return { tete, suite, rendre, montrer, existe, enCours };
+  return { tete, suite, rendre, montrer, suivre, existe, enCours };
 }

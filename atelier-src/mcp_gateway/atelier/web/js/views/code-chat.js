@@ -269,6 +269,7 @@ export function createCodeChatView(ctx) {
       const debut = performance.now();
       const suite = rendreLeFil();
       dernierCout = performance.now() - debut;
+      ctx.views?.panneau?.suivreLeFil?.();
       // Le défilement attend l'image suivante. Écrit dans la foulée, il
       // oblige le navigateur à calculer la mise en page sur-le-champ pour
       // savoir où est le bas ; une image plus tard, elle est déjà faite et
