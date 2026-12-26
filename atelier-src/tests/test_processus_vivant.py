@@ -113,6 +113,7 @@ def test_jamais_plus_que_le_plafond(harnais: ClaudeHarness) -> None:
     harnais.settings.cli_processus_max = 1
     _tour(harnais, "s1", "a")
     _tour(harnais, "s2", "b")
+    harnais.attendre_le_menage()
     assert harnais.processus_vivants() == ["s2"], "le moins récent cède la place"
 
 
@@ -182,6 +183,7 @@ def test_un_seul_fil_de_veille_quoi_qu_il_arrive(harnais: ClaudeHarness) -> None
     les trente secondes, qui doublait la population à chaque passage.
     """
     _tour(harnais, "s1", "a")
+    harnais.attendre_le_menage()
     fil = harnais._veilleur
     assert fil is not None and fil.is_alive(), "un fil de veille, pas zéro"
     pendant = _veilleurs()
@@ -194,6 +196,7 @@ def test_un_seul_fil_de_veille_quoi_qu_il_arrive(harnais: ClaudeHarness) -> None
 def test_le_nettoyage_ne_lance_aucun_fil(harnais: ClaudeHarness) -> None:
     """Ce que le fil de veille appelle en boucle ne doit rien engendrer."""
     _tour(harnais, "s1", "a")
+    harnais.attendre_le_menage()
     avant = _veilleurs()
     for _ in range(5):
         harnais._nettoyer_les_processus()
@@ -222,22 +225,10 @@ def test_la_veille_ne_se_reproduit_pas_en_tournant(
     vrai_sommeil = time.sleep
     monkeypatch.setattr(module.time, "sleep", lambda _s: vrai_sommeil(0.001))
     _tour(harnais, "s1", "a")
+    harnais.attendre_le_menage()
     fil = harnais._veilleur
     assert fil is not None
     compte = _veilleurs()
     vrai_sommeil(0.5)
     assert harnais._veilleur is fil, "toujours le même fil"
     assert _veilleurs() <= compte, "et aucun autre n'est né entre-temps"
-
-
-def test_un_message_reste_en_file_a_la_fin_du_tour_se_dit(harnais: ClaudeHarness, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Relecture du 03/10 : « message_en_file » annoncé, puis le tour finit sans l'avoir envoyé."""
-    monkeypatch.setattr(harnais.messages, "vider", lambda sid: 2)
-    resultat = _tour(harnais, "conv-file", "bonjour")
-    abandons = [e for e in resultat.events if e.kind == "systeme" and e.cause == "messages_abandonnes"]
-    assert [e.text for e in abandons] == ["2"]
-
-
-def test_sans_message_en_file_aucun_abandon_n_est_signale(harnais: ClaudeHarness) -> None:
-    resultat = _tour(harnais, "conv-propre", "bonjour")
-    assert not [e for e in resultat.events if e.cause == "messages_abandonnes"]

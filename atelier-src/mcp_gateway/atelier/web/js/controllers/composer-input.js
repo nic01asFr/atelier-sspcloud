@@ -77,29 +77,24 @@ export function createComposerInputController(ctx) {
     }
   }
 
+  /**
+   * L'arrêt se voit au clic ; la fin du tour, elle, arrive par le flux. Ce qui
+   * attendait part juste après, comme dans Claude Code. Un second clic force
+   * l'arrêt si l'agent tarde à lâcher ce qu'il fait.
+   */
   async function onStop() {
     if (!state.token || !state.sessionId || !tourDeLaConversation(state).enCours) return;
     // La conversation visée est celle qu'on regarde au moment du clic, et
     // seulement elle : une autre qui tourne ne s'arrête pas par ce bouton.
     const visee = state.sessionId;
+    state.arretDemande = visee;
+    render();
     try {
       await api.interruptSession(state.token, visee);
     } catch (err) {
+      if (state.sessionId !== visee) return;
+      state.arretDemande = null;
       S.setError(state, err.message || String(err));
-      render();
-      return;
-    }
-    // L'arrêt abandonne ce qui attendait, mais le service le fait un instant
-    // après avoir répondu : on relit à deux reprises plutôt que de garder à
-    // l'écran des messages qui ne partiront plus.
-    for (const delai of [0, 700]) {
-      if (delai) await new Promise((r) => setTimeout(r, delai));
-      try {
-        const file = await api.fileDesMessages(state.token, visee);
-        if (state.sessionId === visee) S.setEnFile(state, file?.messages || []);
-      } catch {
-        /* relue à la prochaine ouverture */
-      }
       render();
     }
   }

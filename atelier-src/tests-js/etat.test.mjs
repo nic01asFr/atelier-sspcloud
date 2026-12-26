@@ -9,14 +9,18 @@ function etat() {
   return { messages: [], enFile: [] };
 }
 
-test("un message en file part dans l'ordre, par son texte", () => {
+test("un message en file part sous son nom, ou sous son envoi tant qu'il n'en a pas", () => {
   const s = etat();
-  S.ajouterEnFile(s, { id: "a", texte: "un" });
-  S.ajouterEnFile(s, { id: "b", texte: "deux" });
-  S.ajouterEnFile(s, { id: "c", texte: "un" });
-  assert.equal(S.retirerDeLaFile(s, "un").id, "a", "le premier qui correspond");
-  assert.deepEqual(s.enFile.map((m) => m.id), ["b", "c"]);
-  assert.equal(S.retirerDeLaFile(s, "absent"), null);
+  S.noterEnFile(s, { id: "a", texte: "un" });
+  S.noterEnFile(s, { id: "b", texte: "deux" });
+  S.noterEnFile(s, { id: "c", texte: "un" });
+  assert.equal(S.retirerDeLaFile(s, { id: "c", texte: "un" }).id, "c", "celui-là, pas son homonyme");
+  S.noterEnFile(s, { envoi: "e1", texte: "trois" });
+  assert.equal(S.retirerDeLaFile(s, { envoi: "e1", texte: "trois" }).envoi, "e1");
+  assert.equal(S.retirerDeLaFile(s, { id: "absent", texte: "un" }), null, "un message nommé ne part pas pour un autre");
+  S.noterEnFile(s, { id: "c", texte: "un" });
+  assert.deepEqual(s.enFile.map((m) => m.id), ["a", "b", "c"]);
+  S.retirerDeLaFileParId(s, "a");
   S.retirerDeLaFileParId(s, "c");
   assert.deepEqual(s.enFile.map((m) => m.id), ["b"]);
 });

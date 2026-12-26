@@ -182,6 +182,11 @@ const parole = (t) => ({ type: "text", text: t });
   egal(etapeEnCours([outil("t", "mcp__chrome-devtools__take_snapshot", {}, { status: "running" })]), "Lecture de la page…",
     "l'étape en cours, vivante");
   egal(etapeEnCours([parole("Voici")]), "Rédaction de la réponse…", "la réponse qui s'écrit");
+  const commande = outil("t", "Bash", { command: "rm plan.bak" }, { status: "running" });
+  const demande = (etat) => ({ type: "decision", demande: { tool_use_id: "t" }, etat });
+  egal(etapeEnCours([commande, demande("en_attente")]), "En attente de votre décision…", "une demande posée attend");
+  egal(etapeEnCours([commande, demande("allow")]), etapeEnCours([commande]), "accordée, c'est l'action qui se fait");
+  egal(etapeEnCours([demande("allow")]), "En attente du modèle…", "tranchée sans action connue : la suite est au modèle");
 
   const noeud = berceau();
   const lecture = outil("t1", "Read", { file_path: "/p/a.py" }, { status: "running" });

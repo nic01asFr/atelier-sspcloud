@@ -5557,7 +5557,8 @@ button.session-face-link[aria-expanded="true"] {
   font-size: var(--t-xs);
 }
 
-.msg.assistant > .msg-actions {
+.msg.assistant > .msg-actions,
+.msg-en-file > .msg-actions {
   opacity: 1;
 }
 
@@ -5575,6 +5576,12 @@ button.session-face-link[aria-expanded="true"] {
   margin-top: 2px;
   min-height: 0;
   white-space: nowrap;
+}
+
+/* En attente, plusieurs messages se suivent de près : « Retirer » tient dans
+   sa bulle, où il se voit toujours et ne passe pas sous la suivante. */
+.msg-en-file.user > .msg-actions {
+  position: static;
 }
 
 .etape-raisonnement .etape-tete {

@@ -2,6 +2,7 @@
 
 import * as api from "../api.js";
 import * as S from "../state.js";
+import { reprendreLeTour } from "../ui/reprise-du-tour.js";
 
 export async function refreshProjects(state) {
   const projects = await api.listProjects(state.token, {
@@ -10,11 +11,19 @@ export async function refreshProjects(state) {
   S.setProjects(state, projects);
 }
 
+// Deux lectures lancées de suite reviennent parfois dans le désordre : la plus
+// ancienne remettait « en réponse » une conversation qui venait de finir.
+let lectures = 0;
+let derniereLecture = 0;
+
 export async function refreshSessions(state) {
+  const rang = ++lectures;
   const sessions = await api.listSessions(state.token, {
     syncTitles: true,
     includeArchived: !!state.montrerArchives,
   });
+  if (rang < derniereLecture) return;
+  derniereLecture = rang;
   S.setSessions(state, sessions);
 }
 
@@ -60,11 +69,14 @@ export async function refreshPiloteOverview(state) {
   }
 }
 
-export async function buildMessagesFromServer(state, sessionId) {
-  const stored = S.loadTurns(sessionId);
-  const { transcript } = await api.getTranscript(state.token, sessionId);
-  const parsed = api.messagesFromTranscript(transcript || "");
-  const messages = api.mergeChatMessages(stored, parsed);
+/**
+ * Le fil d'une conversation, prêt à poser à l'écran (`S.poserLeFil`), et le
+ * point exact où le flux en direct le continue (`curseur`).
+ */
+export async function lireLeFil(state, sessionId) {
+  const lu = await api.getTranscript(state.token, sessionId);
+  const enCours = !!lu.en_cours;
+  const messages = api.messagesFromTranscript(lu.transcript || "", { enCours });
   // Une question déjà dans le fil ne se rajoute pas en fin : après un
   // rechargement pendant une attente, la même carte se montrait deux fois,
   // avec deux jeux de boutons.
@@ -84,7 +96,16 @@ export async function buildMessagesFromServer(state, sessionId) {
       restees.push(carte);
     }
   }
-  return [...messages, ...restees];
+  const fil = {
+    messages: [...messages, ...restees],
+    flux: null,
+    curseur: lu.curseur ?? null,
+    reluJusqua: lu.relu_jusqu_a || 0,
+    lignes: api.lignesDuTranscript(lu.transcript),
+    enFile: lu.file || [],
+    ouvert: lu.ouvert || null,
+  };
+  return enCours ? { ...fil, ...reprendreLeTour(fil.messages, fil) } : fil;
 }
 
 let veilleDesSessions = null;

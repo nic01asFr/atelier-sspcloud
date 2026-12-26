@@ -15,6 +15,8 @@ Ce que ces tests tiennent : que le paramètre ne soit plus accepté — le laiss
 
 from __future__ import annotations
 
+import re
+
 from fastapi.testclient import TestClient
 
 CHEMIN = "/v1/sessions/inexistante/events"
@@ -67,13 +69,19 @@ def test_le_front_n_ecrit_plus_la_cle_dans_l_adresse() -> None:
     """
     from pathlib import Path
 
-    api_js = (
-        Path(__file__).resolve().parent.parent
-        / "mcp_gateway/atelier/web/js/api.js"
-    ).read_text(encoding="utf-8")
-    debut = api_js.index("export function streamEvents")
-    corps = api_js[debut : debut + 900]
+    ecran = Path(__file__).resolve().parent.parent / "mcp_gateway/atelier/web/js"
+    api_js = (ecran / "api.js").read_text(encoding="utf-8")
+    # Le flux de la conversation : la fonction entière, jusqu'à la suivante.
+    debut = api_js.index("export function suivreSession")
+    corps = api_js[debut : api_js.index("\n}\n", debut)]
+    assert "new EventSource(" in corps
     assert "token" not in corps
+    # Et nulle part ailleurs : un flux ouvert ou un paramètre qui la porterait.
+    for fichier in ecran.rglob("*.js"):
+        texte = fichier.read_text(encoding="utf-8")
+        assert not re.search(r"""[?&]token=|\.(?:set|append)\(\s*["']token["']""", texte), fichier.name
+        if fichier.name != "api.js":
+            assert "new EventSource(" not in texte, fichier.name
 
 
 def test_une_image_de_la_page_ne_lance_pas_de_tour(atelier: TestClient) -> None:

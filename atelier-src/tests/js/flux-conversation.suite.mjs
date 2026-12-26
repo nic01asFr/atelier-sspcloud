@@ -19,10 +19,9 @@ import { bilan, egal, nePorte, porte, verifier } from "./verifier.mjs";
 import {
   blocCourant,
   buildStreamBlocks,
-  creerMemoireDuFil,
+  creerSuivi,
   fusionnerReflexion,
-  recevoirDeLEnvoi,
-  recevoirDuDirect,
+  recevoir,
   texteAssemble,
 } from "../../mcp_gateway/atelier/web/js/controllers/chat.js";
 import { mergeAssistantText, messagesFromTranscript } from "../../mcp_gateway/atelier/web/js/api.js";
@@ -369,19 +368,11 @@ function outil(id, nom, extra = {}) {
   egal(annonce.reponses, [["La seconde"]], "et le libellé choisi, pas son rang");
 }
 
-// ── 5. Un tour lancé d'ici, reçu par deux flux : une seule réponse ─────────
+// ── 5. Un seul flux par conversation ───────────────────────────────────────
 //
-// Essai du 26/09 (Lecteur Grist, conversation neuve) : après un tour où la
-// personne avait refusé un outil, la réponse s'affichait deux fois — deux
-// blocs « ASSISTANT » identiques, même raisonnement, même outil refusé, même
-// texte. Le flux de l'envoi et le flux en direct livrent les mêmes
-// événements ; le second n'était écarté que quatre secondes après la fin du
-// tour, et seulement s'il commençait par une fin. Arrivé plus tard, il
-// ouvrait sa bulle et rejouait tout le tour.
-//
-// La mise en scène : l'envoi rend le tour, la main est rendue, puis le flux en
-// direct livre le même tour. Aucune horloge n'est consultée : c'est
-// l'identité des événements qui décide.
+// Essai du 26/09 (Lecteur Grist, conversation neuve) : la réponse s'affichait
+// deux fois, parce que l'envoi et le direct livraient chacun le tour. Il n'y a
+// plus qu'un flux ; ce qu'il rejoue après une relecture du fil se reconnaît.
 
 // Les décisions font relire la liste des conversations : pas de réseau dans
 // une suite, on rend une liste vide.
@@ -426,71 +417,35 @@ function bullesAssistant(state) {
 
 {
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  const envoi = "envoi-26-09";
-  memoire.envois.add(envoi);
+  const suivi = creerSuivi();
+  const parti = { kind: "systeme", cause: "message_parti", session_id: "s1", text: "Lis la table Grist.", tool_id: "m1", uuid: "m1" };
+  for (const ev of [parti, ...tourAvecRefus("envoi-26-09")]) recevoir(ctx, suivi, ev);
 
-  // Le flux de l'envoi : la bulle ouverte par l'envoi, remplie par lui.
-  state.busy = true;
-  state.messages.push({ role: "user", text: "Lis la table Grist." });
-  state.messages.push({ role: "assistant", text: "", blocks: [], streaming: true });
-  const stream = { blocs: [], tools: [], decisions: [], phase: "attente" };
-  for (const ev of tourAvecRefus(envoi)) recevoirDeLEnvoi(ctx, stream, memoire, ev);
-  state.messages = state.messages.map((m) => ({ ...m, streaming: false }));
-  state.busy = false;
-
-  egal(bullesAssistant(state).length, 1, "l’envoi rend une seule réponse");
+  egal(state.messages.map((m) => m.role), ["user", "assistant"], "la question, puis une seule réponse");
   egal(
     bullesAssistant(state)[0].blocks.map((b) => b.type),
     ["thinking", "tool", "decision", "text"],
     "le raisonnement, l’outil refusé, la décision puis la réponse",
   );
-
-  // Le flux en direct, en retard : le même tour, les mêmes identifiants.
-  const suivi = { flux: null, memoire };
-  for (const ev of tourAvecRefus(envoi)) recevoirDuDirect(ctx, suivi, ev);
-
-  egal(
-    bullesAssistant(state).length,
-    1,
-    "le même tour reçu par le flux en direct n’ouvre pas de seconde bulle",
-  );
-  verifier(suivi.flux === null, "et aucun tour observé ne reste ouvert");
-  egal(
-    bullesAssistant(state)[0].blocks.map((b) => b.type),
-    ["thinking", "tool", "decision", "text"],
-    "la bulle de l’envoi n’a rien reçu en double",
-  );
+  verifier(suivi.flux === null && !state.busy, "le tour refermé rend la main");
 }
 
 {
-  // Le même message, reconnu à son seul `message_id` ou à son seul `uuid` :
-  // un événement qui ne porterait pas l'envoi ne rouvre pas la réponse.
+  // Le même tour, rejoué par le flux alors que le fil relu le contient déjà.
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  state.messages.push({ role: "assistant", text: "", blocks: [], streaming: true });
-  const stream = { blocs: [], tools: [], decisions: [], phase: "attente" };
-  const dit = { kind: "texte", raw_type: "assistant", text: "Voilà.", uuid: "u9", message_id: "msg_9" };
-  recevoirDeLEnvoi(ctx, stream, memoire, dit);
-  state.messages = state.messages.map((m) => ({ ...m, streaming: false }));
-
-  const suivi = { flux: null, memoire };
-  recevoirDuDirect(ctx, suivi, { ...dit, uuid: "" });
-  recevoirDuDirect(ctx, suivi, { ...dit, message_id: "" });
-  egal(bullesAssistant(state).length, 1, "reconnu par message_id comme par uuid");
+  state.messages = [{ role: "user", text: "Lis la table Grist." }, { role: "assistant", text: "Fait.", blocks: [{ type: "text", text: "Fait." }] }];
+  const suivi = creerSuivi({ lignes: new Set(["u2", "u3", "u4", "u5"]) });
+  recevoir(ctx, suivi, { kind: "texte", raw_type: "assistant", text: "Fait.", uuid: "u5" });
+  recevoir(ctx, suivi, { kind: "outil_fin", raw_type: "tool_result", tool_id: "x", text: "ok", uuid: "u4" });
+  egal(state.messages.length, 2, "une ligne déjà relue n’ouvre pas de seconde bulle");
 }
 
 {
-  // Ce n'est pas le texte qui décide : un autre tour qui dit la même chose
-  // (lancé d'ailleurs, autres identifiants) s'affiche bien.
+  // Un autre tour qui dit la même chose s'affiche bien.
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  memoire.envois.add("envoi-a");
-  memoire.messages.add("msg_a");
-  const suivi = { flux: null, memoire };
-  const autre = { session_id: "s1", envoi: "envoi-b" };
-  recevoirDuDirect(ctx, suivi, { ...autre, kind: "texte", raw_type: "assistant", text: "Voilà.", message_id: "msg_b", uuid: "ub1" });
-  recevoirDuDirect(ctx, suivi, { ...autre, kind: "fin", raw_type: "result", uuid: "ub2" });
+  const suivi = creerSuivi({ lignes: new Set(["ua1"]) });
+  recevoir(ctx, suivi, { session_id: "s1", kind: "texte", raw_type: "assistant", text: "Voilà.", uuid: "ub1" });
+  recevoir(ctx, suivi, { session_id: "s1", kind: "fin", raw_type: "result", uuid: "ub2" });
   egal(bullesAssistant(state).length, 1, "un tour d’ailleurs ouvre sa bulle, même s’il dit la même chose");
   porte(bullesAssistant(state)[0].text, "Voilà.", "et il s’y écrit");
 }
@@ -549,9 +504,7 @@ function bullesAssistant(state) {
     'uid=1_2 StaticText "This domain is for use in ' +
     'documentation examples without needing permission. Avoid use in operations."';
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  state.messages.push({ role: "assistant", text: "", blocks: [], streaming: true });
-  const stream = { blocs: [], tools: [], decisions: [], phase: "attente" };
+  const suivi = creerSuivi();
   const commun = { session_id: "s1" };
   const evenements = [
     { ...commun, kind: "outil_debut", raw_type: "assistant", tool: "mcp__chrome-devtools-mcp__take_snapshot", tool_id: "t_lu", text: "{}", uuid: "p1" },
@@ -572,7 +525,8 @@ function bullesAssistant(state) {
       ]),
     },
   ];
-  for (const ev of evenements) recevoirDeLEnvoi(ctx, stream, memoire, ev);
+  for (const ev of evenements) recevoir(ctx, suivi, ev);
+  const stream = suivi.flux;
   const statut = (id) => stream.tools.find((t) => t.id === id)?.status;
   egal(statut("t_lu"), "done", "une lecture qui a rendu la page est « terminée », même si la page parle de permission");
   egal(statut("t_refus"), "denied", "un refus du CLI reste un refus");

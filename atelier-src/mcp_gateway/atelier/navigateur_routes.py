@@ -82,16 +82,12 @@ def regler_les_ecrans(app: FastAPI) -> None:
         """Un message à l'agent, dans un fil, visible en direct dans le fil de la conversation."""
         if fiche(conversation) is None:
             return False
-        diffusion = getattr(app.state, "diffusion", None)
-
-        def publier(ev: Any) -> None:
-            if diffusion is not None:
-                diffusion.publier(conversation, ev)
+        en_direct = getattr(app.state, "diffusion", None) is not None
 
         def travail() -> None:
             try:
                 store.send(
-                    conversation, message, on_event=publier, peut_attendre=diffusion is not None, autonome=True
+                    conversation, message, peut_attendre=en_direct, autonome=True
                 )
             except Exception:  # noqa: BLE001 — le fil de la conversation dira l'erreur
                 log.exception("relance de %s après la reprise de main", conversation)

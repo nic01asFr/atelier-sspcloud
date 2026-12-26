@@ -324,11 +324,10 @@ export function createCodeChatView(ctx) {
     // visible (essais du 26/09) — on recliquait. Un refus du service rouvre
     // la carte et dit pourquoi.
     const avant = etatDecision(detail.requestId);
-    marquerDecision(
-      detail.requestId,
-      detail.decision === "allow" ? "allow" : "deny",
-      detail.reponses
-    );
+    const etat = detail.decision === "allow" ? "allow" : "deny";
+    const reponses = detail.reponses ? { reponses: detail.reponses } : {};
+    state.tranchees = { ...(state.tranchees || {}), [detail.requestId]: { etat, ...reponses } };
+    marquerDecision(detail.requestId, etat, detail.reponses);
     render();
     try {
       await api.repondreDecision(state.token, detail.requestId, {
@@ -338,7 +337,9 @@ export function createCodeChatView(ctx) {
         reponses: detail.reponses,
       });
     } catch (e) {
-      const plusAttendue = /409/.test(e?.message || "");
+      // 409 : le tour n'attend plus. 404 : la demande a été tranchée ailleurs.
+      const plusAttendue = [404, 409].includes(e?.status);
+      if (!plusAttendue) delete state.tranchees[detail.requestId];
       // Plus personne n'attend : la carte reste close, c'est la vérité.
       if (!plusAttendue && avant) marquerDecision(detail.requestId, avant);
       S.setError(
@@ -346,9 +347,7 @@ export function createCodeChatView(ctx) {
         plusAttendue ? "Ce tour n’attend plus cette décision." : e?.message || "Réponse refusée."
       );
       render();
-      return;
     }
-    if (!state.busy) await reprendreLesQuestions();
   }
 
   /** L'état d'une carte de décision du fil, avant qu'on n'y touche. */
@@ -397,45 +396,6 @@ export function createCodeChatView(ctx) {
     }
     // Tranchée, la carte se retire et son verdict rejoint la ligne de l'outil.
     S.rattacherUnVerdict(state, requestId, etat);
-  }
-
-  /**
-   * Va chercher les questions posées depuis, quand aucun flux n'écoute.
-   *
-   * Refuser n'arrête pas l'agent — mesuré : il lit le motif et tente une autre
-   * route, donc une autre question. Sans ce rappel, on répondrait une fois
-   * puis on regarderait un écran muet pendant que le tour attend.
-   */
-  async function reprendreLesQuestions() {
-    const connues = new Set();
-    for (const m of state.messages || []) {
-      for (const b of m.blocks || []) {
-        if (b.type === "decision" && b.demande?.request_id) connues.add(b.demande.request_id);
-      }
-    }
-    for (let essai = 0; essai < 6; essai += 1) {
-      await new Promise((r) => setTimeout(r, 2000));
-      let liste;
-      try {
-        liste = await api.decisionsEnAttente(state.token, state.sessionId);
-      } catch {
-        return;
-      }
-      const neuves = (liste?.vives || []).filter((d) => !connues.has(d.request_id));
-      if (!neuves.length) continue;
-      for (const d of neuves) {
-        connues.add(d.request_id);
-        // Retenu : si le journal est relu avant le verdict, la carte aura disparu
-        // et seul ce souvenir dira de quel outil il s'agit.
-        S.noterLaDemande(state, d);
-        S.appendMessage(state, {
-          role: "system",
-          blocks: [{ type: "decision", demande: d, etat: "en_attente" }],
-        });
-      }
-      render();
-      return;
-    }
   }
 
   function rendreLeFil() {
@@ -557,7 +517,7 @@ export function createCodeChatView(ctx) {
     // qui est déjà dit, avant ce qui viendra. Sans cela on écrirait dans le
     // vide, sans savoir si le message a été pris.
     for (const attente of state.enFile || []) {
-      const cle = "file:" + (attente.id || attente.texte.slice(0, 24));
+      const cle = "file:" + (attente.id || attente.envoi || attente.texte.slice(0, 24));
       const garde = anciens.get(cle);
       if (garde) {
         anciens.delete(cle);
@@ -614,9 +574,11 @@ export function createCodeChatView(ctx) {
 
     const texte = document.createElement("div");
     texte.className = "msg-text-plain";
-    texte.textContent = attente.texte || "";
+    texte.textContent = attente.texte || "Fichiers joints";
     div.appendChild(texte);
 
+    // Sans identifiant, le service ne l'a pas encore pris : rien à lui retirer.
+    if (!attente.id) return div;
     const barre = document.createElement("div");
     barre.className = "msg-actions";
     const retirer = document.createElement("button");
@@ -723,13 +685,19 @@ export function createCodeChatView(ctx) {
     }
     if (send) {
       send.disabled = !canSend || !hasContent;
-      // Il reste visible pendant un tour : c'est par lui qu'on met en file.
+      // Il reste visible pendant un tour : on peut toujours écrire à l'agent.
       send.hidden = false;
-      send.textContent = tour.enCours ? "Mettre en file" : "Envoyer";
+      send.textContent = "Envoyer";
+      send.title = tour.enCours ? "L’agent lira ce message à sa prochaine étape" : "";
     }
     // « Arrêter » vaut pour la conversation affichée : son propre flux, ou un
     // tour lancé ailleurs (un autre onglet, VS Code, un agent) qui la fait tourner.
-    if (stop) stop.hidden = !tour.enCours;
+    if (stop) {
+      const demande = tour.enCours && state.arretDemande === state.sessionId;
+      stop.hidden = !tour.enCours;
+      stop.textContent = demande ? "Arrêt…" : "Arrêter";
+      stop.title = demande ? "L’agent s’arrête. Cliquer encore pour forcer l’arrêt." : "Arrêter la réponse en cours";
+    }
     // Avant le premier message, il n'y a pas encore de conversation où les
     // déposer : elles attendent côté écran, et partent dès que la conversation
     // naît (voir `assurerConversation`).

@@ -139,6 +139,7 @@ def test_la_ligne_de_commande_est_la_meme_pour_le_code_et_l_assistant(
         "--input-format",
         "--output-format",
         "--include-partial-messages",
+        "--replay-user-messages",
         "--verbose",
         "--permission-prompt-tool",
         "--permission-mode",

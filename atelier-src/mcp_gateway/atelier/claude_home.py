@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -392,6 +393,27 @@ def _aligner_les_reglages_du_compte(commun: Path, du_compte: Path) -> None:
         _ecrire_reglages(du_compte, voulu)
 
 
+# Une copie à la fois : deux tours qui finissent ensemble copiaient les mêmes fichiers en double.
+_VERROU_MIROIR = threading.Lock()
+_restaures: set[str] = set()
+
+
+def preparer_claude_home(settings: AtelierSettings) -> None:
+    """Avant de lancer le CLI : `~/.claude` tel que le volume l'a gardé.
+
+    L'arbre entier ne se restaure qu'une fois par service : `~/.claude` ne se
+    vide qu'avec le pod. Le parcourir à chaque lancement retardait le premier
+    mot de chaque tour. Les réglages, eux, se vérifient toujours.
+    """
+    cle = f"{durable_claude_dir(settings)}|{home_claude_dir()}"
+    if cle not in _restaures:
+        sync_claude_home(settings)
+        _restaures.add(cle)
+        return
+    unifier_les_reglages(settings)
+    partager_avec_le_compte_claude(settings)
+
+
 def sync_claude_home(settings: AtelierSettings) -> dict[str, str]:
     """Bidirectionnel : PVC durable ↔ $HOME/.claude.
 
@@ -411,10 +433,11 @@ def sync_claude_home(settings: AtelierSettings) -> dict[str, str]:
     # 0) Les réglages : un seul fichier, jamais recopié en entier.
     unifier_les_reglages(settings)
 
-    # 1) PVC → HOME (restore)
-    _mirror_tree(durable, home, prefer="src")
-    # 2) HOME → PVC (capture sessions créées par claude)
-    _mirror_tree(home, durable, prefer="src")
+    with _VERROU_MIROIR:
+        # 1) PVC → HOME (restore)
+        _mirror_tree(durable, home, prefer="src")
+        # 2) HOME → PVC (capture sessions créées par claude)
+        _mirror_tree(home, durable, prefer="src")
     # 3) Le compte Claude voit ce même dossier.
     partager_avec_le_compte_claude(settings)
 
@@ -458,5 +481,11 @@ def _sync_dir_recursive(src: Path, dst: Path) -> None:
         # Strictement plus recent : a date egale les deux copies disent la
         # meme chose, et le test large refaisait tout l'arbre a chaque tour,
         # deux fois.
-        if not target.is_file() or path.stat().st_mtime > target.stat().st_mtime:
-            shutil.copy2(path, target)
+        # À date égale, la plus longue : la copie se fait pendant que le CLI
+        # écrit, et peut s'arrêter au milieu d'un fil qui grandit.
+        source = path.stat()
+        if target.is_file():
+            copie = target.stat()
+            if (source.st_mtime, source.st_size) <= (copie.st_mtime, copie.st_size):
+                continue
+        shutil.copy2(path, target)

@@ -367,31 +367,31 @@ export async function deleteProject(token, slug) {
 }
 
 /**
- * Regarde un tour sans le déclencher.
+ * Envoie un message, et rend aussitôt ce qu'il devient : `parti` (il ouvre un
+ * tour), `en_file` (l'agent le lira pendant le tour en cours, `message_id`),
+ * ou `deja` (le même envoi, déjà reçu). La suite se lit dans `suivreSession`.
  *
- * L'adresse de `streamEvents` porte le message : s'y brancher relancerait le
- * tour. Celle-ci ne fait qu'écouter — un second onglet, un écran resté
- * ouvert, une conversation reprise ailleurs.
- *
- * Rend une fonction qui referme le canal.
+ * Une ligne coupée ne dit pas si le message est arrivé : on le renvoie sous le
+ * même nom (`envoi`), que le service ne prend qu'une fois.
  */
-/** Dépose un message qui partira quand le tour en cours aura fini. */
-export async function mettreEnFile(token, sessionId, message) {
-  const res = await fetch(
-    `/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
-    { method: "POST", headers: jsonHeaders(token), body: JSON.stringify({ message }) }
-  );
-  if (!res.ok) await parseError(res);
-  return res.json();
-}
-
-/** Ce qui attend son tour dans cette conversation. */
-export async function fileDesMessages(token, sessionId) {
-  const res = await fetch(`/v1/sessions/${encodeURIComponent(sessionId)}/file`, {
-    headers: jsonHeaders(token),
-  });
-  if (!res.ok) await parseError(res);
-  return res.json();
+export async function envoyerMessage(token, sessionId, { message, attachments = [], envoi }) {
+  const corps = JSON.stringify({ message, attachments, envoi });
+  for (let essai = 0; ; essai += 1) {
+    let res;
+    try {
+      res = await fetch(`/v1/sessions/${encodeURIComponent(sessionId)}/envois`, {
+        method: "POST",
+        headers: jsonHeaders(token),
+        body: corps,
+      });
+    } catch (err) {
+      if (essai >= 3) throw err;
+      await new Promise((r) => setTimeout(r, 700 * (essai + 1)));
+      continue;
+    }
+    if (!res.ok) await parseError(res);
+    return res.json();
+  }
 }
 
 /** Retire un message avant son départ. */
@@ -404,111 +404,96 @@ export async function annulerMessageEnFile(token, sessionId, messageId) {
   return res.json();
 }
 
-export function suivreSession(sessionId, { onEvent } = {}) {
-  const es = new EventSource(
-    `/v1/sessions/${encodeURIComponent(sessionId)}/live`
-  );
-  const handle = (kind, e) => {
+const GENRES_D_EVENEMENT = [
+  "texte",
+  "outil_debut",
+  "outil_fin",
+  "permission_demandee",
+  "decision_attendue",
+  "decision_rendue",
+  "fin",
+  "erreur",
+  "heartbeat",
+  "systeme",
+];
+// Le service donne signe de vie toutes les 15 s : au-delà, la ligne est morte
+// sans que le navigateur l'ait dit (veille du poste, changement de réseau).
+const SILENCE_MAX_MS = 45000;
+
+/**
+ * Suit une conversation, d'où que parte son tour : cet onglet, un autre, un
+ * agent, une reprise. C'est le seul flux de l'écran.
+ *
+ * `depuis` : le dernier événement déjà vu ; le service rend la suite sans trou.
+ * Une ligne coupée se rouvre d'elle-même, au même endroit. Pas de clé dans
+ * l'adresse : le cookie de session part de lui-même en même origine.
+ *
+ * Rend une fonction qui referme le canal.
+ */
+export function suivreSession(sessionId, { depuis = null, onEvent } = {}) {
+  let source = null;
+  let ferme = false;
+  let curseur = depuis;
+  let essais = 0;
+  let minuterie = null;
+  let signe = Date.now();
+
+  const recevoir = (kind, e) => {
+    signe = Date.now();
     let data = {};
     try {
       data = JSON.parse(e.data);
     } catch {
       data = { text: e.data };
     }
+    if (data.seq) curseur = data.seq;
     onEvent?.({ kind: kind || data.kind || "systeme", ...data });
   };
-  for (const kind of [
-    "texte",
-    "outil_debut",
-    "outil_fin",
-    "permission_demandee",
-    "decision_attendue",
-    "decision_rendue",
-    "fin",
-    "erreur",
-    "heartbeat",
-    "systeme",
-  ]) {
-    es.addEventListener(kind, (e) => handle(kind, e));
-  }
-  return () => es.close();
-}
 
-export function streamEvents(sessionId, message, { onEvent, attachmentIds = [], envoi = "" } = {}) {
-  // Pas de clé dans l'adresse : le cookie de session part de lui-même en
-  // même origine, et une URL se journalise partout où elle passe.
-  const params = new URLSearchParams({ message: message || "" });
-  // Identifiant de cet envoi : une reconnexion d'EventSource reprend la même
-  // adresse, et le serveur refuse de rejouer un envoi déjà reçu.
-  // L'appelant le fournit pour reconnaître son tour quand il revient aussi
-  // par le flux en direct.
-  params.set("envoi", envoi || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
-  if (attachmentIds.length) {
-    params.set("attachments", attachmentIds.join(","));
-  }
-  const url =
-    `/v1/sessions/${encodeURIComponent(sessionId)}/events?` + params.toString();
-
-  return new Promise((resolve, reject) => {
-    const es = new EventSource(url);
-    let settled = false;
-    let enchaine = false;
-
-    const finish = (fn, arg) => {
-      if (settled) return;
-      settled = true;
-      es.close();
-      fn(arg);
+  const ouvrir = () => {
+    clearTimeout(minuterie);
+    source?.close();
+    if (ferme) return;
+    signe = Date.now();
+    const suite = curseur === null || curseur === undefined ? "" : `?depuis=${encodeURIComponent(curseur)}`;
+    source = new EventSource(`/v1/sessions/${encodeURIComponent(sessionId)}/live${suite}`);
+    source.onopen = () => {
+      signe = Date.now();
+      essais = 0;
     };
-
-    const handle = (kind, e) => {
-      let data = {};
-      try {
-        data = JSON.parse(e.data);
-      } catch {
-        data = { text: e.data };
-      }
-      const ev = { kind: kind || data.kind || "systeme", ...data };
-      onEvent?.(ev);
-      // Un tour peut traiter plusieurs messages : celui qu'on a envoyé, puis
-      // ceux écrits pendant qu'il travaillait. Chacun finit par un `fin`, mais
-      // le flux, lui, continue. Le serveur annonce l'enchaînement juste avant
-      // — on garde donc la ligne ouverte jusqu'au dernier.
-      if (ev.kind === "systeme" && ev.cause === "message_suivant") {
-        enchaine = true;
-        return;
-      }
-      if (ev.kind === "fin" && enchaine) {
-        enchaine = false;
-        return;
-      }
-      if (ev.kind === "fin" || ev.kind === "erreur") {
-        finish(resolve, ev);
-      }
+    // Le navigateur se rebranche seul après une coupure, sauf si le service a
+    // répondu par une erreur (il redémarre) : c'est alors à nous de revenir.
+    source.onerror = () => {
+      if (ferme || source.readyState !== 2) return;
+      clearTimeout(minuterie);
+      minuterie = setTimeout(ouvrir, Math.min(15000, 1000 * 2 ** essais));
+      essais += 1;
     };
+    for (const kind of GENRES_D_EVENEMENT) source.addEventListener(kind, (e) => recevoir(kind, e));
+    source.addEventListener("battement", () => {
+      signe = Date.now();
+    });
+  };
 
-    for (const kind of [
-      "texte",
-      "outil_debut",
-      "outil_fin",
-      "permission_demandee",
-      "decision_attendue",
-      "decision_rendue",
-      "fin",
-      "erreur",
-      "heartbeat",
-      "systeme",
-    ]) {
-      es.addEventListener(kind, (e) => handle(kind, e));
-    }
+  const verifier = () => {
+    if (!ferme && Date.now() - signe > SILENCE_MAX_MS) ouvrir();
+  };
+  const garde = setInterval(verifier, 10000);
+  const revenir = () => {
+    if (globalThis.document?.visibilityState !== "hidden") verifier();
+  };
+  globalThis.document?.addEventListener?.("visibilitychange", revenir);
+  globalThis.addEventListener?.("online", ouvrir);
+  ouvrir();
 
-    es.onmessage = (e) => handle(null, e);
-    es.onerror = () => {
-      if (!settled) {
-        finish(reject, new Error("SSE connection error"));
-      }
-    };
-  });
+  return () => {
+    ferme = true;
+    clearTimeout(minuterie);
+    clearInterval(garde);
+    globalThis.document?.removeEventListener?.("visibilitychange", revenir);
+    globalThis.removeEventListener?.("online", ouvrir);
+    source?.close();
+  };
 }
 
 /** @typedef {{ type: string, text?: string, name?: string, id?: string, input?: unknown, output?: string, status?: string }} ContentBlock */
@@ -604,7 +589,25 @@ function noter(blocs, texte) {
 /** La marque des messages que l'Atelier écrit lui-même (`decisions.MARQUE_DE_L_ATELIER`). */
 const MARQUE_DE_L_ATELIER = "[Atelier]";
 
-export function messagesFromTranscript(transcriptText) {
+/** Le texte d'un message que l'Atelier a écrit lui-même, sans sa marque ; vide si c'est la personne. */
+export function motDeLAtelier(texte) {
+  const dit = String(texte || "").trim();
+  return dit.startsWith(MARQUE_DE_L_ATELIER) ? dit.slice(MARQUE_DE_L_ATELIER.length).trim() : "";
+}
+
+/** Le repère que Claude Code laisse dans le fil quand on l'arrête : pas une parole de la personne. */
+const REPERE_D_ARRET = "[Request interrupted by user";
+export const NOTE_D_ARRET = "Réponse arrêtée.";
+
+/** Les `uuid` des lignes d'un transcript : ce que l'écran a déjà, face au flux qui reprend. */
+export function lignesDuTranscript(transcriptText) {
+  const vues = new Set();
+  for (const m of String(transcriptText || "").matchAll(/"uuid"\s*:\s*"([^"]+)"/g)) vues.add(m[1]);
+  return vues;
+}
+
+/** `enCours` : la dernière réponse continue ; ses outils sans résultat travaillent encore. */
+export function messagesFromTranscript(transcriptText, { enCours = false } = {}) {
   const messages = [];
   if (!transcriptText) return messages;
 
@@ -618,6 +621,8 @@ export function messagesFromTranscript(transcriptText) {
   // L'heure de la dernière ligne lue : celle d'une réponse est l'heure de sa
   // dernière ligne, pour le pied du message (« 14:05 · Copier · Relancer »).
   let derniereHeure = "";
+  // La réponse porte l'heure de son dernier mot, pas celle du message qui la suit.
+  let heureDeLaReponse = "";
   // Ce qui a déjà été lu, par identifiant. Une conversation s'écrit dans deux
   // registres fondus par le service ; si une même ligne y figure sous deux
   // formes, elle garde son `message.id`, et un appel d'outil son `id`. On ne
@@ -626,6 +631,10 @@ export function messagesFromTranscript(transcriptText) {
   const lignesVues = new Set();
   const blocsVus = new Set();
   const outilsVus = new Set();
+  const outilsRendus = new Set();
+  // Vrai entre un arrêt demandé et la parole suivante : la fin du tour que le
+  // CLI rend alors en erreur n'en est pas une.
+  let arrete = false;
   const dejaLu = (messageId, block) => {
     if (block.type === "tool_use" && block.id) {
       if (outilsVus.has(block.id)) return true;
@@ -661,7 +670,7 @@ export function messagesFromTranscript(transcriptText) {
       role: "assistant",
       text,
       blocks: [...blocks],
-      ...(derniereHeure ? { horodatage: derniereHeure } : {}),
+      ...(heureDeLaReponse || derniereHeure ? { horodatage: heureDeLaReponse || derniereHeure } : {}),
     });
     blocks.length = 0;
     textAcc = "";
@@ -683,6 +692,7 @@ export function messagesFromTranscript(transcriptText) {
       lignesVues.add(obj.uuid);
     }
     if (typeof obj.timestamp === "string" && obj.timestamp) derniereHeure = obj.timestamp;
+    if (obj.type === "assistant" || obj.type === "result") heureDeLaReponse = derniereHeure;
 
     // Ne pas rejouer stream_event : le fichier transcript contient déjà les lignes
     // assistant/result finales ; les deltas doublonnent texte et thinking au reload.
@@ -715,6 +725,7 @@ export function messagesFromTranscript(transcriptText) {
             const tool = findToolBlock(blocks, block.tool_use_id || "");
             const out = toolOutputText(block);
             if (tool) {
+              outilsRendus.add(tool.id);
               tool.output = out;
               tool.status = statutDuResultat(block.is_error, tool.output);
             }
@@ -737,6 +748,7 @@ export function messagesFromTranscript(transcriptText) {
           if (block.type === "tool_result") {
             const tool = findToolBlock(blocks, block.tool_use_id || "");
             if (tool) {
+              outilsRendus.add(tool.id);
               tool.output = toolOutputText(block);
               tool.status = statutDuResultat(block.is_error, tool.output);
             }
@@ -752,6 +764,11 @@ export function messagesFromTranscript(transcriptText) {
         flushText();
         flushThink();
         noter(blocks, "Contexte résumé pour continuer.");
+      } else if (dit.startsWith(REPERE_D_ARRET)) {
+        arrete = true;
+        flushText();
+        flushThink();
+        noter(blocks, NOTE_D_ARRET);
       } else if (dit && !obj.isMeta && (obj.isSynthetic === true || dit.startsWith(MARQUE_DE_L_ATELIER))) {
         // Un message de l'Atelier (la reprise après une veille) : ni la
         // personne ne l'a tapé, ni une application. Dit comme une note du
@@ -762,11 +779,13 @@ export function messagesFromTranscript(transcriptText) {
       } else if (dit && !obj.isMeta) {
         // Un mot de l'utilisateur clôt la réponse en cours.
         pushAssistant();
+        arrete = false;
         messages.push({
           role: "user",
           text: dit,
           rang: rangUser,
           ...(derniereHeure ? { horodatage: derniereHeure } : {}),
+          ...(obj.pendantLeTour ? { pendantLeTour: true } : {}),
         });
         rangUser += 1;
       }
@@ -802,10 +821,12 @@ export function messagesFromTranscript(transcriptText) {
         }
       }
       const subtype = obj.subtype || "";
-      if (obj.is_error || subtype === "error_during_execution") {
-        flushText();
-        flushThink();
-        blocks.length = 0;
+      if (arrete) {
+        arrete = false;
+        pushAssistant();
+      } else if (obj.is_error || subtype === "error_during_execution") {
+        // Ce que l'agent avait dit et fait avant l'erreur reste au fil.
+        pushAssistant();
         const errs = Array.isArray(obj.errors) ? obj.errors : [];
         const cause =
           errs.filter(Boolean).join("; ") ||
@@ -825,38 +846,14 @@ export function messagesFromTranscript(transcriptText) {
     pushAssistant();
   }
 
-  return messages;
-}
+  const derniere = messages[messages.length - 1];
+  if (enCours && derniere?.role === "assistant") {
+    for (const b of derniere.blocks) {
+      if (b.type === "tool" && b.status === "done" && !outilsRendus.has(b.id)) b.status = "running";
+    }
+  }
 
-/** Fusionne messages user (sessionStorage) + transcript (assistant). */
-export function mergeChatMessages(stored, parsed) {
-  // Un transcript qui porte lui-même les messages de l'utilisateur se suffit,
-  // et son ordre est le vrai : c'est le cas des conversations reprises de
-  // Claude Code. Le sessionStorage reste la source pour les autres, où le
-  // flux ne renvoie pas ce qu'on a écrit. On ne lui préfère le transcript que
-  // s'il en dit au moins autant, pour ne rien perdre.
-  const ditsTranscript = (parsed || []).filter((m) => m.role === "user");
-  const ditsStockes = (stored || []).filter((m) => m.role === "user");
-  if (ditsTranscript.length && ditsTranscript.length >= ditsStockes.length) {
-    return parsed;
-  }
-  const users = (stored || []).filter((m) => m.role === "user");
-  const assistantSide = (parsed || []).filter(
-    (m) => m.role === "assistant" || m.role === "error"
-  );
-  const cachedAssist = (stored || []).filter(
-    (m) => m.role === "assistant" || m.role === "error"
-  );
-  const assistants = assistantSide.length ? assistantSide : cachedAssist;
-  if (!assistants.length) return users.length ? users : stored || [];
-  if (!users.length) return assistants;
-  const out = [];
-  const n = Math.max(users.length, assistants.length);
-  for (let i = 0; i < n; i++) {
-    if (i < users.length) out.push(users[i]);
-    if (i < assistants.length) out.push(assistants[i]);
-  }
-  return out;
+  return messages;
 }
 
 /** @deprecated Utiliser messagesFromTranscript */

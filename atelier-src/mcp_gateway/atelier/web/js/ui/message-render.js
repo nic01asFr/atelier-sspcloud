@@ -19,6 +19,7 @@ const ETATS_OUTIL = {
   denied: "refusé",
   error: "erreur",
   done: "terminé",
+  arrete: "arrêté",
 };
 
 function formatJson(value) {
@@ -858,7 +859,7 @@ export function construireEtape(etape) {
   const libelle = span("etape-libelle", etape.libelle || libelleEtape(b));
   libelle.title = b.name || "";
   tete.append(icone(iconeEtape(b), "etape-icone"), libelle);
-  if (enCours || etape.echec) {
+  if (enCours || etape.echec || b.status === "arrete") {
     tete.appendChild(span(`etape-etat etape-etat-${b.status}`, ETATS_OUTIL[b.status] || ""));
   }
   // L'autorisation qu'a demandée ce geste, dite sur sa ligne : « autorisé » ou

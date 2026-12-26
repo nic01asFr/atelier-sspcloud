@@ -23,6 +23,9 @@ class HarnaisCompte(FakeHarness):
     def __init__(self) -> None:
         super().__init__()
         self.lances = 0
+        self.recus: list[str] = []
+        self.ensemble = 0
+        self._en_cours = 0
         self.pendant_le_tour = lambda sid: None
 
     def tour_en_cours(self, session_id: str) -> bool:  # comme le vrai : faux avant `run_turn`
@@ -30,7 +33,11 @@ class HarnaisCompte(FakeHarness):
 
     def run_turn(self, session_id: str, message: str, **kwargs) -> TurnResult:  # type: ignore[override]
         self.lances += 1
+        self.recus.append(message)
+        self._en_cours += 1
+        self.ensemble = max(self.ensemble, self._en_cours)
         self.pendant_le_tour(session_id)
+        self._en_cours -= 1
         return TurnResult(
             session_id=session_id,
             exit_code=0,
@@ -67,7 +74,10 @@ def test_un_second_envoi_pendant_le_demarrage_va_en_file(reglages, monkeypatch) 
     libere.set()
     fil.join(5)
 
-    assert harnais.lances == 1, "un seul processus pour une conversation"
+    assert store.attendre_la_fin_du_tour(rec.session_id, 5)
+
+    assert harnais.ensemble == 1, "un seul tour à la fois pour une conversation"
+    assert harnais.recus == ["un", "deux"], "le second suit, sans qu'on ait à l'écrire de nouveau"
     assert [e.cause for e in second.events] == ["message_en_file"]
     assert premier["r"].text == "réponse"
     assert store.get(rec.session_id).state == "idle"

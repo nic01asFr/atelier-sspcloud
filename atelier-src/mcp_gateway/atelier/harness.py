@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import uuid
+import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -24,6 +25,7 @@ from typing import Any, Callable
 from mcp_gateway.atelier.claude_home import (
     aligner_le_lien_claude,
     binaire_claude_le_plus_recent,
+    preparer_claude_home,
     sync_claude_home,
 )
 from mcp_gateway.atelier.config import (
@@ -91,7 +93,21 @@ def retenir_le_texte(retenus: list[str], ev: AtelierEvent) -> list[str]:
     return retenus
 
 
-def enregistrement_utilisateur(message: str, session_id: str, horodatage: str) -> str:
+def ligne_datee(ligne: str) -> str:
+    """La ligne du CLI avec l'heure de son arrivée, sans la relire.
+
+    Son flux ne date pas toujours ce qu'il dit : la réponse prenait alors
+    l'heure de la question. Notre heure passe en premier ; si le CLI donne la
+    sienne plus loin, c'est la dernière lue qui compte, donc la sienne.
+    """
+    if not ligne.startswith('{"'):
+        return ligne
+    return f'{{"timestamp":"{datetime.now(timezone.utc).isoformat()}",{ligne[1:]}'
+
+
+def enregistrement_utilisateur(
+    message: str, session_id: str, horodatage: str, identifiant: str = "", *, pendant_le_tour: bool = False
+) -> str:
     """Ce que quelqu'un vient d'ecrire, tel que le journal doit le garder.
 
     Le CLI recoit la question en argument et ne la reemet pas dans son flux :
@@ -109,6 +125,11 @@ def enregistrement_utilisateur(message: str, session_id: str, horodatage: str) -
         "timestamp": horodatage,
         "parent_tool_use_id": None,
     }
+    if identifiant:
+        ligne["uuid"] = identifiant
+    if pendant_le_tour:
+        # Lu entre deux outils : la réponse en cours continue avec lui.
+        ligne["pendantLeTour"] = True
     if message.startswith(MARQUE_DE_L_ATELIER):
         # Écrit par l'Atelier, pas par la personne : la mémoire et les
         # compteurs ne doivent pas le lui prêter (registre des défauts D-14).
@@ -127,39 +148,50 @@ class TurnResult:
 
 
 class FileDesMessages:
-    """Ce qu'on écrira au tour en cours, quand il en aura fini avec le précédent.
+    """Ce que la personne a écrit pendant qu'un tour travaille.
 
-    Le CLI tient déjà cette file : un message écrit sur son entrée pendant
-    qu'il travaille est gardé, puis traité — mesuré, même processus et même
-    session. On pourrait donc y écrire aussitôt.
+    Un message déposé est transmis aussitôt au CLI, qui l'intègre au tour en
+    cours à la première occasion : entre deux outils, ou dès que la réponse
+    est finie. C'est ce que fait Claude Code. L'Atelier attendait jusque-là la
+    fin complète du tour, et un message écrit dans la seconde d'après restait
+    dans une file que plus rien ne lisait.
 
-    On ne le fait pas, pour deux raisons. Un tour qui tombe — échéance,
-    interruption, incident — emporterait ce qui attend dans son entrée, sans
-    trace. Et un message déjà parti ne se reprend plus, alors qu'on veut
-    pouvoir l'annuler tant qu'il n'a pas quitté la file.
-
-    Différer l'écriture règle un troisième problème, sans qu'on l'ait cherché :
-    seul le fil du tour écrit dans l'entrée du CLI. Deux fils qui y écriraient
-    ensemble pourraient couper une ligne JSON en deux, et il n'existe aucun
-    verrou pour l'empêcher.
+    La file garde le message tant que le CLI n'a pas dit l'avoir pris (il le
+    répète sur sa sortie, `--replay-user-messages`) : un tour qui tombe ne
+    l'emporte donc pas, et il reste annulable jusque-là.
     """
 
     def __init__(self) -> None:
         self._verrou = threading.Lock()
-        self._files: dict[str, list[dict[str, str]]] = {}
+        self._files: dict[str, list[dict[str, Any]]] = {}
+        self._noms: dict[str, str] = {}
 
-    def deposer(self, session_id: str, texte: str) -> str:
+    def deposer(self, session_id: str, texte: str, *, complet: str = "", autonome: bool = False) -> str:
+        """`complet` : ce que l'agent reçoit quand il diffère de ce qu'on montre (pièces jointes)."""
         message = {
-            "id": uuid.uuid4().hex[:12],
+            # Un UUID entier : c'est sous ce nom que le CLI connaît le message.
+            "id": str(uuid.uuid4()),
             "texte": texte,
             "depose_le": datetime.now(timezone.utc).isoformat(),
+            "complet": complet or texte,
+            "autonome": autonome,
+            "transmis": False,
         }
         with self._verrou:
             self._files.setdefault(session_id, []).append(message)
         return message["id"]
 
-    def retirer(self, session_id: str) -> dict[str, str] | None:
-        """Le prochain message à écrire, s'il y en a un."""
+    def nommer(self, session_id: str, message_id: str) -> None:
+        """L'identifiant du message qui va ouvrir un tour : le fil et le flux le portent tous deux."""
+        with self._verrou:
+            self._noms[session_id] = message_id
+
+    def nom_du_message(self, session_id: str) -> str:
+        with self._verrou:
+            return self._noms.pop(session_id, "")
+
+    def retirer(self, session_id: str) -> dict[str, Any] | None:
+        """Le prochain message, s'il y en a un."""
         with self._verrou:
             file = self._files.get(session_id) or []
             if not file:
@@ -167,21 +199,44 @@ class FileDesMessages:
                 return None
             return file.pop(0)
 
-    def en_attente(self, session_id: str) -> list[dict[str, str]]:
-        with self._verrou:
-            return list(self._files.get(session_id) or [])
-
-    def annuler(self, session_id: str, message_id: str) -> bool:
+    def retirer_par_id(self, session_id: str, message_id: str) -> dict[str, Any] | None:
         with self._verrou:
             file = self._files.get(session_id) or []
             for i, m in enumerate(file):
                 if m["id"] == message_id:
-                    file.pop(i)
-                    return True
-        return False
+                    return file.pop(i)
+        return None
+
+    def a_transmettre(self, session_id: str) -> list[dict[str, Any]]:
+        """Les messages que le CLI n'a pas encore reçus, marqués transmis du même geste."""
+        with self._verrou:
+            neufs = [m for m in self._files.get(session_id) or [] if not m["transmis"]]
+            for m in neufs:
+                m["transmis"] = True
+            return [dict(m) for m in neufs]
+
+    def reprendre_les_transmis(self, session_id: str) -> None:
+        """Le CLI s'est éteint sans les prendre : ils sont de nouveau à transmettre."""
+        with self._verrou:
+            for m in self._files.get(session_id) or []:
+                m["transmis"] = False
+
+    def transmis(self, session_id: str, message_id: str) -> bool:
+        with self._verrou:
+            return any(m["id"] == message_id and m["transmis"] for m in self._files.get(session_id) or [])
+
+    def en_attente(self, session_id: str) -> list[dict[str, str]]:
+        """Ce qui attend, tel qu'on le montre."""
+        with self._verrou:
+            return [
+                {cle: m[cle] for cle in ("id", "texte", "depose_le")} for m in self._files.get(session_id) or []
+            ]
+
+    def annuler(self, session_id: str, message_id: str) -> bool:
+        return self.retirer_par_id(session_id, message_id) is not None
 
     def vider(self, session_id: str) -> int:
-        """Le tour s'arrête pour de bon : ce qui attendait n'a plus de porteur."""
+        """La conversation s'arrête pour de bon : ce qui attendait n'a plus de porteur."""
         with self._verrou:
             return len(self._files.pop(session_id, []) or [])
 
@@ -219,6 +274,18 @@ class Harness(ABC):
 
     @abstractmethod
     def interrupt(self, session_id: str) -> bool: ...
+
+    def interrompre_doucement(self, session_id: str) -> bool:
+        """Arrête ce que fait l'agent sans éteindre son processus. Faux : à arrêter de force."""
+        return False
+
+    def glisser(self, session_id: str) -> bool:
+        """Transmet au tour en cours les messages déposés. Faux : aucun tour ne peut les prendre."""
+        return False
+
+    def annuler_un_message(self, session_id: str, message_id: str) -> bool:
+        """Retire un message que l'agent n'a pas encore lu. Faux s'il est trop tard."""
+        return self.messages.annuler(session_id, message_id)
 
     def changer_de_mode(self, session_id: str, mode: str) -> str:
         """Le mode de la conversation a changé : que son processus ne garde pas l'ancien.
@@ -397,6 +464,27 @@ NIVEAUX_EFFORT = ("low", "medium", "high", "xhigh", "max")
 # Les niveaux acceptés partout, et celui par défaut : voir `config.py`.
 
 
+# Un verrou par processus : la réponse à une autorisation, un message glissé dans le
+# tour et une commande partent de fils différents, et deux lignes JSON ne se mêlent pas.
+_VERROUS_D_ENTREE: weakref.WeakKeyDictionary[Any, threading.Lock] = weakref.WeakKeyDictionary()
+_VERROU_DES_VERROUS = threading.Lock()
+
+
+def ecrire_a_l_entree(proc: subprocess.Popen[Any], objet: dict[str, Any]) -> bool:
+    """Écrit une ligne sur l'entrée du CLI. Faux si plus personne ne la lit."""
+    if proc.poll() is not None or proc.stdin is None or proc.stdin.closed:
+        return False
+    with _VERROU_DES_VERROUS:
+        verrou = _VERROUS_D_ENTREE.setdefault(proc, threading.Lock())
+    try:
+        with verrou:
+            proc.stdin.write(json.dumps(objet, ensure_ascii=False) + chr(10))
+            proc.stdin.flush()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 @dataclass
 class ProcessusVivant:
     """Un `claude` gardé entre deux tours d'une même conversation.
@@ -424,6 +512,44 @@ class ProcessusVivant:
     lecteur: threading.Thread | None = None
     sortie: queue.Queue[str] = field(default_factory=queue.Queue)
     lecteur_sortie: threading.Thread | None = None
+    # Les commandes envoyées au CLI (`control_request`) qui attendent leur réponse.
+    commandes: dict[str, queue.Queue[dict[str, Any]]] = field(default_factory=dict)
+
+    def commander(self, requete: dict[str, Any], delai_s: float) -> dict[str, Any] | None:
+        """Envoie une commande au CLI et rend sa réponse ; `None` s'il ne répond pas à temps.
+
+        La réponse est lue par le fil de la sortie, pas par le tour : celui-ci
+        peut être arrêté sur une demande d'autorisation.
+        """
+        ident = f"atelier-{uuid.uuid4().hex[:12]}"
+        boite: queue.Queue[dict[str, Any]] = queue.Queue()
+        self.commandes[ident] = boite
+        try:
+            if not ecrire_a_l_entree(
+                self.proc, {"type": "control_request", "request_id": ident, "request": requete}
+            ):
+                return None
+            return boite.get(timeout=delai_s)
+        except queue.Empty:
+            return None
+        finally:
+            self.commandes.pop(ident, None)
+
+    def _est_une_reponse(self, ligne: str) -> bool:
+        """Vrai si la ligne répond à une de nos commandes : elle n'est pas pour le tour."""
+        if '"control_response"' not in ligne:
+            return False
+        try:
+            objet = json.loads(ligne)
+        except ValueError:
+            return False
+        if not isinstance(objet, dict) or objet.get("type") != "control_response":
+            return False
+        reponse = objet.get("response") or {}
+        boite = self.commandes.get(str(reponse.get("request_id") or ""))
+        if boite is not None:
+            boite.put(reponse)
+        return True
 
     def lire_la_sortie(self) -> None:
         flux = self.proc.stdout
@@ -433,7 +559,8 @@ class ProcessusVivant:
         def lire() -> None:
             try:
                 for ligne in flux:
-                    self.sortie.put(ligne)
+                    if not self._est_une_reponse(ligne):
+                        self.sortie.put(ligne)
             except (OSError, ValueError):
                 pass
 
@@ -547,6 +674,54 @@ def est_un_resultat(ligne: str) -> bool:
     return isinstance(objet, dict) and objet.get("type") == "result"
 
 
+def message_pris(ligne: str) -> str:
+    """L'identifiant du message que le CLI vient de prendre, vide pour toute autre ligne.
+
+    Avec `--replay-user-messages`, le CLI répète un message à l'instant où il
+    l'intègre : c'est là, et pas à l'envoi, qu'il a sa place dans le fil.
+    """
+    if '"isReplay"' not in ligne:
+        return ""
+    try:
+        objet = json.loads(ligne)
+    except ValueError:
+        return ""
+    if not isinstance(objet, dict) or objet.get("type") != "user" or objet.get("isReplay") is not True:
+        return ""
+    return str(objet.get("uuid") or "")
+
+
+# Au-delà, un CLI qui devait enchaîner sur un message et se tait est tranché.
+SILENCE_APRES_REPONSE_S = 20.0
+# Le temps laissé au CLI pour rendre la fin d'un tour qu'on arrête, avant de l'éteindre.
+ARRET_DOUX_MAX_S = 8.0
+
+
+def fin_telle_qu_elle_est(dits: list[AtelierEvent], *, interrompu: bool, encore: bool) -> list[AtelierEvent]:
+    """Ce que la fin d'une réponse veut dire pour qui regarde.
+
+    Un arrêt demandé n'est pas une erreur, même si le CLI le rend ainsi. Et
+    tant qu'un message attend, le tour continue : annoncer « fin » ferait
+    croire la conversation libre.
+    """
+    rendus: list[AtelierEvent] = []
+    for ev in dits:
+        if ev.kind not in ("fin", "erreur"):
+            rendus.append(ev)
+        elif interrompu and encore:
+            rendus.append(AtelierEvent(kind="systeme", session_id=ev.session_id, cause="interrompu", uuid=ev.uuid))
+        elif interrompu:
+            ev.kind, ev.cause = "fin", "interrompu"
+            rendus.append(ev)
+        elif not encore:
+            rendus.append(ev)
+        elif ev.kind == "erreur":
+            rendus.append(
+                AtelierEvent(kind="systeme", session_id=ev.session_id, cause="message_systeme", text=ev.cause, uuid=ev.uuid)
+            )
+    return rendus
+
+
 def demande_de_decision(session_id: str, ligne: str) -> Demande | None:
     """Reconnaît, dans le flux, une question posée à l'hôte.
 
@@ -592,8 +767,20 @@ class ClaudeHarness(Harness):
         # cours : c'est la seconde qui dit si l'agent travaille.
         self._vivants: dict[str, ProcessusVivant] = {}
         self._en_tour: set[str] = set()
+        # Les tours dont le processus n'est pas encore parti, et ceux qu'on a
+        # arrêtés dans cet intervalle : l'arrêt ne trouvait rien à arrêter, et
+        # le tour partait quand même.
+        self._en_demarrage: set[str] = set()
+        self._arretes_au_depart: set[str] = set()
+        # Les tours arrêtés en douceur, dont le CLI n'a pas encore rendu la fin.
+        self._interrompus: set[str] = set()
+        # Un résumé de la conversation (`/compact`) se joue sans garde-fou et sans
+        # outils : aucun message de la personne ne s'y glisse, il attend le vrai tour.
+        self._seuls: set[str] = set()
         self._verrou = threading.Lock()
         self._veilleur: threading.Thread | None = None
+        self._menage: threading.Thread | None = None
+        self._menage_demande = False
         # Les questions qu'un tour attend. Portées par le harnais parce que
         # c'est lui qui les pose et se bloque dessus ; la route HTTP y dépose
         # la réponse depuis un autre fil.
@@ -681,7 +868,7 @@ class ClaudeHarness(Harness):
             if key_path.is_file() and not env.get("ANTHROPIC_API_KEY"):
                 env["ANTHROPIC_API_KEY"] = key_path.read_text(encoding="utf-8").strip()
         try:
-            sync_claude_home(self.settings)
+            preparer_claude_home(self.settings)
         except OSError:
             pass
         env["PATH"] = str(self.settings.work_dir / "bin") + os.pathsep + env.get("PATH", "")
@@ -769,28 +956,15 @@ class ClaudeHarness(Harness):
     BATTEMENT_ATTENTE = 20.0
 
     @staticmethod
-    def _ecrire_message(proc: subprocess.Popen[Any], texte: str) -> bool:
+    def _ecrire_message(proc: subprocess.Popen[Any], texte: str, message_id: str = "") -> bool:
         """Dépose un message utilisateur sur l'entrée du CLI."""
-        if proc.poll() is not None or proc.stdin is None or proc.stdin.closed:
-            return False
-        try:
-            proc.stdin.write(
-                json.dumps(
-                    {
-                        "type": "user",
-                        "message": {
-                            "role": "user",
-                            "content": [{"type": "text", "text": texte}],
-                        },
-                    },
-                    ensure_ascii=False,
-                )
-                + chr(10)
-            )
-            proc.stdin.flush()
-            return True
-        except (OSError, ValueError):
-            return False
+        ligne: dict[str, Any] = {
+            "type": "user",
+            "message": {"role": "user", "content": [{"type": "text", "text": texte}]},
+        }
+        if message_id:
+            ligne["uuid"] = message_id
+        return ecrire_a_l_entree(proc, ligne)
 
     @staticmethod
     def _fermer_entree(proc: subprocess.Popen[Any]) -> None:
@@ -809,26 +983,13 @@ class ClaudeHarness(Harness):
         reponse: dict[str, Any],
     ) -> None:
         """Rend la décision au CLI, qui attend sur son entrée."""
-        if proc.poll() is not None or proc.stdin is None or proc.stdin.closed:
-            return
-        try:
-            proc.stdin.write(
-                json.dumps(
-                    {
-                        "type": "control_response",
-                        "response": {
-                            "subtype": "success",
-                            "request_id": request_id,
-                            "response": reponse,
-                        },
-                    },
-                    ensure_ascii=False,
-                )
-                + chr(10)
-            )
-            proc.stdin.flush()
-        except (OSError, ValueError):
-            pass
+        ecrire_a_l_entree(
+            proc,
+            {
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": request_id, "response": reponse},
+            },
+        )
 
     def _arguments_des_regles(self, session_id: str) -> list[str]:
         """Ce qu'on a accordé dans ce fil, rendu au CLI par `--settings`.
@@ -1015,7 +1176,22 @@ class ClaudeHarness(Harness):
             return self._veilles_demandees.pop(session_id, "")
 
 
-    def run_turn(
+    def run_turn(self, session_id: str, message: str, **options: Any) -> TurnResult:
+        """Joue un tour (`_jouer_le_tour`), en sachant qu'il démarre dès la première ligne."""
+        with self._verrou:
+            self._en_demarrage.add(session_id)
+            self._arretes_au_depart.discard(session_id)
+            self._interrompus.discard(session_id)
+            if message.strip().split(" ")[0] == "/compact":
+                self._seuls.add(session_id)
+        try:
+            return self._jouer_le_tour(session_id, message, **options)
+        finally:
+            with self._verrou:
+                for ensemble in (self._en_demarrage, self._arretes_au_depart, self._interrompus, self._seuls):
+                    ensemble.discard(session_id)
+
+    def _jouer_le_tour(
         self,
         session_id: str,
         message: str,
@@ -1053,6 +1229,7 @@ class ClaudeHarness(Harness):
             "--output-format",
             "stream-json",
             "--include-partial-messages",
+            "--replay-user-messages",
             "--verbose",
             "--permission-prompt-tool",
             "stdio",
@@ -1146,15 +1323,25 @@ class ClaudeHarness(Harness):
         proc = vivant.proc
         self._procs[session_id] = proc
         with self._verrou:
-            self._en_tour.add(session_id)
+            self._en_demarrage.discard(session_id)
+            arrete_au_depart = session_id in self._arretes_au_depart
+            if not arrete_au_depart:
+                self._en_tour.add(session_id)
         depuis = len(vivant.erreurs)
         termine = False
         en_veille = False
-        abandonnes = 0
-        # L'entrée reste ouverte après l'envoi : c'est par elle que remontent
-        # les réponses aux demandes d'autorisation, et que partent les messages
-        # écrits pendant que le tour travaille.
-        self._ecrire_message(proc, message)
+        # Après une réponse, le CLI enchaîne de lui-même sur ce qu'il a reçu. S'il
+        # se taisait, on ne l'attendrait pas indéfiniment (`_trancher_le_silence`).
+        reponse_finie = False
+        attend_la_suite = 0.0
+        # Le même identifiant dans notre fil, dans celui du CLI et dans le flux.
+        nom = "" if session_id in self._seuls else self.messages.nom_du_message(session_id)
+        if not arrete_au_depart:
+            # L'entrée reste ouverte après l'envoi : c'est par elle que remontent
+            # les réponses aux demandes d'autorisation, et que partent les messages
+            # écrits pendant que le tour travaille.
+            self._ecrire_message(proc, message, nom)
+            self.glisser(session_id)
 
         events: list[AtelierEvent] = []
 
@@ -1170,6 +1357,27 @@ class ClaudeHarness(Harness):
             if on_event is not None:
                 on_event(ev)
             return ev
+
+        def integrer(pris: dict[str, Any], journal: Any, *, pendant_le_tour: bool = False) -> None:
+            """Un message glissé dans le tour y entre : ici, et pas là où il a été écrit."""
+            journal.write(
+                enregistrement_utilisateur(
+                    pris["complet"], cli_id, datetime.now(timezone.utc).isoformat(), pris["id"],
+                    pendant_le_tour=pendant_le_tour,
+                )
+            )
+            journal.flush()
+            emettre(
+                AtelierEvent(
+                    kind="systeme",
+                    session_id=session_id,
+                    cause="message_suivant",
+                    text=pris["texte"],
+                    tool_id=pris["id"],
+                    uuid=pris["id"],
+                    raw_type="pendant_le_tour" if pendant_le_tour else "",
+                )
+            )
 
         texts: list[str] = []
         # Ce que pèse la conversation, mis à jour à mesure qu'elle s'écrit.
@@ -1191,9 +1399,14 @@ class ClaudeHarness(Harness):
             with transcript_path.open("a", encoding="utf-8") as tf, log_path.open(
                 "a", encoding="utf-8"
             ) as lf:
-                tf.write(enregistrement_utilisateur(message, cli_id, stamp))
+                tf.write(enregistrement_utilisateur(message, cli_id, stamp, nom))
                 tf.flush()
-                while True:
+                if arrete_au_depart:
+                    # Arrêté avant d'avoir commencé : le processus reste, prêt
+                    # pour la suite, et rien ne lui est demandé.
+                    termine = True
+                    emettre(AtelierEvent(kind="fin", session_id=session_id, cause="interrompu"))
+                while not termine:
                     if time.monotonic() > deadline:
                         proc.send_signal(signal.SIGTERM)
                         try:
@@ -1210,6 +1423,17 @@ class ClaudeHarness(Harness):
                         break
                     line = ligne_disponible(vivant.sortie, 1.0)
                     if line:
+                        attend_la_suite = 0.0
+                        ident_pris = message_pris(line)
+                        if ident_pris:
+                            pris = self.messages.retirer_par_id(session_id, ident_pris)
+                            if pris is not None:
+                                # L'échéance repart : ce message n'a pas à
+                                # payer le temps qu'a pris le précédent.
+                                deadline = time.monotonic() + timeout_s
+                                integrer(pris, tf, pendant_le_tour=not reponse_finie)
+                                reponse_finie = False
+                            continue
                         demande = demande_de_decision(session_id, line)
                         if demande is not None:
                             # L'horloge du tour s'arrête pendant qu'on attend
@@ -1229,7 +1453,7 @@ class ClaudeHarness(Harness):
                                 break
                             continue
                         if ligne_a_conserver(line):
-                            tf.write(line)
+                            tf.write(ligne_datee(line))
                             tf.flush()
                             poids += len(line) // 3
                             if plafond > 0 and poids > plafond:
@@ -1249,54 +1473,47 @@ class ClaudeHarness(Harness):
                                     )
                                 )
                                 break
+                        dits = parse_stream_json_line(session_id, line)
                         if est_un_resultat(line):
-                            # Un message a fini. S'il en attend un autre, on
-                            # l'écrit dans le même tour : le CLI le traitera à
-                            # la suite, sans nouveau processus ni `--resume`.
-                            # Sinon on ferme l'entrée — tant qu'elle reste
-                            # ouverte le CLI attend d'autres messages au lieu
-                            # de sortir, et le tour ne s'achevait qu'à
-                            # l'échéance murale, marqué `timeout`.
-                            suivant = self.messages.retirer(session_id)
-                            if suivant is None:
-                                # Le tour est fini. Le processus, lui, reste :
-                                # ses connecteurs sont branchés, son contexte
-                                # est chaud, le prochain message n'aura pas à
-                                # repayer tout cela. Sauf si on a demandé
-                                # l'ancien comportement, un processus par tour.
-                                if self.settings.cli_processus_vivant:
-                                    termine = True
-                                else:
-                                    self._fermer_entree(proc)
-                            elif self._ecrire_message(proc, suivant["texte"]):
-                                tf.write(
-                                    enregistrement_utilisateur(
-                                        suivant["texte"],
-                                        cli_id,
-                                        datetime.now(timezone.utc).isoformat(),
-                                    )
-                                )
-                                tf.flush()
-                                # L'échéance repart : ce message n'a pas à
-                                # payer le temps qu'a pris le précédent.
-                                deadline = time.monotonic() + timeout_s
-                                emettre(
-                                    AtelierEvent(
-                                        kind="systeme",
-                                        session_id=session_id,
-                                        cause="message_suivant",
-                                        text=suivant["texte"],
-                                    )
-                                )
+                            # Une réponse est finie. Si un message attend, le CLI
+                            # enchaîne dessus dans le même tour. Sinon le tour est
+                            # clos **du même geste** que ce constat, sous le verrou
+                            # que prend aussi `glisser` : un message arrivé une
+                            # microseconde plus tard sait qu'aucun tour ne le lira,
+                            # et la conversation en ouvre un autre pour lui.
+                            with self._verrou:
+                                interrompu = session_id in self._interrompus
+                                self._interrompus.discard(session_id)
+                                encore = session_id not in self._seuls and bool(self.messages.en_attente(session_id))
+                                if not encore:
+                                    self._en_tour.discard(session_id)
+                                    vivant.dernier_usage = time.monotonic()
+                            dits = fin_telle_qu_elle_est(dits, interrompu=interrompu, encore=encore)
+                            if encore:
+                                self.glisser(session_id)
+                                attend_la_suite = time.monotonic()
+                                reponse_finie = True
+                            elif self.settings.cli_processus_vivant:
+                                # Le processus reste : ses connecteurs sont
+                                # branchés, son contexte est chaud, le prochain
+                                # message n'aura pas à repayer tout cela.
+                                termine = True
                             else:
+                                # L'ancien comportement, un processus par tour :
+                                # tant que l'entrée reste ouverte, le CLI attend
+                                # d'autres messages au lieu de sortir.
                                 self._fermer_entree(proc)
-                        for ev in parse_stream_json_line(session_id, line):
+                        for ev in dits:
                             emettre(ev)
                             retenir_le_texte(texts, ev)
-                        if termine:
-                            # La ligne de résultat est lue et dite ; le tour
-                            # est fini, le processus reste.
-                            break
+                        continue
+                    if attend_la_suite and time.monotonic() - attend_la_suite > SILENCE_APRES_REPONSE_S:
+                        for pris in self._trancher_le_silence(session_id, vivant):
+                            integrer(pris, tf)
+                        with self._verrou:
+                            self._en_tour.discard(session_id)
+                        termine = True
+                        emettre(AtelierEvent(kind="fin", session_id=session_id, cause="success"))
                         continue
                     if proc.poll() is not None and vivant.sortie_epuisee():
                         break
@@ -1333,28 +1550,13 @@ class ClaudeHarness(Harness):
                 # accumulés. Ce qui n'est pas un processus gardé à dessein
                 # s'éteint ici.
                 self._eteindre(session_id, de_force=True)
-            # Le tour s'arrête : plus personne n'attend ses questions, ni ne
-            # portera les messages restés en file. Les laisser ferait croire
-            # qu'ils partiront.
+            # Le tour s'arrête : plus personne n'attend ses questions. Les
+            # messages encore en file, eux, restent : la conversation les
+            # reprend dès que ce tour a rendu la main (`SessionStore`).
             self.decisions.abandonner(session_id)
-            abandonnes = self.messages.vider(session_id)
-            try:
-                sync_claude_home(self.settings)
-            except OSError:
-                pass
-            self._veiller()
+            self.messages.reprendre_les_transmis(session_id)
+            self._faire_le_menage()
 
-        if abandonnes:
-            # L'interface avait annoncé « en file » : un message qui n'a pas pu
-            # partir se dit, il ne disparaît pas en silence.
-            emettre(
-                AtelierEvent(
-                    kind="systeme",
-                    session_id=session_id,
-                    cause="messages_abandonnes",
-                    text=str(abandonnes),
-                )
-            )
         if en_veille:
             # Le tour s'arrête ici, sans erreur : les écrans qui suivent ce
             # tour peuvent le refermer. Ce n'est pas une fin de travail.
@@ -1376,6 +1578,123 @@ class ClaudeHarness(Harness):
             transcript_path=str(transcript_path),
             text="".join(texts),
         )
+
+    # -- écrire et arrêter pendant un tour ----------------------------------
+
+    def glisser(self, session_id: str) -> bool:
+        with self._verrou:
+            ouvert = session_id in self._en_tour and session_id not in self._seuls
+            vivant = self._vivants.get(session_id) if ouvert else None
+        if vivant is None or vivant.proc.poll() is not None:
+            return False
+        for m in self.messages.a_transmettre(session_id):
+            if not self._ecrire_message(vivant.proc, m["complet"], m["id"]):
+                self.messages.reprendre_les_transmis(session_id)
+                return False
+        return True
+
+    def annuler_un_message(self, session_id: str, message_id: str) -> bool:
+        """Le CLI dit lui-même s'il a déjà pris le message : c'est lui qui tranche."""
+        if not self.messages.transmis(session_id, message_id):
+            return self.messages.annuler(session_id, message_id)
+        with self._verrou:
+            vivant = self._vivants.get(session_id)
+        if vivant is not None and vivant.proc.poll() is None and not self._annuler_chez_le_cli(vivant, message_id):
+            return False
+        return self.messages.annuler(session_id, message_id)
+
+    @staticmethod
+    def _annuler_chez_le_cli(vivant: ProcessusVivant, message_id: str) -> bool:
+        rendu = vivant.commander({"subtype": "cancel_async_message", "message_uuid": message_id}, 3.0)
+        return bool(((rendu or {}).get("response") or {}).get("cancelled"))
+
+    def _trancher_le_silence(self, session_id: str, vivant: ProcessusVivant) -> list[dict[str, Any]]:
+        """Le CLI devait enchaîner et se tait : ce qu'il a déjà pris, et ce qu'il n'a pas pris.
+
+        Rend ce qu'il a pris sans le dire (à écrire au fil). Le reste revient
+        dans la file, et la conversation le rejouera.
+        """
+        avales: list[dict[str, Any]] = []
+        for m in self.messages.en_attente(session_id):
+            if self.messages.transmis(session_id, m["id"]) and not self._annuler_chez_le_cli(vivant, m["id"]):
+                pris = self.messages.retirer_par_id(session_id, m["id"])
+                if pris is not None:
+                    avales.append(pris)
+        return avales
+
+    def interrompre_doucement(self, session_id: str) -> bool:
+        """L'arrêt de Claude Code : l'agent lâche ce qu'il fait, son processus reste.
+
+        Le CLI répond aussitôt et rend la fin du tour un instant après. S'il ne
+        répond pas, ou si la fin tarde, on l'éteint : un arrêt ne se négocie pas.
+        """
+        with self._verrou:
+            if session_id in self._en_demarrage:
+                self._arretes_au_depart.add(session_id)
+                return True
+            vivant = self._vivants.get(session_id) if session_id in self._en_tour else None
+            if vivant is None:
+                return False
+            deja = session_id in self._interrompus
+            self._interrompus.add(session_id)
+        if deja or vivant.commander({"subtype": "interrupt"}, 3.0) is None:
+            # Un second clic sur « Arrêter », ou un CLI sourd.
+            return False
+        # Après la commande, pour que l'agent ne prenne pas le refus de la
+        # question pour une réponse et n'essaie pas autre chose.
+        self.decisions.abandonner(session_id)
+
+        def insister() -> None:
+            with self._verrou:
+                encore = session_id in self._interrompus and self._vivants.get(session_id) is vivant
+            if encore:
+                self.interrupt(session_id)
+
+        minuterie = threading.Timer(ARRET_DOUX_MAX_S, insister)
+        minuterie.daemon = True
+        minuterie.start()
+        return True
+
+    # -- le ménage d'après le tour ------------------------------------------
+
+    def _faire_le_menage(self) -> None:
+        """Copie du dossier de Claude Code et processus à éteindre, hors du tour.
+
+        Fait dans le tour, ce ménage gardait la conversation « en réponse »
+        après sa dernière phrase : 61 secondes mesurées sur le pod le
+        26 décembre. Un seul fil à la fois ; une demande arrivée pendant qu'il
+        travaille le fait repasser une fois.
+        """
+
+        def boucle() -> None:
+            while True:
+                with self._verrou:
+                    if not self._menage_demande:
+                        self._menage = None
+                        return
+                    self._menage_demande = False
+                debut = time.monotonic()
+                try:
+                    self._veiller()
+                    sync_claude_home(self.settings)
+                except Exception:  # noqa: BLE001 — le ménage ne doit rien faire échouer
+                    log.warning("ménage d'après tour incomplet", exc_info=True)
+                duree = time.monotonic() - debut
+                if duree > 5:
+                    log.warning("ménage d'après tour : %.1f s", duree)
+
+        with self._verrou:
+            self._menage_demande = True
+            if self._menage is not None:
+                return
+            fil = self._menage = threading.Thread(target=boucle, name="atelier-menage", daemon=True)
+        fil.start()
+
+    def attendre_le_menage(self, delai_s: float = 10.0) -> None:
+        with self._verrou:
+            fil = self._menage
+        if fil is not None:
+            fil.join(delai_s)
 
     # -- les processus gardés ---------------------------------------------
 
@@ -1572,13 +1891,7 @@ class ClaudeHarness(Harness):
             "request_id": f"atelier-mode-{uuid.uuid4().hex[:12]}",
             "request": {"subtype": "set_permission_mode", "mode": mode_permission_valide(mode)},
         }
-        proc = vivant.proc
-        if proc.stdin is None or proc.stdin.closed:
-            return "aucun"
-        try:
-            proc.stdin.write(json.dumps(demande, ensure_ascii=False) + chr(10))
-            proc.stdin.flush()
-        except (OSError, ValueError):
+        if not ecrire_a_l_entree(vivant.proc, demande):
             return "aucun"
         try:
             with vivant.log_path.open("a", encoding="utf-8") as lf:
@@ -1604,6 +1917,8 @@ class ClaudeHarness(Harness):
         # trace, elle, resterait sur le disque.
         self.decisions.abandonner(session_id)
         with self._verrou:
+            if session_id in self._en_demarrage:
+                self._arretes_au_depart.add(session_id)
             connu = session_id in self._vivants or session_id in self._procs
         if not connu:
             return False
