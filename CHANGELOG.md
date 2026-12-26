@@ -13,6 +13,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Télécharger une création depuis le panneau** : un bouton « Télécharger », dans l'onglet et sur la fiche du catalogue,
+  enregistre ses fichiers sur votre poste. Un seul fichier est donné tel quel, plusieurs font une archive. Une
+  application serveur ne se télécharge pas : son code peut être ailleurs dans le projet.
+
 - **Un seul jeton pour un service et sa page** : quand un connecteur propose une vue servie à sa propre adresse, elle
   reprend le jeton qu'on lui a accordé, au lieu d'en demander une copie sous un autre nom. Un autre port ou une
   authentification par mot de passe garde son secret à part. Si le jeton manque, la page dit où le donner.
