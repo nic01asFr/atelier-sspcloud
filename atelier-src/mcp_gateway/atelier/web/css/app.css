@@ -109,26 +109,161 @@ body {
   height: 100%;
 }
 
-/* —— Login —— */
+/* —— Connexion : la page de connexion du design system maison —— */
 .login {
   display: grid;
-  place-items: center;
-  background:
-    radial-gradient(ellipse 80% 50% at 20% 0%, var(--fond-login-1) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 40% at 90% 100%, var(--fond-login-2) 0%, transparent 50%),
-    var(--bg);
+  place-items: start center;
+  overflow-y: auto;
+  padding: clamp(16px, 12vh, 128px) 16px 32px;
+  background: var(--kit-fond);
+  color: var(--kit-texte);
 }
 
-.login-panel {
-  width: min(380px, 92vw);
+.login-carte {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 28rem;
+  padding: 24px;
+  background: var(--kit-surface);
+  border: 1px solid var(--kit-bord);
+  border-radius: var(--rayon-grand);
 }
 
-.brand {
-  font-family: var(--display);
-  font-size: 2.4rem;
+.login-carte p {
+  margin: 0;
+}
+
+.login-service {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-weight: 700;
-  margin: 0 0 0.35rem;
-  letter-spacing: -0.02em;
+}
+
+.login-service .marque {
+  grid-template-columns: repeat(2, 14px);
+  gap: 4px;
+}
+
+.login-service .marque i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.login-service small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--kit-texte-2);
+  overflow-wrap: anywhere;
+}
+
+.login-carte h1 {
+  margin: 0;
+  font: 700 22px/1.25 var(--ff-titre);
+  letter-spacing: -0.01em;
+}
+
+.login-petit {
+  font-size: 14px;
+  color: var(--kit-texte-2);
+}
+
+.login-petit code {
+  font-size: 14px;
+  color: var(--kit-texte);
+  overflow-wrap: anywhere;
+}
+
+#login-form {
+  display: grid;
+  gap: 8px;
+}
+
+#login-form label {
+  font-weight: 700;
+}
+
+#login-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--kit-texte);
+  background: var(--kit-surface);
+  border: 1.5px solid var(--kit-bord-champ);
+  border-radius: var(--rayon-petit);
+}
+
+#login-form input[aria-invalid="true"] {
+  border-color: var(--kit-alerte);
+}
+
+#login-form button {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 18px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--kit-action-texte);
+  background: var(--kit-action);
+  border: 1.5px solid var(--kit-action);
+  border-radius: var(--rayon-moyen);
+  cursor: pointer;
+}
+
+#login-form button:hover:not(:disabled) {
+  background: var(--kit-action-survol);
+}
+
+#login-form input:focus-visible,
+#login-form button:focus-visible {
+  outline: 2px solid var(--kit-focus);
+  outline-offset: 2px;
+}
+
+.login-message {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--kit-alerte-fond);
+  border-left: 4px solid var(--kit-alerte);
+  border-radius: var(--rayon-moyen);
+}
+
+.login-message[hidden] {
+  display: none;
+}
+
+.login-message svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  color: var(--kit-alerte);
+}
+
+@media (max-width: 30rem) {
+  .login {
+    padding: 0;
+    background: var(--kit-surface);
+  }
+
+  .login-carte {
+    padding: 20px 16px 32px;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .login-carte,
+  #login-form input,
+  #login-form button {
+    border-color: CanvasText;
+  }
 }
 
 .brand-sm {
@@ -138,12 +273,6 @@ body {
   margin: 0;
 }
 
-.tagline {
-  color: var(--muted);
-  margin: 0 0 1.5rem;
-}
-
-.login-panel input,
 .field input:not([type="checkbox"]):not([type="radio"]),
 .composer textarea {
   width: 100%;
@@ -155,14 +284,12 @@ body {
   font: inherit;
 }
 
-.login-panel input:focus,
 .field input:focus,
 .composer textarea:focus {
   outline: 2px solid var(--accent-dim);
   outline-offset: 1px;
 }
 
-.login-panel button,
 .primary,
 .composer #btn-send {
   margin-top: 0.75rem;
@@ -177,7 +304,6 @@ body {
   cursor: pointer;
 }
 
-.login-panel button:hover,
 .primary:hover,
 .composer #btn-send:hover:not(:disabled) {
   filter: brightness(1.05);
@@ -3103,10 +3229,6 @@ summary.connectors-sub {
 }
 
 @media (max-width: 480px) {
-  .shell-brand-row .brand {
-    font-size: 1.05rem;
-  }
-
   .composer .composer-input-wrap textarea {
     font-size: 16px; /* évite zoom auto iOS */
   }

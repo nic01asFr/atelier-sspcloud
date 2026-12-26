@@ -233,7 +233,7 @@ Un projet nommé `<img onerror=…>` s'exécutait. *Correctif* : `textContent`.
 - **C9. Focus clavier peu visible ou absent** selon les composants.
   *Correctif* : `:focus-visible` commun. **Corrigé.**
 - **C10. « Compte perso — clé owner du pod »** sur l'écran de connexion
-  (anglais). *Non corrigé* : écran non retouché.
+  (anglais). *Correctif* : la page de connexion du design system maison. **Corrigé.**
 - **C11. Pages « À valider » et « Journal » vides** : un grand vide sous le
   titre, sans indication de ce qui y apparaîtra. *Non corrigé* : l'état vide
   reste sobre ; un exemple de ce qui arrive là serait un plus.

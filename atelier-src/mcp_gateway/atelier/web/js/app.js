@@ -516,6 +516,7 @@ function createApp() {
 
   function bind() {
     $("login-form").addEventListener("submit", auth.onLogin);
+    $("login-adresse").textContent = location.host;
     $("btn-logout").addEventListener("click", () => logout());
     $("btn-mcp-reprobe")?.addEventListener("click", connectorActions.reprobePool);
     $("btn-connector-new")?.addEventListener("click", () => connectorActions.openNew());

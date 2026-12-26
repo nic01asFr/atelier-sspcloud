@@ -178,7 +178,7 @@ export function createAccordsActions(ctx) {
       await api.executerCommande(activer ? ACTIVER_AGENT : DESACTIVER_AGENT, { agent: agentId });
       S.setError(state, "");
     } catch (err) {
-      if (err?.status === 401) return ctx.logout?.("Clé invalide");
+      if (err?.status === 401) return ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err?.message || String(err));
     }
     await ctx.apresAgent?.();
@@ -193,7 +193,7 @@ export function createAccordsActions(ctx) {
     try {
       noms = (await api.listerNomsDesSecrets())?.noms || [];
     } catch (err) {
-      if (err?.status === 401) return ctx.logout?.("Clé invalide");
+      if (err?.status === 401) return ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err?.message || String(err));
       render();
       return;
@@ -222,7 +222,7 @@ export function createAccordsActions(ctx) {
     try {
       rendu = await api.executerCommande(RENOUVELER_SECRET, { nom });
     } catch (err) {
-      if (err?.status === 401) return ctx.logout?.("Clé invalide");
+      if (err?.status === 401) return ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err?.message || String(err));
       render();
       return;
