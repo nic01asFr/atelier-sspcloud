@@ -274,7 +274,9 @@ avec « Oui ». Un « fait » annoncé sans carte est marqué « non vérifié �
   elles sont refusées sans bruit) ; elles apparaissent dans `en_attente` de `atelier_lancements`,
   et le lanceur répond par `atelier_decider` — **sans avoir à aller les chercher** : si le lanceur est un agent (conversation), la demande lui est envoyée comme message de l'Atelier (`relais_au_lanceur.py`) ; inactif, il est **relancé** par ce message ; occupé, il la voit par `atelier_suivre` ou, après 20 s sans réponse, le message est mis en file. Une demande n'est relayée qu'une fois (au plus 30 messages par lancement), et ce qui sort du périmètre ou toute question à la personne attend la personne. Le lanceur est aussi prévenu de la **fin** de l'agent lancé s'il est inactif. L'agent lancé reçoit, après sa tâche, une note de l'Atelier qui dit jusqu'où son lanceur répond (lire et écrire dans sa copie, commandes simples ; pas de code en ligne, de réseau ni d'installation) et comment lui parler. L'agent lancé peut **interroger son lanceur sans bloquer** par `atelier_demander_au_lanceur(question)` : la question part comme message, la réponse arrive par `atelier_envoyer`, qui relance l'agent lancé (un agent supervisé peut toujours attendre son lanceur). Sans cela, une demande restée sans lanceur disponible attendait la personne — sans « Oui » à chaque fois dans le périmètre : la personne a consenti en validant l'aperçu du lancement supervisé (seule exception à « l'Assistant n'accepte jamais seul » ; une règle « toujours » et tout ce qui sort du périmètre restent à la personne). Le périmètre est tenu par l'Atelier
   (`perimetre_du_lanceur.py`) : lire et écrire dans le projet, commandes locales courantes,
-  `git` de lecture et de commit. Tout le reste — réseau, clés, `.git`, envoi, installation de
+  `git` de lecture et de commit. Quand le lanceur est l'Assistant, il peut aussi autoriser la lecture ou la copie d'un
+  fichier du dossier de sa propre conversation (`cp`, `cat`, Read ; jamais `mv`, un dossier entier ni un nom caché).
+  Tout le reste — réseau, clés, `.git`, envoi, installation de
   dépendances, autres outils — reste à la personne (le lanceur peut toujours le *refuser*), qui le voit dans l'Atelier. Sans `branche`,
   l'aperçu avertit que l'agent modifie directement le projet.
 - Il peut refuser une proposition de « À valider », jamais l'accepter.
@@ -584,6 +586,8 @@ l'équipe : sous-agents de Claude Code et agents lancés (`atelier_lancer_agent`
 dernier tour. Il n'ouvre jamais le panneau seul : le bouton dit « en cours », et un accord attendu y met
 un signal. Un fichier écrit par une commande du terminal n'y figure pas : seuls les outils d'écriture se
 lisent dans le fil. La règle de qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
+Une demande endormie y reste et se répond de là ; si elle disparaît (conversation arrêtée, supprimée, demande
+classée), l'agent lancé est arrêté avec elle au lieu d'attendre sans fin.
 Un sous-agent de Claude Code ne s'arrête pas d'ici : il faut passer par l'agent qui l'a appelé.
 Routes : `GET /v1/sessions/{id}/equipe` et `…/equipe/{agent}/fil`.
 

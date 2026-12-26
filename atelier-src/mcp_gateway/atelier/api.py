@@ -2377,6 +2377,9 @@ def build_app(
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation
             # (supprimée), il n'y a rien à relancer.
+            endormie = store.get(demande.session_id)
+            if not body.reprendre and endormie is not None and endormie.en_attente_de == request_id:
+                store.abandonner_l_attente(demande.session_id, "sa demande a été classée sans réponse")
             if body.reprendre and store.get(demande.session_id) is not None:
                 if choix == "allow" and demande.genre != "question" and not retenues:
                     # « Pour cette fois » : cette action, une seule fois. Une

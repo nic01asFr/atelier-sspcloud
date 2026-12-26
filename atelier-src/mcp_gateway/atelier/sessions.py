@@ -826,6 +826,7 @@ class SessionStore:
         self.harness.decisions.oublier_les_regles(session_id)
         self.harness.decisions.abandonner(session_id)
         self.harness.decisions.oublier_les_questions(session_id)
+        self.abandonner_l_attente(session_id, "arrêté : sa conversation a été supprimée")
         self.harness.messages.vider(session_id)
         # La configuration MCP effective est refaite à chaque tour ; celle
         # d'une conversation supprimée ne sert plus à rien et restait pourtant
@@ -1574,6 +1575,19 @@ class SessionStore:
     # Posé par `lancements` au montage : (conversation, autonome) -> (règles, environnement),
     # ou None pour une conversation qui n'a pas été lancée.
     regles_du_lancement: Any = None
+    # De même : conversation -> le dossier de l'Assistant qui l'a lancée, ou None ;
+    # et (conversation, motif), quand la demande d'un agent endormi disparaît.
+    dossier_du_lanceur: Any = None
+    attente_abandonnee: Any = None
+
+    def abandonner_l_attente(self, session_id: str, motif: str) -> None:
+        """La conversation n'attend plus la personne, et l'agent lancé qui y dormait est arrêté."""
+        rec = self.get(session_id)
+        if rec is not None and rec.en_attente_de:
+            rec.en_attente_de = ""
+            self.save(rec)
+        if self.attente_abandonnee is not None:
+            self.attente_abandonnee(session_id, motif)
 
     def _regles_d_un_message(
         self, rec: SessionRecord, autonome: bool
@@ -1951,6 +1965,7 @@ class SessionStore:
             rec.cause = "interrupted"
         elif rec.en_attente_de:
             self.harness.decisions.oublier_les_questions(session_id)
+            self.abandonner_l_attente(session_id, "arrêté avec sa conversation")
             rec.en_attente_de = ""
         self.save(rec)
         return rec, bool(tournait or False)
