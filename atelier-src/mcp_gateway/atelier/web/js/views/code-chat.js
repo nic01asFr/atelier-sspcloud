@@ -60,6 +60,7 @@ export function questionPrecedente(messages, rang) {
  * @param {object} ctx
  * @param {ReturnType<typeof S.createState>} ctx.state
  * @param {() => void} ctx.render
+ * @param {() => void} [ctx.apresLeFil]  le fil vient d'être redessiné
  */
 /** Le fil sans les demandes classées ; une carte vidée disparaît. */
 export function retirerLesClassees(messages, classees) {
@@ -269,7 +270,7 @@ export function createCodeChatView(ctx) {
       const debut = performance.now();
       const suite = rendreLeFil();
       dernierCout = performance.now() - debut;
-      ctx.views?.panneau?.suivreLeFil?.();
+      ctx.apresLeFil?.();
       // Le défilement attend l'image suivante. Écrit dans la foulée, il
       // oblige le navigateur à calculer la mise en page sur-le-champ pour
       // savoir où est le bas ; une image plus tard, elle est déjà faite et

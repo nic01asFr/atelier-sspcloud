@@ -136,6 +136,8 @@ function createApp() {
     render,
     composerInput,
     actions: filActions,
+    // L'onglet « En cours » dit la même chose que le fil, au même moment.
+    apresLeFil: () => ctx.views.panneau?.suivreLeFil(),
   });
 
   const composerMcpHolder = {};
