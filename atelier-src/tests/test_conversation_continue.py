@@ -85,11 +85,12 @@ def fil(reglages, monkeypatch: pytest.MonkeyPatch):
     vrai = subprocess.Popen
 
     def popen(cmd, **kw):
-        if cmd and Path(str(cmd[0])).name.lower().startswith("claude"):
+        if isinstance(cmd, list) and str(cmd[0]) == str(FAUX):
             cmd = [sys.executable, str(FAUX), *cmd[1:]]
         return vrai(cmd, **kw)
 
     monkeypatch.setattr(module.subprocess, "Popen", popen)
+    monkeypatch.setattr(ClaudeHarness, "_resolve_claude_bin", lambda self: FAUX)
     reglages.compaction_seuil_jetons = 0
     harnais = ClaudeHarness(reglages)
     rendu = Fil(reglages, harnais)
