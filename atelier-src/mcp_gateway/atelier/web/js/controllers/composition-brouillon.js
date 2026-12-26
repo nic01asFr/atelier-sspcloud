@@ -72,7 +72,7 @@ export function createBrouillonActions(ctx) {
     verifier: (corps) => api.verifierComposition(state.token, corps),
     poser: (verdict) => S.setCompositionVerification(state, verdict),
     surMaj: () => majVerdict(state),
-    surNonAutorise: () => logout("Clé invalide"),
+    surNonAutorise: () => logout("Session expirée : saisissez à nouveau la clé."),
     minuterie: ctx.minuterie,
     delaiMs: ctx.delaiMs,
   });
@@ -323,7 +323,7 @@ export function createBrouillonActions(ctx) {
     if (state.compositionDraft !== d) return;
     if (sortie.etat === "non_autorise") {
       essai.etat = "repos";
-      return logout("Clé invalide");
+      return logout("Session expirée : saisissez à nouveau la clé.");
     }
     Object.assign(essai, { resultat: undefined, chemins: undefined, erreur: "", raison: "", suite: "", duree_ms: undefined }, sortie);
     if (sortie.etat === "ok") {
@@ -393,7 +393,7 @@ export function createBrouillonActions(ctx) {
       return cree || { id: cible, name: corps.name };
     } catch (err) {
       if (err.status === 401) {
-        logout("Clé invalide");
+        logout("Session expirée : saisissez à nouveau la clé.");
         return null;
       }
       d.erreur = err.message || String(err);

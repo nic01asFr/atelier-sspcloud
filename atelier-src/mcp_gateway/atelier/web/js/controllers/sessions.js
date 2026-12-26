@@ -85,7 +85,7 @@ export function createSessionActions(ctx) {
         writeQuery();
         S.setError(state, "Session introuvable");
       } else if (err.status === 401) {
-        logout("Clé invalide");
+        logout("Session expirée : saisissez à nouveau la clé.");
         return;
       } else {
         S.setError(state, err.message || String(err));
@@ -164,7 +164,7 @@ export function createSessionActions(ctx) {
       await api.patchSession(state.token, session.session_id, { title: titre });
       await refreshSessions(state);
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
     }
     render();

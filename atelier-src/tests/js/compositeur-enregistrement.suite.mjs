@@ -108,7 +108,7 @@ import { attendre, bouton, boutonExact, carte, champ, choisir, cocher, monter, s
   const m = await monter({ detail: detailDe(), api: { updateComposition: async () => { throw Object.assign(new Error("non"), { status: 401 }); } } });
   await bouton(m.corps, "Enregistrer les modifications").click();
   await attendre();
-  egal(m.deconnexions, ["Clé invalide"], "une session refusée sort");
+  egal(m.deconnexions, ["Session expirée : saisissez à nouveau la clé."], "une session refusée sort");
 }
 
 // ── Annuler ────────────────────────────────────────────────────────────────
