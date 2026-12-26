@@ -13,6 +13,7 @@ import { construireAccueil, remplirLeChamp } from "../ui/accueil.js";
 import { empreinteDuMenu, rendreMenuDeChoix } from "../ui/menu-de-choix.js";
 import { groupesDesModeles, optionsDuMode, pastilleDuMode, pastilleDuModele } from "../ui/reglages-du-message.js";
 import { construireFiche } from "../ui/fiche-projet.js";
+import { nomDeLAgent, rangerParAgent } from "../ui/agents-du-projet.js";
 import { debuteUneParole, nomDeLAuteur } from "../ui/auteur-du-message.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
@@ -60,6 +61,7 @@ export function questionPrecedente(messages, rang) {
  * @param {object} ctx
  * @param {ReturnType<typeof S.createState>} ctx.state
  * @param {() => void} ctx.render
+ * @param {() => void} [ctx.apresLeFil]  le fil vient d'être redessiné
  */
 /** Le fil sans les demandes classées ; une carte vidée disparaît. */
 export function retirerLesClassees(messages, classees) {
@@ -269,6 +271,7 @@ export function createCodeChatView(ctx) {
       const debut = performance.now();
       const suite = rendreLeFil();
       dernierCout = performance.now() - debut;
+      ctx.apresLeFil?.();
       // Le défilement attend l'image suivante. Écrit dans la foulée, il
       // oblige le navigateur à calculer la mise en page sur-le-champ pour
       // savoir où est le bas ; une image plus tard, elle est déjà faite et
@@ -429,6 +432,7 @@ export function createCodeChatView(ctx) {
           thread.replaceChildren(squeletteDuFil());
           return;
         }
+        const { agents } = rangerParAgent(state.agentsDeclares, S.sessionsForSlug(state, projetFiche.slug), projetFiche.slug);
         thread.replaceChildren(
           construireFiche({
             projet: projetFiche,
@@ -437,7 +441,11 @@ export function createCodeChatView(ctx) {
             creations: lues.creations,
             details: lues.details,
             profils: lues.profils,
+            agents: state.agentsDeclares || agents.length ? agents : null,
             actions: {
+              solliciterAgent: (a) => actions.solliciterAgent(a),
+              ouvrirAgent: (id) => actions.ouvrirAgent(id),
+              ouvrirConversation: (id) => actions.ouvrirConversation(id),
               nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
               services: () => actions.choisirLesConnecteurs(),
               choisirProfil: (id) => fiche.choisirProfil(projetFiche.slug, id),
@@ -845,8 +853,9 @@ export function createCodeChatView(ctx) {
     // Le projet se dit sous le titre ; le choisir se fait sur l'accueil, pas dans la barre.
     if (projectEl) {
       projectEl.hidden = false;
+      const agent = enConversation ? nomDeLAgent(state.agentsDeclares, current) : "";
       projectEl.textContent = enConversation
-        ? project?.title || slug || "—"
+        ? [project?.title || slug || "—", agent && `agent ${agent}`].filter(Boolean).join(" · ")
         : actions.ficheProjet?.projetAMontrer()
           ? "Projet"
           : project?.title || "Projet créé avec votre message";

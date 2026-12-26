@@ -607,8 +607,27 @@ class Lanceur:
             return Path(self.settings.assistant_root)
         return Path(self.settings.projects_dir) / lancement.projet
 
+    def dossier_a_lire(self, lancement: Lancement) -> Path | None:
+        """Le dossier de la conversation de l'Assistant qui a lancé ; `None` pour tout autre lanceur."""
+        from mcp_gateway.atelier.relais_au_lanceur import lanceur_de
+
+        lanceur = lanceur_de(lancement)
+        rec = self.store.get(lanceur) if lanceur else None
+        if rec is None or rec.kind != "assistant":
+            return None
+        # Jamais la racine de l'Assistant (sa mémoire, ses autres conversations) : son seul dossier.
+        dossier = Path(rec.cwd)
+        return dossier if dossier.resolve().parent == self.settings.assistant_sessions_dir.resolve() else None
+
+    def dossier_du_lanceur(self, conversation: str) -> Path | None:
+        """`dossier_a_lire` du lancement qui porte cette conversation."""
+        lancement = next((l for l in self.tous() if l.conversation == conversation), None)
+        return self.dossier_a_lire(lancement) if lancement else None
+
     def demandes_en_attente(self, lancement: Lancement) -> list[dict[str, Any]]:
-        """Ce que l'agent supervisé attend : de quoi décider, et si le lanceur le peut."""
+        """Ce que l'agent supervisé attend : de quoi décider, et si le lanceur le peut.
+
+        Une demande endormie y figure aussi : y répondre relance l'agent."""
         from mcp_gateway.atelier.perimetre_du_lanceur import hors_perimetre, resume_de_la_demande
 
         racine = self.racine_du_projet(lancement)
@@ -616,8 +635,12 @@ class Lanceur:
 
         delegue = bool(DELEGUE_DE_LA_PERSONNE.get())
         sortie = []
-        for demande in self.store.harness.decisions.en_attente(lancement.conversation):
-            raison = None if delegue else hors_perimetre(demande, racine)
+        registre = self.store.harness.decisions
+        attendues = {d.request_id: d for d in registre.orphelines() if d.veille and d.session_id == lancement.conversation}
+        attendues.update({d.request_id: d for d in registre.en_attente(lancement.conversation)})
+        du_lanceur = self.dossier_a_lire(lancement)
+        for demande in sorted(attendues.values(), key=lambda d: d.posee_le):
+            raison = None if delegue else hors_perimetre(demande, racine, du_lanceur)
             entree = {
                 "demande": demande.request_id,
                 "outil": demande.outil,
@@ -1215,7 +1238,16 @@ class Lanceur:
         except (KeyError, OSError):
             pass
 
-    def arreter(self, identifiant: str, par: str = "") -> Lancement:
+    def abandonner_l_attente(self, conversation: str, motif: str) -> None:
+        """La demande d'un agent endormi a disparu sans réponse : plus rien ne le réveillera.
+
+        Resté « en attente », il occupait son projet et annonçait un accord que
+        personne ne pouvait donner."""
+        for l in self.tous():
+            if l.conversation == conversation and l.etat == ATTEND:
+                self.arreter(l.id, motif=motif)
+
+    def arreter(self, identifiant: str, par: str = "", motif: str = "") -> Lancement:
         """Arrête un agent lancé. `par` dit qui : « arrêté » sans motif ne disait rien."""
         with self._verrou:
             lancement = self.lire(identifiant)
@@ -1226,7 +1258,7 @@ class Lanceur:
             etait_en_attente = lancement.etat == ATTEND
             lancement.etat = ARRETE
             lancement.attend = ""
-            lancement.erreur = lancement.erreur or (f"arrêté par {par}" if par else "arrêté sur demande")
+            lancement.erreur = lancement.erreur or motif or (f"arrêté par {par}" if par else "arrêté sur demande")
             if etait_en_attente:
                 lancement.fini_le = _maintenant()
             self._ecrire(lancement)
@@ -1487,7 +1519,8 @@ NOTE_DE_SUPERVISION = (
     "[Atelier] Tu es lancé en supervision : c'est l'agent qui t'a lancé qui répond à tes demandes "
     "d'autorisation, et il est prévenu de chacune. Il répond à ce qui reste dans ton projet : lire et "
     "écrire dans ta copie, des commandes simples (ls, cat, grep, git de lecture ou de commit, un script "
-    "du projet). Il ne répond pas au code écrit dans la commande (python -c, node -e), au réseau, aux "
+    "du projet). Si c'est l'Assistant, il répond aussi pour lire ou copier un fichier de son propre dossier. "
+    "Il ne répond pas au code écrit dans la commande (python -c, node -e), au réseau, aux "
     "installations, aux clés ni à git push : cela attend la personne, donc évite-le. Une demande en "
     "attente ne te bloque pas : tu t'endors et tu reprends à la réponse. Pour poser une question à ton "
     "lanceur : atelier_demander_au_lanceur(question) ; sa réponse te relance."
@@ -1853,6 +1886,8 @@ def enregistrer_les_lancements(app: Any) -> Lanceur:
     )
     app.state.lancements = lanceur
     app.state.store.regles_du_lancement = lanceur.regles_de_la_conversation
+    app.state.store.dossier_du_lanceur = lanceur.dossier_du_lanceur
+    app.state.store.attente_abandonnee = lanceur.abandonner_l_attente
     try:
         assurer_la_cle(settings)
     except OSError as exc:

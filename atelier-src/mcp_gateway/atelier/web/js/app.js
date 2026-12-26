@@ -42,7 +42,9 @@ import { createAuthController } from "./controllers/auth.js";
 import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createFicheProjet } from "./controllers/fiche-projet.js";
+import { createAgentsDuProjet } from "./controllers/agents-du-projet.js";
 import { createVolet } from "./controllers/volet.js";
+import { createLargeurDuPanneau } from "./controllers/largeur-panneau.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
 import { installerRaccourcis } from "./ui/raccourcis.js";
@@ -108,7 +110,25 @@ function createApp() {
 
   // La fiche d'un projet : la page qu'ouvre un clic sur son nom dans l'arbre.
   const ficheProjet = createFicheProjet({ state, render, writeQuery, api });
-  treeActions.ouvrirFiche = ficheProjet.ouvrir;
+  // Ses agents déclarés : une ligne chacun sous leur projet, une carte sur sa fiche.
+  const agentsDuProjet = createAgentsDuProjet({
+    state,
+    api,
+    render,
+    ouvrirConversation: (id) => {
+      ficheProjet.fermer();
+      return sessionActions.selectSession(id);
+    },
+  });
+  treeActions.ouvrirFiche = (slug) => {
+    ficheProjet.ouvrir(slug);
+    agentsDuProjet.rafraichir();
+  };
+  treeActions.solliciterAgent = agentsDuProjet.solliciter;
+  treeActions.ouvrirAgent = (id) => {
+    navigateView("agent");
+    agentActions.select(id);
+  };
 
   const codeTree = createCodeTreeView({
     state,
@@ -135,6 +155,8 @@ function createApp() {
     render,
     composerInput,
     actions: filActions,
+    // L'onglet « En cours » dit la même chose que le fil, au même moment.
+    apresLeFil: () => ctx.views.panneau?.suivreLeFil(),
   });
 
   const composerMcpHolder = {};
@@ -275,8 +297,11 @@ function createApp() {
     state,
     api,
     render,
-    // La conversation d'un agent lancé depuis celle-ci (onglet « Agents »).
+    // Les gestes de l'onglet « En cours » : ceux du composeur et du fil.
     ouvrirConversation: automatesActions.ouvrirConversation,
+    arreterLeTour: () => composerInput.arreterLeTour(),
+    retirerDeLaFile: (id) => chat.annulerEnFile(id),
+    preparerLeMessage: (texte) => composerInput.preparer(texte),
   });
   const fils = createFilsView({ state, api });
   // « À traiter » : les propositions, les réponses des compositions, les agents qui attendent.
@@ -384,6 +409,7 @@ function createApp() {
       aTraiter.rafraichir();
       aTraiter.veiller();
       chargerLaVue(state.view);
+      agentsDuProjet.rafraichir();
       veillerLesGardiens();
       veillerLaVersion();
       veillerLesExecutionsAffichees();
@@ -484,6 +510,8 @@ function createApp() {
     ficheProjet.fermer();
     sessionActions.selectSession(id);
   };
+  filActions.solliciterAgent = treeActions.solliciterAgent;
+  filActions.ouvrirAgent = treeActions.ouvrirAgent;
   filActions.choisirLesConnecteurs = () => composerMcpCtrl.onAdvanced();
 
   function bind() {
@@ -575,6 +603,7 @@ function createApp() {
     reglagesFil.bind();
     theme.bind();
     volet.bind();
+    createLargeurDuPanneau().bind();
     menuMoi.bind();
     notifications.bind();
     installerRaccourcis({

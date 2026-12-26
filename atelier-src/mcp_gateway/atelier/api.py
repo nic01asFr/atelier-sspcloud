@@ -2484,6 +2484,9 @@ def build_app(
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation
             # (supprimée), il n'y a rien à relancer.
+            endormie = store.get(demande.session_id)
+            if not body.reprendre and endormie is not None and endormie.en_attente_de == request_id:
+                store.abandonner_l_attente(demande.session_id, "sa demande a été classée sans réponse")
             if body.reprendre and store.get(demande.session_id) is not None:
                 if choix == "allow" and demande.genre != "question" and not retenues:
                     # « Pour cette fois » : cette action, une seule fois. Une
@@ -3491,6 +3494,16 @@ def build_app(
             return await build_pilote_overview(settings)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(503, f"wikichat pilote: {exc}") from exc
+
+    @router.get("/agent/declares")
+    async def agents_des_projets(_owner: str = Depends(require_owner)) -> dict[str, Any]:
+        """Les agents dédiés à un projet : la liste des projets les range sous le leur."""
+        from mcp_gateway.atelier.agents_lancement import HorsDuChemin, agents_declares
+
+        try:
+            return {"agents": await agents_declares(app)}
+        except HorsDuChemin as exc:
+            raise HTTPException(503, str(exc)) from None
 
     @router.post("/agent/daemon")
     async def agent_daemon(

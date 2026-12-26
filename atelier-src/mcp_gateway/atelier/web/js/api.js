@@ -1064,6 +1064,26 @@ export async function appJournal(slug, nom, lignes = 200) {
   return res.text();
 }
 
+/** Le nom que porte un `Content-Disposition` ; `defaut` s'il n'en dit pas de lisible. */
+export function nomDuFichier(entete, defaut) {
+  const encode = /filename\*=utf-8''([^;]+)/i.exec(entete || "");
+  if (encode) {
+    try {
+      return decodeURIComponent(encode[1]);
+    } catch {
+      return defaut;
+    }
+  }
+  return /filename="([^"]+)"/i.exec(entete || "")?.[1] || defaut;
+}
+
+/** Les fichiers d'une création autonome : `{ nom, blob }`, le seul fichier ou une archive. */
+export async function telechargerApp(slug, nom) {
+  const res = await fetch(`${cheminApp(slug, nom)}/telecharger`, { headers: { ...ENTETE_INTERFACE } });
+  if (!res.ok) await parseError(res);
+  return { nom: nomDuFichier(res.headers.get("Content-Disposition"), nom), blob: await res.blob() };
+}
+
 export async function listMcpServers(token) {
   const res = await fetch("/v1/mcp/servers", { headers: jsonHeaders(token) });
   if (!res.ok) await parseError(res);
@@ -1175,6 +1195,13 @@ export async function getProfilePiloteBindings(token, kind, profileId) {
 
 export async function getAgentOverview(token) {
   const res = await fetch("/v1/agent/overview", { headers: jsonHeaders(token) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Les agents déclarés sur un projet, sans leur consigne. */
+export async function agentsDeclares() {
+  const res = await fetch("/v1/agent/declares", { headers: jsonHeaders() });
   if (!res.ok) await parseError(res);
   return res.json();
 }

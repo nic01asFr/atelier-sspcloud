@@ -41,6 +41,10 @@ class _Store:
 class _Lanceur:
     def __init__(self, *lancements: Lancement) -> None:
         self.fiches = {l.id: l for l in lancements}
+        self.a_lire: Path | None = None
+
+    def dossier_a_lire(self, _lancement: Lancement) -> Path | None:
+        return self.a_lire
 
     def tous(self) -> list[Lancement]:
         return list(self.fiches.values())
@@ -90,6 +94,19 @@ def test_un_lanceur_inactif_est_relance_par_la_demande(tmp_path: Path) -> None:
     assert sid == "lanceur-1" and peut_attendre
     assert texte.startswith("[Atelier]")  # un message de l'Atelier, jamais pris pour la personne
     assert 'demande="r1"' in texte and "Write" in texte and "lc-1" in texte
+
+
+def test_copier_depuis_le_dossier_de_l_assistant_lui_est_relaye(tmp_path: Path) -> None:
+    store, lanceur = _Store(), _Lanceur(_lancement())
+    dossier = tmp_path / "assistant"
+    dossier.mkdir()
+    (dossier / "page.html").write_text("x", encoding="utf-8")
+    copie = _demande(tmp_path, outil="Bash", arguments={"command": f"cp {(dossier / 'page.html').as_posix()} index.html"})
+    _relais(tmp_path, store, lanceur).demande("attendue", copie)
+    assert store.envois == []  # ce dossier n'est pas le sien : la personne décide
+    lanceur.a_lire = dossier
+    _relais(tmp_path, store, lanceur).demande("attendue", copie)
+    assert [sid for sid, _, _ in store.envois] == ["lanceur-1"]
 
 
 def test_une_demande_n_est_relayee_qu_une_fois_meme_apres_la_veille(tmp_path: Path) -> None:

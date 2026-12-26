@@ -13,11 +13,38 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un panneau à votre largeur** : la poignée entre le fil et le panneau le règle, à la souris ou au clavier, et l'Atelier
+  s'en souvient sur cet appareil. Un bouton l'affiche en pleine largeur. Les gestes de la page tiennent dans la rangée
+  des onglets, pour laisser plus de place à la page.
+- **« Demander un changement » sur la page affichée** : votre message s'ouvre avec la création déjà citée. Ce que vous
+  aviez commencé à écrire reste, et rien ne part sans vous.
+
+- **Un onglet « En cours » dans le panneau** : ce que fait l'agent de la conversation, sans remonter le fil. L'étape et
+  sa durée, son plan, les fichiers qu'il écrit (« Montrer » ouvre une création), vos messages en attente, et les accords
+  à donner. On l'arrête d'ici. Au repos, l'onglet garde le bilan du dernier tour. Il remplace l'onglet « Agents » :
+  l'équipe est en bas. Il n'ouvre jamais le panneau : c'est le bouton « Panneau » qui dit qu'un agent travaille.
+
+- **Télécharger une création depuis le panneau** : un bouton « Télécharger », dans l'onglet et sur la fiche du catalogue,
+  enregistre ses fichiers sur votre poste. Un seul fichier est donné tel quel, plusieurs font une archive. Une
+  application serveur ne se télécharge pas : son code peut être ailleurs dans le projet.
+
+- **Un agent lancé n'annonce plus un accord que personne ne peut donner** : arrêter, classer ou supprimer la conversation
+  d'un agent endormi effaçait sa demande, mais il restait « Attend un accord » pour toujours, sans carte où répondre. Il
+  est maintenant arrêté avec elle, et le dit. Ceux qui étaient déjà bloqués se débloquent au démarrage de l'Atelier.
+- **L'Assistant accorde à ses agents la lecture de son propre dossier** : il préparait un fichier, lançait un agent pour
+  le copier dans un projet, et n'avait pas le droit de l'y autoriser. Il le peut, fichier par fichier, en lecture ;
+  écrire hors du projet, déplacer, ou lire ailleurs reste à la personne. Il voit aussi les demandes endormies.
+
 - **Un seul jeton pour un service et sa page** : quand un connecteur propose une vue servie à sa propre adresse, elle
   reprend le jeton qu'on lui a accordé, au lieu d'en demander une copie sous un autre nom. Un autre port ou une
   authentification par mot de passe garde son secret à part. Si le jeton manque, la page dit où le donner.
   Une proposition déjà en attente dans « À valider » suit la même règle : au démarrage, l'ancienne est écartée et la
   bonne prend sa place. L'accepter suffit, sans retoucher la vue ensuite.
+
+- **Les agents d'un projet, dans la liste et sur sa fiche** : un agent déclaré sur un projet a sa ligne sous lui, avec son
+  icône et ses propres conversations. « + » ouvre une nouvelle conversation avec lui : vous écrivez votre demande, il la
+  reçoit après sa consigne, dans le contexte du projet. Sur la fiche, une carte « Agents » permet aussi de reprendre sa
+  dernière conversation. Ses limites (lancements par jour, pause) restent tenues.
 
 - **Une copie tronquée de l'extension Claude Code ne laisse plus l'Atelier sans `claude`** : volume plein, le démarrage
   reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
@@ -37,7 +64,7 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   agent qui finit sans répondre, qui échoue ou qui n'écrit plus se voit. Les accords attendus sont en tête, avec qui les
   demande et qui peut répondre, et se donnent sur place. Un agent lancé s'arrête et s'ouvre d'ici.
 - **Les paroles d'un sous-agent ne passent plus pour celles de l'agent** : elles s'affichaient dans le fil, et sa
-  consigne comme un message de la personne. Elles se lisent maintenant dans son propre fil, depuis l'onglet « Agents ».
+  consigne comme un message de la personne. Elles se lisent maintenant dans son propre fil, depuis l'onglet « En cours ».
 
 - **Une longue conversation n'arrête plus l'Atelier** : la page redemandait un fil de 60 Mo, relu en entier à chaque
   fois ; tout le service se figeait plusieurs secondes, jusqu'à être relancé en plein travail. Le fil part maintenant

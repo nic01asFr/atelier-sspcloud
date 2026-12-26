@@ -93,6 +93,8 @@ export function createState() {
     // La page des profils d'outils : formulaire en cours, travail, erreur, indisponibilité.
     profilsOutils: { edition: null, erreur: "", travail: "", indisponible: "" },
     piloteOverview: null,
+    // Les agents déclarés sur un projet (`GET /v1/agent/declares`) ; `null` tant qu'on ne les a pas lus.
+    agentsDeclares: null,
     selectedAgentId: null,
     // Les gardiens, un agent chacun (`GET /v1/gardiens`), et toutes les
     // tâches automatiques dans une liste (`GET /v1/automates`).
@@ -372,6 +374,10 @@ export function setMcpOverview(state, overview) {
 
 export function setPiloteOverview(state, overview) {
   state.piloteOverview = overview;
+}
+
+export function setAgentsDeclares(state, agents) {
+  state.agentsDeclares = Array.isArray(agents) ? agents : null;
 }
 
 export function setSelectedAgentId(state, id) {

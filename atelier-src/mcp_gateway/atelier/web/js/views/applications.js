@@ -9,7 +9,7 @@
  * `artifacts/<nom>/` et une adresse : autonome (des fichiers, en bac à sable)
  * ou serveur (un processus, déclaré par son `artefact.json`). Pour chacun :
  * son mode, son état, son auteur, et les gestes — Ouvrir, Démarrer ou
- * Arrêter, Journal, Copier l'URL.
+ * Arrêter, Télécharger (une page autonome), Journal, Copier l'URL.
  *
  * Tout ce qui vient d'une application ou d'un manifeste (nom, titre, raison
  * d'un échec, journal) est posé en `textContent`, jamais en HTML : un journal
@@ -20,6 +20,8 @@
  * l'Atelier qui renvoie vers l'hôte des applications, avec un code d'usage
  * unique. Sans hôte des applications déclaré, le lien est grisé.
  */
+
+import { enregistrerSurLePoste } from "../ui/telechargement.js";
 
 const LIBELLES = {
   pret: "prête",
@@ -127,7 +129,7 @@ function bouton(libelle, action, { desactive = false, titre = "" } = {}) {
  * `GET /v1/apps?slug=` le rend (plus l'adresse des artefacts). `titre` remplace
  * « Créations du projet » : l'Assistant liste les créations de plusieurs projets.
  * `actions` : `{ demarrer(nom), arreter(nom), journal(nom), copier(texte),
- * recharger() }`, des promesses ; injectées pour que le panneau se teste
+ * telecharger(nom)?, recharger() }`, des promesses ; injectées pour que le panneau se teste
  * sans réseau. Tant qu'une fiche est en transition, `recharger` est rappelé
  * à intervalle court (voir `suivreLesTransitions`).
  */
@@ -213,6 +215,11 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
     // Un geste qui échoue le dit sur la fiche, sans la redessiner : le bouton se rend.
     let alerte = null;
     const dire = (message) => {
+      if (!message) {
+        alerte?.remove();
+        alerte = null;
+        return;
+      }
       if (!alerte) {
         alerte = el("div", "apps-erreur", "");
         alerte.setAttribute("role", "alert");
@@ -221,6 +228,23 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
       alerte.textContent = message;
     };
 
+    // Une application serveur n'a pas ce geste : son code peut être ailleurs dans le projet.
+    if (actions.telecharger && f.mode !== "serveur" && !invalide) {
+      gestes.appendChild(
+        bouton("Télécharger", async (b) => {
+          b.setAttribute("disabled", "");
+          b.textContent = "Préparation…";
+          try {
+            await actions.telecharger(f.nom);
+            dire("");
+          } catch (err) {
+            dire(`Téléchargement impossible : ${err?.message || err}`);
+          }
+          b.textContent = "Télécharger";
+          b.removeAttribute("disabled");
+        }, { titre: "Enregistrer ses fichiers sur ce poste" }),
+      );
+    }
     if (f.mode === "serveur" && !invalide) {
       const tourne = ["pret", "demarrage", "redemarrage"].includes(f.etat);
       gestes.appendChild(
@@ -290,6 +314,7 @@ export async function chargerPanneauApplications(conteneur, slug, api) {
       demarrer: (nom) => api.startApp(slug, nom),
       arreter: (nom) => api.stopApp(slug, nom),
       journal: (nom) => api.appJournal(slug, nom, 200),
+      telecharger: async (nom) => enregistrerSurLePoste(await api.telechargerApp(slug, nom)),
       copier: (texte) => (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.resolve()),
       recharger,
     },

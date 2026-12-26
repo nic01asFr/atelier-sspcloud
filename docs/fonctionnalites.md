@@ -121,6 +121,20 @@ conversation s'ouvre dans l'interface, dans VS Code et au terminal, avec les mê
 - Le bouton « Échanges » paraît quand la conversation a des fils wikichat ouverts avec d'autres
   agents.
 
+**Les agents déclarés d'un projet.** Un agent dédié à un projet (vue Agents, `atelier_agent_creer`) a sa ligne sous ce
+projet, avec l'icône d'agent ; ses conversations sont dedans, pas avec celles du projet, et la fiche porte une carte
+« Agents ». Deux contextes s'emboîtent : le projet (son dossier, son `CLAUDE.md`, son mode, ses connecteurs), puis
+l'agent (sa consigne, ses outils, son modèle, sa durée). Pour lui parler :
+
+- *une nouvelle conversation* (« + ») : la demande s'ajoute après sa consigne, sans la remplacer ; vide, il fait sa
+  mission habituelle. L'aperçu montre tout ce qu'il recevra. Ses demandes d'autorisation reviennent à la personne. Son
+  budget (par jour, pause entre deux) vaut ici aussi ;
+- *suivre une conversation* : l'ouvrir et y écrire, comme toute autre, sans compter dans son budget.
+
+Une conversation est à un agent quand sa fiche dit `lance_par` = `agent:<id>`. Un agent retiré garde sa ligne tant qu'il
+lui reste des conversations. Route : `GET /v1/agent/declares`. Code : `agents_lancement.py`,
+`web/js/ui/agents-du-projet.js`, `web/js/controllers/agents-du-projet.js`.
+
 **Modes de travail.** Une seule liste, identique sur toutes les surfaces :
 
 | Mode (CLI) | Libellé | Effet |
@@ -263,7 +277,9 @@ avec « Oui ». Un « fait » annoncé sans carte est marqué « non vérifié �
   elles sont refusées sans bruit) ; elles apparaissent dans `en_attente` de `atelier_lancements`,
   et le lanceur répond par `atelier_decider` — **sans avoir à aller les chercher** : si le lanceur est un agent (conversation), la demande lui est envoyée comme message de l'Atelier (`relais_au_lanceur.py`) ; inactif, il est **relancé** par ce message ; occupé, il la voit par `atelier_suivre` ou, après 20 s sans réponse, le message est mis en file. Une demande n'est relayée qu'une fois (au plus 30 messages par lancement), et ce qui sort du périmètre ou toute question à la personne attend la personne. Le lanceur est aussi prévenu de la **fin** de l'agent lancé s'il est inactif. L'agent lancé reçoit, après sa tâche, une note de l'Atelier qui dit jusqu'où son lanceur répond (lire et écrire dans sa copie, commandes simples ; pas de code en ligne, de réseau ni d'installation) et comment lui parler. L'agent lancé peut **interroger son lanceur sans bloquer** par `atelier_demander_au_lanceur(question)` : la question part comme message, la réponse arrive par `atelier_envoyer`, qui relance l'agent lancé (un agent supervisé peut toujours attendre son lanceur). Sans cela, une demande restée sans lanceur disponible attendait la personne — sans « Oui » à chaque fois dans le périmètre : la personne a consenti en validant l'aperçu du lancement supervisé (seule exception à « l'Assistant n'accepte jamais seul » ; une règle « toujours » et tout ce qui sort du périmètre restent à la personne). Le périmètre est tenu par l'Atelier
   (`perimetre_du_lanceur.py`) : lire et écrire dans le projet, commandes locales courantes,
-  `git` de lecture et de commit. Tout le reste — réseau, clés, `.git`, envoi, installation de
+  `git` de lecture et de commit. Quand le lanceur est l'Assistant, il peut aussi autoriser la lecture ou la copie d'un
+  fichier du dossier de sa propre conversation (`cp`, `cat`, Read ; jamais `mv`, un dossier entier ni un nom caché).
+  Tout le reste — réseau, clés, `.git`, envoi, installation de
   dépendances, autres outils — reste à la personne (le lanceur peut toujours le *refuser*), qui le voit dans l'Atelier. Sans `branche`,
   l'aperçu avertit que l'agent modifie directement le projet.
 - Il peut refuser une proposition de « À valider », jamais l'accepter.
@@ -492,8 +508,15 @@ ne s'exécute dans l'origine de l'Atelier.
 *Un agent code* : `atelier_artefact_creer(nom, mode?)`, `atelier_artefact_verifier`,
 `_demarrer`, `_arreter`, `_journal`, `atelier_artefacts` ; sans MCP, `~/work/bin/atelier-app`.
 Il n'agit pas sur la création d'une autre conversation (`forcer` sur demande). *La personne* :
-dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Démarrer,
-Arrêter, Journal, Copier l'URL).
+dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Télécharger,
+Démarrer, Arrêter, Journal, Copier l'URL).
+
+**Télécharger** : sur la fiche du catalogue et dans l'onglet, pour une création autonome. Un seul
+fichier est donné tel quel, au nom de la création ; plusieurs font une archive `.zip`. Ce sont les
+fichiers d'origine, sans les noms cachés, `node_modules`, `artefact.json` ni les liens symboliques.
+Une application serveur ne se télécharge pas : son code peut être ailleurs dans le projet. Une page
+qui lit ses données par script peut ne pas s'afficher en entier une fois ouverte depuis le disque.
+Route : `GET /v1/apps/{projet}/{nom}/telecharger`, toujours en pièce jointe.
 
 **Codes de passage et portée.** Les deux origines ne partagent aucun cookie. Pour ouvrir une
 création, l'Atelier émet un **code** d'usage unique (60 s pour la personne), lié à une **portée**,
@@ -516,7 +539,8 @@ fait) : `acces` vaut `proprietaire` seulement. Sans hôte des applications décl
 grisé.
 
 **Code** : `atelier/artifacts.py`, `artefacts_servis.py`, `outils_conversation.py`, `apps/`
-(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`),
+(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`,
+`telechargement.py`),
 `bin/atelier-app` ; `web/js/views/applications.js`.
 **Doc** : [`atelier-applications.md`](atelier-applications.md),
 [`atelier-hebergement.md`](atelier-hebergement.md).
@@ -553,14 +577,25 @@ redessine). Une vue est épinglée à la conversation (`~/work/panneau/<conversa
 - Un flux vivant (bureau, navigateur) ne s'ouvre que sur un geste ou un événement de navigation,
   n'est jamais épinglé, et s'arrête quand son onglet est masqué.
 
-**L'onglet « Agents »** : présent dès que la conversation fait travailler d'autres agents, sous-agents
-de Claude Code ou agents lancés (`atelier_lancer_agent`). Il n'ouvre jamais le panneau seul : un accord
-attendu met un signal sur le bouton. En tête, les accords attendus ; en dessous, l'équipe. La règle de
-qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
+**La disposition** : la poignée du panneau règle sa largeur (souris, doigt, ou flèches ; Entrée ou un double
+clic rend celle d'origine), retenue sur l'appareil. « Pleine largeur » couvre le fil sans le déplacer. Les
+gestes de la page sont des icônes dans la rangée des onglets ; ils passent dessous quand le panneau est étroit.
+« Demander un changement » cite la création dans le message, sans l'envoyer ; il n'existe pas pour un service
+ni pour le navigateur de l'agent.
+
+**L'onglet « En cours »** : l'agent de la conversation, dès son premier tour. En tête, l'étape, la durée et
+« Arrêter » ; puis les accords attendus, le plan, les fichiers écrits, les messages en attente ; en bas,
+l'équipe : sous-agents de Claude Code et agents lancés (`atelier_lancer_agent`). Au repos, le bilan du
+dernier tour. Il n'ouvre jamais le panneau seul : le bouton dit « en cours », et un accord attendu y met
+un signal. Un fichier écrit par une commande du terminal n'y figure pas : seuls les outils d'écriture se
+lisent dans le fil. La règle de qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
+Une demande endormie y reste et se répond de là ; si elle disparaît (conversation arrêtée, supprimée, demande
+classée), l'agent lancé est arrêté avec elle au lieu d'attendre sans fin.
 Un sous-agent de Claude Code ne s'arrête pas d'ici : il faut passer par l'agent qui l'a appelé.
 Routes : `GET /v1/sessions/{id}/equipe` et `…/equipe/{agent}/fil`.
 
-**Code** : `atelier/panneau.py`, `web/js/views/panneau.js` ; pour « Agents », `atelier/equipe.py`,
+**Code** : `atelier/panneau.py`, `web/js/views/panneau.js`, `web/js/controllers/largeur-panneau.js` ; pour « En cours »,
+`web/js/ui/lecture-du-tour.js`, `web/js/views/tour.js`, et pour l'équipe `atelier/equipe.py`,
 `web/js/views/equipe.js`. **Doc** : [`vision/panneau.md`](vision/panneau.md).
 
 ### 7.3 Bureaux relayés (QGIS, Blender, n8n)

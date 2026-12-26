@@ -231,3 +231,96 @@ def test_un_fil_qui_n_a_pas_bouge_n_est_pas_relu(banc: Banc, monkeypatch: pytest
     premiere = banc.equipe()
     monkeypatch.setattr(equipe, "_lire_le_fil", lambda _chemin: pytest.fail("relu sans raison"))
     assert banc.equipe() == premiere
+
+
+# ── Une demande qui disparaît n'attend plus personne ─────────────────────────
+
+
+def _endormi(banc: Banc, **champs: Any) -> Lancement:
+    """Un agent lancé qui dort sur une demande, comme après dix minutes sans réponse."""
+    lancement = banc.lance(etat="en_attente", attend="r1", **champs)
+    demande = Demande(request_id="r1", session_id=lancement.conversation, outil="Bash", arguments={"command": "curl x"})
+    banc.store.harness.decisions.deposer_en_veille(demande)
+    rec = banc.store.get(lancement.conversation)
+    rec.en_attente_de = "r1"
+    banc.store.save(rec)
+    return lancement
+
+
+def test_un_agent_endormi_montre_sa_demande(banc: Banc) -> None:
+    lancement = _endormi(banc)
+    rendu = banc.equipe()
+    assert [(d["request_id"], d["de"], d["repond"]) for d in rendu["demandes"]] == [("r1", lancement.id, "personne")]
+    assert rendu["membres"][0]["etat"] == "attend"
+
+
+def test_arreter_la_conversation_d_un_agent_endormi_arrete_son_lancement(banc: Banc) -> None:
+    """Le 24/12 : la demande partait, le lancement restait « en attente » sans rien à accorder."""
+    lancement = _endormi(banc)
+    banc.store.interrompre(lancement.conversation)
+    lu = banc.app.state.lancements.lire(lancement.id)
+    assert (lu.etat, lu.attend, lu.erreur) == ("arrete", "", "arrêté avec sa conversation")
+    assert lu.fini_le
+    rendu = banc.equipe()
+    assert (rendu["demandes"], rendu["membres"][0]["etat"]) == ([], "arrete")
+
+
+def test_supprimer_la_conversation_d_un_agent_endormi_arrete_son_lancement(banc: Banc) -> None:
+    lancement = _endormi(banc)
+    banc.store.delete(lancement.conversation)
+    assert banc.app.state.lancements.lire(lancement.id).etat == "arrete"
+
+
+def test_classer_la_demande_d_un_agent_endormi_arrete_son_lancement(banc: Banc) -> None:
+    lancement = _endormi(banc)
+    r = banc.client.post("/v1/decisions/r1", json={"decision": "deny", "reprendre": False}, headers=banc.entetes)
+    assert r.status_code == 200, r.text
+    lu = banc.app.state.lancements.lire(lancement.id)
+    assert (lu.etat, lu.erreur) == ("arrete", "sa demande a été classée sans réponse")
+    assert banc.store.get(lancement.conversation).en_attente_de == ""
+
+
+def test_classer_une_autre_demande_ne_touche_pas_l_agent_endormi(banc: Banc) -> None:
+    lancement = _endormi(banc)
+    vieille = Demande(request_id="r0", session_id=lancement.conversation, outil="Bash", arguments={"command": "ls"})
+    banc.store.harness.decisions.deposer_en_veille(vieille)
+    r = banc.client.post("/v1/decisions/r0", json={"decision": "deny", "reprendre": False}, headers=banc.entetes)
+    assert r.status_code == 200, r.text
+    assert banc.app.state.lancements.lire(lancement.id).etat == "en_attente"
+    assert banc.store.get(lancement.conversation).en_attente_de == "r1"
+
+
+def test_interrompre_un_agent_qui_travaille_ne_passe_pas_par_la(banc: Banc) -> None:
+    lancement = banc.lance()
+    banc.store.interrompre(lancement.conversation)
+    assert banc.app.state.lancements.lire(lancement.id).etat == "en_cours"
+
+
+def test_le_lanceur_voit_aussi_une_demande_endormie(banc: Banc) -> None:
+    lancement = _endormi(banc)
+    (vue,) = banc.app.state.lancements.demandes_en_attente(lancement)
+    assert (vue["demande"], vue["au_lanceur"]) == ("r1", False)
+
+
+def test_l_assistant_accorde_la_lecture_de_son_propre_dossier(banc: Banc) -> None:
+    lancement = banc.lance()
+    page = Path(banc.rec.cwd) / "page.html"
+    page.write_text("x", encoding="utf-8")
+    ailleurs = Path(banc.store.get(lancement.conversation).cwd) / "page.html"
+    ailleurs.write_text("x", encoding="utf-8")
+    banc.demande(lancement.conversation, "r1", arguments={"command": f"cp {page.as_posix()} index.html"})
+    banc.demande(lancement.conversation, "r2", arguments={"command": f"cp {ailleurs.as_posix()} index.html"})
+    assert {d["request_id"]: d["repond"] for d in banc.equipe()["demandes"]} == {"r1": "pilote", "r2": "personne"}
+    vues = banc.app.state.lancements.demandes_en_attente(lancement)
+    assert {v["demande"]: v["au_lanceur"] for v in vues} == {"r1": True, "r2": False}
+
+
+def test_le_dossier_a_lire_est_celui_de_l_assistant_qui_a_lance_et_lui_seul(banc: Banc) -> None:
+    lanceur = banc.app.state.lancements
+    lancement = banc.lance()
+    assert banc.store.dossier_du_lanceur(lancement.conversation) == Path(banc.rec.cwd)
+    assert banc.store.dossier_du_lanceur(banc.rec.session_id) is None
+    (Path(banc.app.state.settings.projects_dir) / "demo").mkdir(parents=True, exist_ok=True)
+    code = banc.store.create(slug="demo", kind="code")
+    autre = banc.lance("lc-20261224-00000002", origine=f"conversation:{code.session_id}")
+    assert lanceur.dossier_a_lire(autre) is None

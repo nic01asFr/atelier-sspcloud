@@ -7,6 +7,8 @@ et c'est l'Atelier qui l'applique, pas une consigne.
 
 Dans le périmètre (le lanceur peut accepter) : lire et écrire **dans le dossier
 du projet** (et lire, sans écrire, les bilans d'arrêt de l'Atelier), et lancer des commandes locales courantes sur ses fichiers.
+Un Assistant peut aussi faire lire ou copier un fichier de **son propre dossier** de conversation : il l'a écrit, et il
+pourrait en recopier le contenu dans sa consigne (`_fichier_du_lanceur`).
 Hors périmètre (reste à la personne) : tout ce qui sort du projet, touche aux
 clés (`.secrets`), au dépôt (`.git`), au réseau, aux envois (`git push`), aux
 suppressions récursives, ou passe par un autre outil (Onyxia, wikichat, web).
@@ -86,6 +88,10 @@ _CODE_EN_LIGNE = {
     "python3": {"-c"},
     "node": {"-e", "-p", "--eval", "--print"},
 }
+# Ce qui lit un fichier sans pouvoir l'écrire ni le déplacer, et les options de `cp` qui ne changent
+# ni la destination ni la nature de la copie (`-t` la déplace, `-s` et `-l` posent un lien).
+LECTEURS = frozenset({"cat", "head", "tail", "wc", "grep", "diff", "stat", "file"})
+OPTIONS_DE_CP = frozenset({"-f", "-n", "-p", "-v"})
 _ACTIONS_DE_FIND = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
 
 
@@ -132,6 +138,36 @@ def _dans_les_arrets(chemin: str, racine: Path) -> bool:
     except OSError:
         return False
     return base in reel.parents
+
+
+def _fichier_du_lanceur(chemin: str, dossier: Path | None) -> bool:
+    """Un fichier existant du dossier de la conversation qui a lancé, liens et `..` suivis.
+
+    Fichier par fichier : ni dossier entier, ni joker, ni nom caché (`.claude`
+    porte les réglages de la conversation).
+    """
+    if dossier is None or "\x00" in chemin or not os.path.isabs(chemin):
+        return False
+    try:
+        reel = Path(chemin).resolve()
+        base = dossier.resolve()
+        relatif = reel.relative_to(base).parts
+        return bool(relatif) and not any(p.startswith(".") for p in relatif) and reel.is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _mots_lus(mots: list[str]) -> set[int]:
+    """Les rangs des mots que la commande ne fait que lire ; vide si l'on n'en est pas sûr."""
+    rangs = [i for i, m in enumerate(mots) if i and not m.startswith("-")]
+    if mots[0] in LECTEURS:
+        return {i for i in rangs if not mots[i - 1].endswith((">", "<"))}
+    if any(">" in m or "<" in m for m in mots):
+        return set()  # une redirection cacherait lequel est la destination
+    options = {m for m in mots[1:] if m.startswith("-")}
+    if mots[0] == "cp" and options <= OPTIONS_DE_CP and len(rangs) > 1:
+        return set(rangs[:-1])  # le dernier est la destination
+    return set()
 
 
 def _mot_local(mot: str, racine: Path) -> str | None:
@@ -193,7 +229,7 @@ def _synchronisation_du_clone(mots: list[str]) -> bool:
     return False
 
 
-def _commande_locale(commande: str, racine: Path) -> str | None:
+def _commande_locale(commande: str, racine: Path, du_lanceur: Path | None = None) -> str | None:
     """None si la commande est locale ; sinon, pourquoi elle remonte à la personne."""
     commande = _RECHERCHE_DE_PROGRAMMES.sub(" which ", commande)
     if MOTIFS_INTERDITS.search(commande) or _SUBSTITUTION.search(commande):
@@ -230,11 +266,14 @@ def _commande_locale(commande: str, racine: Path) -> str | None:
             return "find lance une autre commande ou supprime"
         if _CODE_EN_LIGNE.get(programme, set()) & set(mots[1:]):
             return f"{programme} exécute du code écrit dans la commande"
-        suite = iter(mots[1:])
-        for mot in suite:
+        lus = _mots_lus(mots)
+        suite = enumerate(mots[1:], 1)
+        for rang, mot in suite:
+            if rang in lus and _fichier_du_lanceur(mot, du_lanceur):
+                continue
             redirection = _REDIRECTION.match(mot)
             if redirection:
-                mot = redirection.group(1) or next(suite, "")
+                mot = redirection.group(1) or next(suite, (0, ""))[1]
                 if not mot:
                     return "redirection sans cible"
                 if mot.startswith("-"):
@@ -245,8 +284,11 @@ def _commande_locale(commande: str, racine: Path) -> str | None:
     return None
 
 
-def hors_perimetre(demande: Demande, racine: Path) -> str | None:
+def hors_perimetre(demande: Demande, racine: Path, du_lanceur: Path | None = None) -> str | None:
     """None si le lanceur peut autoriser cette demande ; sinon la raison, en une phrase.
+
+    `du_lanceur` : le dossier de la conversation de l'Assistant qui a lancé,
+    dont il peut faire lire les fichiers ; `None` pour tout autre lanceur.
 
     Une question posée à la personne (`AskUserQuestion`) n'est jamais au
     lanceur : elle lui est adressée.
@@ -261,13 +303,15 @@ def hors_perimetre(demande: Demande, racine: Path) -> str | None:
                 continue
             if outil in OUTILS_DE_LECTURE and _dans_les_arrets(chemin, racine):
                 continue
+            if outil == "Read" and _fichier_du_lanceur(chemin, du_lanceur):
+                continue
             return f"chemin hors du projet ou réservé : {chemin}"
         return None
     if outil == "Bash":
         commande = str(demande.arguments.get("command") or "")
         if not commande.strip():
             return "commande vide"
-        return _commande_locale(commande, racine)
+        return _commande_locale(commande, racine, du_lanceur)
     return f"l'outil {outil} n'est pas du périmètre du lanceur"
 
 

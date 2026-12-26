@@ -209,6 +209,22 @@ export function createComposerInputController(ctx) {
     }
   }
 
+  /**
+   * Prépare le message sans l'envoyer : ce qui est déjà écrit reste, `texte`
+   * vient à la suite (une seule fois), et le curseur attend après lui.
+   */
+  function preparer(texte) {
+    const input = $("composer-input");
+    if (!input) return;
+    const deja = input.value.trimEnd();
+    if (!deja.includes(texte.trimEnd())) {
+      input.value = deja ? `${deja}\n\n${texte}` : texte;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
   function bind() {
     const input = $("composer-input");
     grow = bindAutoGrowTextarea(input, { maxHeight: MAX_TEXTAREA_PX });
@@ -326,5 +342,7 @@ export function createComposerInputController(ctx) {
     appliquerModele,
     choisirLeMode,
     retenirLeModeDuProjet,
+    arreterLeTour: onStop,
+    preparer,
   };
 }
