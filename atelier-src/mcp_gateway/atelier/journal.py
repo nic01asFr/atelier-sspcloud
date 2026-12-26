@@ -44,6 +44,10 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _COMMANDE = re.compile(r"<command-name>\s*([^<]*?)\s*</command-name>")
 
 
+# Ce que le CLI écrit dans le fil quand on l'arrête : un repère, pas une parole de la personne.
+REPERE_D_ARRET = "[Request interrupted by user"
+
+
 def texte_dune_entree(entree: dict[str, Any]) -> str:
     """Ce qui a été dit, quelle que soit la forme du contenu."""
     contenu = (entree.get("message") or {}).get("content")
@@ -432,6 +436,7 @@ def paroles_humaines(entrees: list[dict[str, Any]]) -> int:
             isinstance(b, dict) and b.get("type") == "tool_result" for b in contenu
         ):
             continue
-        if normaliser(texte_dune_entree(e)):
+        texte = normaliser(texte_dune_entree(e))
+        if texte and not texte.startswith(REPERE_D_ARRET):
             n += 1
     return n

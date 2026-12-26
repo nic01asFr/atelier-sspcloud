@@ -142,7 +142,8 @@ async def lire_json(url: str, delai_s: float = DELAI_HTTP_S) -> Any:
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=delai_s) as client:
+        # En clair, charger les certificats ne sert à rien et arrête la boucle du service.
+        async with httpx.AsyncClient(timeout=delai_s, verify=not url.startswith("http://")) as client:
             reponse = await client.get(url)
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         raise Absent(type(exc).__name__) from None

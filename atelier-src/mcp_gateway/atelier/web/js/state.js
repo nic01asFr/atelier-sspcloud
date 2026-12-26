@@ -14,10 +14,6 @@ const KEY_EXPANDED = "atelier.expandedSlugs";
 // Le champ garde son nom pour ne pas changer les cent appels qui le passent.
 export const SESSION_OUVERTE = "session";
 
-function turnsKey(sessionId) {
-  return `atelier.turns.${sessionId}`;
-}
-
 /** La clé laissée par une version précédente de l'interface, s'il en reste une. */
 export function lireAncienneCle() {
   try {
@@ -46,21 +42,6 @@ export function loadExpandedSlugs() {
 
 export function saveExpandedSlugs(slugs) {
   localStorage.setItem(KEY_EXPANDED, JSON.stringify(slugs));
-}
-
-export function loadTurns(sessionId) {
-  if (!sessionId) return [];
-  try {
-    const raw = sessionStorage.getItem(turnsKey(sessionId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveTurns(sessionId, messages) {
-  if (!sessionId) return;
-  sessionStorage.setItem(turnsKey(sessionId), JSON.stringify(messages));
 }
 
 /** Vues shell Atelier — alignées avec atelier-wikichat-alignment.md */
@@ -94,6 +75,12 @@ export function createState() {
     // pas encore parti. On le garde ici pour le montrer, et pour pouvoir le
     // retirer tant qu'il n'a pas quitté la file.
     enFile: [],
+    // Le fil affiché, tel qu'on l'a lu : d'où le suivre en direct (`poserLeFil`).
+    fil: null,
+    // La conversation dont on vient de demander l'arrêt, jusqu'à ce qu'il soit fait.
+    arretDemande: null,
+    // Les demandes tranchées ici, avant que le service l'ait confirmé.
+    tranchees: {},
     // Ce que la page Connecteurs est en train de faire. Ajouter un service
     // suppose de le joindre et de lui demander ses outils : c'est long, et
     // rien ne le disait — on ne savait pas s'il était analysé ou ignoré.
@@ -244,6 +231,22 @@ export function setError(state, msg) {
 
 export function setBusy(state, busy) {
   state.busy = !!busy;
+  if (!busy) state.arretDemande = null;
+  state.sessions = accorderLaFiche(state, state.sessions);
+}
+
+/**
+ * La conversation affichée est suivie en direct : son flux dit si l'agent y
+ * travaille, et le dit avant la liste, relue de temps en temps. La liste s'y
+ * accorde, pour que le bouton, l'arbre et l'en-tête ne se contredisent pas.
+ */
+function accorderLaFiche(state, sessions) {
+  const suivie = state.fil?.sessionId;
+  if (!suivie || suivie !== state.sessionId) return sessions;
+  return (sessions || []).map((s) => {
+    if (s.session_id !== suivie || (s.state === "running") === !!state.busy) return s;
+    return { ...s, state: state.busy ? "running" : "idle" };
+  });
 }
 
 export function setMcpOverlayBusy(state, busy) {
@@ -356,7 +359,7 @@ export function setProjects(state, projects) {
 }
 
 export function setSessions(state, sessions) {
-  state.sessions = sessions || [];
+  state.sessions = accorderLaFiche(state, sessions || []);
 }
 
 export function setMcpServers(state, servers) {
@@ -588,6 +591,8 @@ export function setSessionId(state, id) {
     // file de l'une ne s'affiche pas dans l'autre.
     state.busy = false;
     state.enFile = [];
+    state.fil = null;
+    state.arretDemande = null;
   }
 }
 
@@ -651,27 +656,71 @@ export function setMcpTravail(state, quoi) {
   state.mcpTravail = quoi || "";
 }
 
-export function setEnFile(state, messages) {
-  state.enFile = messages || [];
+/**
+ * Pose un fil lu du service (`lireLeFil`), et d'où le suivre en direct.
+ *
+ * `state.fil` change d'identité à chaque lecture : c'est ce qui fait rebrancher
+ * le flux au bon endroit (`controllers/chat.js`, `observer`).
+ */
+export function poserLeFil(state, sessionId, lu = {}) {
+  state.fil = {
+    sessionId,
+    curseur: lu.curseur ?? null,
+    reluJusqua: lu.reluJusqua || 0,
+    lignes: lu.lignes || new Set(),
+    flux: lu.flux || null,
+  };
+  setMessages(state, lu.messages || []);
+  // Un message que cet onglet vient d'écrire et que le service n'a pas encore
+  // nommé reste montré, sauf s'il a justement ouvert le tour qu'on relit.
+  const provisoires = (state.enFile || []).filter((m) => !m.id && m.envoi !== lu.ouvert?.envoi);
+  state.enFile = [...(lu.enFile || []), ...provisoires];
+  setBusy(state, !!lu.flux);
 }
 
-export function ajouterEnFile(state, message) {
-  state.enFile = [...(state.enFile || []), message];
+/** Le fil d'une conversation qu'on ouvre n'est pas encore lu : rien à montrer, rien à suivre. */
+export function viderLeFil(state) {
+  state.fil = null;
+  state.messages = [];
+  state.enFile = [];
+  state.busy = false;
+  state.arretDemande = null;
 }
 
 /**
- * Retire de la file le message qui vient de partir.
- *
- * Le service annonce son départ par son texte, non par son identifiant : ce
- * qu'il écrit dans le tour, c'est le texte. On retire donc le premier qui
- * correspond — l'ordre de la file est celui du départ.
+ * Un message attend dans le tour en cours. Écrit ici, il se montre aussitôt,
+ * sans `id` ; le service le nomme ensuite, par sa réponse ou par le flux.
  */
-export function retirerDeLaFile(state, texte) {
-  const rang = (state.enFile || []).findIndex((m) => m.texte === texte);
+export function noterEnFile(state, { id = "", texte = "", envoi = "", attachments = [] }) {
+  const file = state.enFile || [];
+  if (id && file.some((m) => m.id === id)) return;
+  const rang = id ? file.findIndex((m) => !m.id && m.texte === texte) : -1;
+  if (rang >= 0) {
+    state.enFile = file.map((m, i) => (i === rang ? { ...m, id } : m));
+    return;
+  }
+  state.enFile = [...file, { id, texte, envoi, attachments }];
+}
+
+/** Le service a nommé le message écrit ici, s'il attend encore. */
+export function nommerEnFile(state, envoi, id) {
+  const file = state.enFile || [];
+  if (!file.some((m) => m.envoi === envoi && !m.id)) return;
+  state.enFile = file.some((m) => m.id === id)
+    ? file.filter((m) => m.id || m.envoi !== envoi)
+    : file.map((m) => (m.envoi === envoi ? { ...m, id } : m));
+}
+
+/** Retire de la file le message qui vient de partir, et le rend s'il y était. */
+export function retirerDeLaFile(state, { id = "", envoi = "", texte = "" }) {
+  const file = state.enFile || [];
+  const trouver = (test) => file.findIndex(test);
+  let rang = id ? trouver((m) => m.id === id) : -1;
+  if (rang < 0 && envoi) rang = trouver((m) => m.envoi === envoi);
+  if (rang < 0) rang = trouver((m) => !m.id && m.texte === texte);
   if (rang < 0) return null;
-  const parti = state.enFile[rang];
-  state.enFile = state.enFile.filter((_, i) => i !== rang);
-  return parti;
+  state.enFile = file.filter((_, i) => i !== rang);
+  return file[rang];
 }
 
 export function retirerDeLaFileParId(state, id) {
@@ -696,6 +745,20 @@ export function ensureExpanded(state, slug) {
 
 export function appendMessage(state, msg) {
   state.messages = [...state.messages, msg];
+}
+
+/** Un mot de la personne entre dans le fil, avec le rang qui permettra de le corriger. */
+export function ajouterParole(state, { text, attachments = [], envoi = "" }) {
+  const rangs = state.messages.filter((m) => m.role === "user").map((m) => m.rang);
+  const connu = rangs.every((r) => typeof r === "number");
+  appendMessage(state, {
+    role: "user",
+    text: text || "Fichiers joints",
+    horodatage: new Date().toISOString(),
+    ...(connu ? { rang: rangs.length ? Math.max(...rangs) + 1 : 0 } : {}),
+    ...(attachments.length ? { attachments: attachments.map((a) => ({ ...a })) } : {}),
+    ...(envoi ? { envoi } : {}),
+  });
 }
 
 export function updateLastAssistant(state, payload) {
@@ -730,16 +793,12 @@ export function updateLastAssistant(state, payload) {
   state.messages = msgs;
 }
 
+/** La réponse en cours est finie. Restée vide (deux messages lus d'un coup, un arrêt), elle se retire. */
 export function finalizeAssistant(state) {
   const maintenant = new Date().toISOString();
-  state.messages = state.messages.map((m) =>
-    m.streaming ? { ...m, streaming: false, horodatage: m.horodatage || maintenant } : m
-  );
-}
-
-export function persistUserTurns(state) {
-  const users = state.messages.filter((m) => m.role === "user");
-  saveTurns(state.sessionId, users);
+  state.messages = state.messages
+    .filter((m) => !m.streaming || !!m.text || !!m.blocks?.length)
+    .map((m) => (m.streaming ? { ...m, streaming: false, horodatage: maintenant } : m));
 }
 
 export function sessionsForSlug(state, slug) {

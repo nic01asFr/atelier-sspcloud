@@ -373,7 +373,11 @@ async def lire_fils(settings: Any, sessions: list[str], statut: str = "ouvert") 
     statut = statut if statut in ("ouvert", "clos", "tous") else "ouvert"
     base = wikichat_http_origin(settings)
     try:
-        async with httpx.AsyncClient(timeout=3.0, trust_env=False) as client:
+        # En clair, aucun certificat à vérifier. Les charger prenait jusqu'à deux
+        # secondes, dans la boucle du service : à chaque conversation ouverte,
+        # tout s'arrêtait, flux en direct compris.
+        chiffre = not base.startswith("http://")
+        async with httpx.AsyncClient(timeout=3.0, trust_env=False, verify=chiffre) as client:
             for sid in sessions:
                 r = await client.get(f"{base}/api/fils", params={"session": sid, "statut": statut})
                 if r.status_code == 404:

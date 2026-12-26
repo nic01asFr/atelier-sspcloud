@@ -9,11 +9,7 @@
 import { egal, verifier, bilan } from "./verifier.mjs";
 
 import { messagesFromTranscript } from "../../mcp_gateway/atelier/web/js/api.js";
-import {
-  creerMemoireDuFil,
-  recevoirDeLEnvoi,
-  recevoirDuDirect,
-} from "../../mcp_gateway/atelier/web/js/controllers/chat.js";
+import { creerSuivi, recevoir } from "../../mcp_gateway/atelier/web/js/controllers/chat.js";
 
 const MSG = "L’agent s’est mis en veille";
 
@@ -26,6 +22,8 @@ function scene() {
   };
   return { state, ctx };
 }
+
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ sessions: [] }) });
 
 const demande = {
   request_id: "rq1",
@@ -51,15 +49,13 @@ function veille(extra = {}) {
 
 {
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  state.busy = true;
-  state.messages.push({ role: "assistant", text: "", blocks: [], streaming: true });
-  const stream = { blocs: [], tools: [], decisions: [], phase: "attente" };
-  recevoirDeLEnvoi(ctx, stream, memoire, {
+  const suivi = creerSuivi();
+  recevoir(ctx, suivi, {
     kind: "decision_attendue", session_id: "s1", tool: "Bash", tool_id: "rq1",
     text: JSON.stringify(demande),
   });
-  recevoirDeLEnvoi(ctx, stream, memoire, veille());
+  recevoir(ctx, suivi, veille());
+  const stream = suivi.flux;
 
   egal(stream.decisions.length, 1, "une seule carte pour la même question");
   egal(stream.decisions[0].etat, "en_attente", "la question reste ouverte, avec ses boutons");
@@ -72,11 +68,9 @@ function veille(extra = {}) {
 
 {
   const { state, ctx } = scene();
-  const memoire = creerMemoireDuFil();
-  state.busy = true;
-  state.messages.push({ role: "assistant", text: "", blocks: [], streaming: true });
-  const stream = { blocs: [], tools: [], decisions: [], phase: "attente" };
-  recevoirDeLEnvoi(ctx, stream, memoire, veille());
+  const suivi = creerSuivi();
+  recevoir(ctx, suivi, veille());
+  const stream = suivi.flux;
 
   egal(stream.decisions.length, 1, "la question apparaît même sans carte posée avant");
   egal(stream.decisions[0].demande.request_id, "rq1", "c’est bien celle de l’agent");
@@ -87,16 +81,16 @@ function veille(extra = {}) {
 
 {
   const { state, ctx } = scene();
-  const suivi = { flux: null, memoire: creerMemoireDuFil() };
-  recevoirDuDirect(ctx, suivi, veille());
+  const suivi = creerSuivi();
+  recevoir(ctx, suivi, veille());
   verifier(
     state.messages.some((m) => m.role === "assistant"),
     "une bulle s’ouvre pour montrer la question",
   );
-  const clos = recevoirDuDirect(ctx, suivi, {
+  recevoir(ctx, suivi, {
     kind: "fin", session_id: "s1", cause: "veille", raw_type: "",
   });
-  egal(clos, true, "le tour observé se referme sur sa fin");
+  verifier(suivi.flux === null && !state.busy, "le tour observé se referme sur sa fin");
   egal(
     state.messages.filter((m) => m.role === "assistant" && m.streaming).length,
     0,

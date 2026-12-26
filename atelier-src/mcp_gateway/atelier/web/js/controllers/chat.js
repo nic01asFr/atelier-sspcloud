@@ -1,4 +1,11 @@
-/** Chat SSE — envoi message Claude Code. */
+/**
+ * La conversation affichée : ce qu'on y envoie, et ce que son flux en direct
+ * en raconte.
+ *
+ * Un seul flux par conversation (`api.suivreSession`), d'où que parte le tour.
+ * Il y en avait deux, celui de l'envoi et le direct ; quitter la conversation
+ * puis y revenir laissait l'un muet et l'autre écarté comme un doublon.
+ */
 
 import { estSansNom, titreAuPremierMessage } from "../ui/projet-sans-nom.js";
 import { choixAEnvoyer } from "../ui/connecteurs-avant-envoi.js";
@@ -7,11 +14,9 @@ import { commandeModele, ditLesModeles, resoudreModele } from "../ui/choix-du-mo
 import * as api from "../api.js";
 import * as S from "../state.js";
 import { $ } from "../core/dom.js";
-import {
-  buildMessagesFromServer,
-  refreshProjects,
-  refreshSessions,
-} from "../services/catalog.js";
+import { tourDeLaConversation } from "../ui/etat-du-tour.js";
+import { nouveauFlux, noterAuFlux, reprendreLeTour } from "../ui/reprise-du-tour.js";
+import { lireLeFil, refreshProjects, refreshSessions } from "../services/catalog.js";
 
 function tryParseJson(s) {
   try {
@@ -22,10 +27,9 @@ function tryParseJson(s) {
 }
 
 function findStreamTool(stream, toolId) {
-  if (toolId) {
-    const hit = stream.tools.find((t) => t.id === toolId);
-    if (hit) return hit;
-  }
+  // Un identifiant inconnu ne désigne pas « le dernier » : la sortie d'un outil
+  // d'avant la relecture s'écrivait sur celui d'après.
+  if (toolId) return stream.tools.find((t) => t.id === toolId);
   return stream.tools[stream.tools.length - 1];
 }
 
@@ -116,14 +120,9 @@ export function texteAssemble(stream) {
 }
 
 /**
- * Un événement du flux en direct peut-il ouvrir une bulle de réponse ?
- *
- * La fin d'un tour arrive deux fois : par le flux de celui qui l'a lancé, et
- * par le flux en direct, qu'écoute aussi cet onglet. Ce dernier peut arriver
- * après que l'onglet a rendu la main : son « texte de résultat » ouvrait alors
- * une seconde bulle, et la réponse s'affichait en double (lot H). Seul un
- * début de tour ouvre une bulle : une parole, un outil, une question, un
- * message d'un hook. Une fin, un résultat, une décision rendue, jamais.
+ * Cet événement peut-il ouvrir une réponse ? Un tour s'annonce par le message
+ * qui l'ouvre (`message_parti`) ; à défaut, par une parole, un outil, une
+ * question, un mot d'un hook. Jamais par une fin ni par un verdict.
  */
 export function ouvreUnTour(ev) {
   if (!ev) return false;
@@ -132,39 +131,13 @@ export function ouvreUnTour(ev) {
   return ev.kind === "outil_debut" || ev.kind === "decision_attendue";
 }
 
-/**
- * Ce que cet onglet a déjà rendu, reconnu à ses identifiants.
- *
- * Un tour lancé d'ici arrive par deux flux : celui de l'envoi, et le flux en
- * direct que l'onglet écoute aussi. Le lot H écartait le second pendant
- * quatre secondes après la fin du tour, et seulement s'il commençait par une
- * fin. Rien ne borne pourtant le retard d'un flux sur l'autre : une copie en
- * direct arrivée après ce délai ouvrait une bulle, et tout le tour —
- * raisonnement, outil refusé, réponse — s'affichait deux fois (essai du
- * 26/09, Lecteur Grist). On ne compte plus le temps, on ne compare pas les
- * textes : on reconnaît l'envoi (`envoi`), le message du modèle
- * (`message_id`) et la ligne du CLI (`uuid`).
- */
-export function creerMemoireDuFil() {
-  return { envois: new Set(), messages: new Set(), lignes: new Set() };
-}
-
-/** Retient ce qu'apporte un événement rendu par le flux de l'envoi. */
-export function retenirEvenement(memoire, ev) {
-  if (!memoire || !ev) return;
-  if (ev.envoi) memoire.envois.add(ev.envoi);
-  if (ev.message_id) memoire.messages.add(ev.message_id);
-  if (ev.uuid) memoire.lignes.add(ev.uuid);
-}
-
-/** Cet événement du flux en direct a-t-il déjà été rendu par l'envoi ? */
-export function dejaRendu(memoire, ev) {
-  if (!memoire || !ev) return false;
-  return (
-    (!!ev.envoi && memoire.envois.has(ev.envoi)) ||
-    (!!ev.message_id && memoire.messages.has(ev.message_id)) ||
-    (!!ev.uuid && memoire.lignes.has(ev.uuid))
-  );
+/** Le suivi d'une conversation : le tour affiché (`flux`), et ce que le fil relu contenait déjà. */
+export function creerSuivi(fil = null) {
+  return {
+    flux: fil?.flux || null,
+    lignes: fil?.lignes || new Set(),
+    reluJusqua: fil?.reluJusqua || 0,
+  };
 }
 
 /**
@@ -227,53 +200,13 @@ export function buildStreamBlocks(stream) {
   return blocks;
 }
 
-/**
- * Va rechercher la suite d'un tour dont le flux s'est coupé.
- *
- * Rend vrai si l'on a pu relire la conversation. On attend d'abord que le
- * tour s'achève côté serveur : relire trop tôt ne montrerait qu'un fil
- * tronqué, et donnerait l'impression que le reste s'est perdu.
- */
-/** Relit la conversation telle que le service la voit maintenant.
- *
- * Sans attendre la fin d'un tour, contrairement au rattrapage : ici rien ne
- * tourne de notre côté, c'est l'autre fenêtre qui a écrit.
- */
-async function relireLeJournal(state, render) {
-  const sessionId = state.sessionId;
-  if (!sessionId) return false;
-  try {
-    const messages = await buildMessagesFromServer(state, sessionId);
-    if (state.sessionId !== sessionId) return false;
-    // Par `setMessages` : le journal ne dit pas ce qui a été accordé, les verdicts
-    // déjà rendus se remettent sur les outils relus.
-    S.setMessages(state, messages);
-    render();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function rattraperLeFil(state, render) {
-  const sessionId = state.sessionId;
-  if (!sessionId) return false;
-  try {
-    for (let essai = 0; essai < 120; essai += 1) {
-      const fiche = await api.getSession(state.token, sessionId);
-      if (fiche?.state !== "running") break;
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-    if (state.sessionId !== sessionId) return false;
-    S.setMessages(state, await buildMessagesFromServer(state, sessionId));
-    render();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function pushStreamToUi(state, stream) {
+  // Tranchée ici, avant que le service l'ait confirmé : la carte ne se rouvre
+  // pas à l'événement suivant.
+  for (const d of stream.decisions) {
+    const dite = state.tranchees?.[d.demande?.request_id];
+    if (dite && d.etat === "en_attente") Object.assign(d, dite);
+  }
   S.updateLastAssistant(state, {
     text: texteAssemble(stream),
     blocks: buildStreamBlocks(stream),
@@ -302,12 +235,17 @@ function appliquerEvenement(ctx, stream, ev) {
       );
       if (ev.raw_type === "result_text" && dejaDit) return;
       const type = reflexion ? "thinking" : "text";
+      const entier = !/_delta$/.test(ev.raw_type || "");
       let cible = blocCourant(stream, type);
+      // Un paragraphe fini ne reçoit plus rien : le suivant est une autre parole,
+      // comme à la relecture. Sauf si c'est lui, renvoyé plus long.
+      if (cible?.clos && !(entier && ev.text.startsWith(cible.text))) cible = null;
       if (!cible) {
         cible = { type, text: "" };
         stream.blocs.push(cible);
       }
       verserTexte(cible, ev.text, ev.raw_type || "");
+      cible.clos = entier;
       pushStreamToUi(state, stream);
       views.codeChat.renderThread();
     } else if (ev.kind === "outil_debut") {
@@ -403,7 +341,9 @@ function appliquerEvenement(ctx, stream, ev) {
       // Le tour est suspendu : il attend qu'on réponde, aussi longtemps
       // qu'il le faudra. On montre la question là où l'œil est déjà.
       const demande = tryParseJson(ev.text);
-      if (demande && typeof demande === "object") {
+      // Déjà au fil : la conversation s'est ouverte pendant qu'elle attendait.
+      const connue = stream.decisions.some((d) => d.demande?.request_id === demande?.request_id);
+      if (demande && typeof demande === "object" && !connue) {
         const bloc = { type: "decision", demande, etat: "en_attente" };
         S.noterLaDemande(state, demande);
         stream.decisions.push(bloc);
@@ -479,71 +419,183 @@ function appliquerEvenement(ctx, stream, ev) {
       pushStreamToUi(state, stream);
       views.codeChat.renderThread();
       views.fils?.renderFils({ relire: true });
-    } else if (ev.kind === "systeme" && ev.cause === "message_suivant") {
-    // Le tour enchaîne sur un message qui attendait. C'est un autre échange :
-    // on referme la réponse en cours et on rouvre une bulle, sans quoi les
-    // deux réponses se mêleraient dans la même.
-    S.finalizeAssistant(state);
-    S.retirerDeLaFile(state, ev.text || "");
-    S.appendMessage(state, { role: "user", text: ev.text || "" });
-    S.appendMessage(state, { role: "assistant", text: "", blocks: [], streaming: true });
-    stream.blocs.length = 0;
-    stream.tools.length = 0;
-    stream.decisions.length = 0;
-    stream.phase = "attente";
-    render();
-  } else if (ev.kind === "erreur") {
-      S.appendMessage(state, {
-        role: "error",
-        text: causeLisible(ev.cause),
-      });
-      if (!estUnArret(ev.cause)) S.setError(state, causeLisible(ev.cause));
-      render();
     }
 }
 
-/** Un événement du flux de l'envoi : retenu, puis rendu. */
-export function recevoirDeLEnvoi(ctx, stream, memoire, ev) {
-  retenirEvenement(memoire, ev);
-  appliquerEvenement(ctx, stream, ev);
+/** Les outils encore au travail quand le tour se ferme ne finiront plus. */
+function fermerLesOutils(flux, etat) {
+  for (const t of flux.tools) if (t.status === "running") t.status = etat;
+}
+
+function marquerLArret(state, flux) {
+  fermerLesOutils(flux, "arrete");
+  noterAuFlux(flux, api.NOTE_D_ARRET);
+  state.arretDemande = null;
+  pushStreamToUi(state, flux);
+}
+
+function ouvrirUneReponse(state, extra = {}) {
+  S.appendMessage(state, {
+    role: "assistant",
+    text: "",
+    blocks: [],
+    streaming: true,
+    phase: "attente",
+    ...(extra.envoi ? { envoi: extra.envoi } : {}),
+  });
+  return nouveauFlux(extra);
+}
+
+/** Un envoi montré d'avance rejoint la file : un autre tour l'avait précédé. */
+function rendreALaFile(state, suivi) {
+  const { envoi, dit } = suivi.flux;
+  state.messages = state.messages.filter((m) => m.envoi !== envoi);
+  S.noterEnFile(state, { envoi, texte: dit.text, attachments: dit.attachments });
+  suivi.flux = null;
+}
+
+/** Un tour commence : son message entre dans le fil, et une réponse s'ouvre. */
+function commencerUnTour(ctx, suivi, ev) {
+  const { state, render } = ctx;
+  if (suivi.flux?.envoi && suivi.flux.envoi === ev.envoi) {
+    // Le nôtre, déjà à l'écran.
+    suivi.flux.envoi = "";
+    return;
+  }
+  const mot = api.motDeLAtelier(ev.text);
+  if (suivi.flux?.envoi) rendreALaFile(state, suivi);
+  const attendait = S.retirerDeLaFile(state, { id: ev.tool_id, envoi: ev.envoi, texte: ev.text });
+  if (suivi.lignes.has(ev.tool_id)) {
+    // Le fil relu contenait déjà ce message, et peut-être un début de réponse.
+    if (!suivi.flux) {
+      const repris = reprendreLeTour(state.messages);
+      state.messages = repris.messages;
+      suivi.flux = repris.flux;
+    }
+  } else if (mot) {
+    // L'Atelier relance l'agent (accord donné, rappel) : la réponse continue.
+    suivi.flux ||= ouvrirUneReponse(state);
+    noterAuFlux(suivi.flux, mot);
+    pushStreamToUi(state, suivi.flux);
+  } else {
+    S.finalizeAssistant(state);
+    S.ajouterParole(state, { text: ev.text, attachments: attendait?.attachments });
+    suivi.flux = ouvrirUneReponse(state);
+  }
+  S.setBusy(state, true);
+  render();
+}
+
+/** L'agent lit un message écrit pendant qu'il travaillait : sa suite répond à celui-là. */
+function enchainer(ctx, suivi, ev) {
+  const { state, render } = ctx;
+  const attendait = S.retirerDeLaFile(state, { id: ev.tool_id, texte: ev.text });
+  if (!suivi.lignes.has(ev.tool_id)) {
+    const mot = api.motDeLAtelier(ev.text);
+    if (mot) {
+      suivi.flux ||= ouvrirUneReponse(state);
+      noterAuFlux(suivi.flux, mot);
+      pushStreamToUi(state, suivi.flux);
+    } else {
+      if (suivi.flux) {
+        fermerLesOutils(suivi.flux, "done");
+        pushStreamToUi(state, suivi.flux);
+      }
+      S.finalizeAssistant(state);
+      S.ajouterParole(state, { text: ev.text, attachments: attendait?.attachments });
+      suivi.flux = ouvrirUneReponse(state);
+    }
+  }
+  state.arretDemande = null;
+  S.setBusy(state, true);
+  render();
+}
+
+/** Le tour est fini pour de bon : la conversation est rendue à la personne. */
+function clore(ctx, suivi, ev) {
+  const { state, render, views } = ctx;
+  const { flux } = suivi;
+  const arret = ev.cause === "interrompu" || estUnArret(ev.cause);
+  if (flux && arret) marquerLArret(state, flux);
+  else if (flux && ev.cause !== "veille") {
+    fermerLesOutils(flux, ev.kind === "erreur" ? "error" : "done");
+    pushStreamToUi(state, flux);
+  }
+  suivi.flux = null;
+  S.finalizeAssistant(state);
+  if (ev.kind === "erreur" && !arret) {
+    // L'erreur relue avec le fil n'y est pas écrite une seconde fois.
+    if (!ev.uuid || !suivi.lignes.has(ev.uuid)) {
+      S.appendMessage(state, { role: "error", text: causeLisible(ev.cause) });
+    }
+    S.setError(state, causeLisible(ev.cause));
+  }
+  S.setBusy(state, false);
+  render();
+  views.fils?.renderFils({ relire: true });
+  refreshSessions(state).then(render, () => {});
+}
+
+/** Ce qui a été publié pendant qu'on relisait le fil y est peut-être déjà. */
+function dejaAuFil(suivi, ev) {
+  if (!["texte", "outil_debut", "outil_fin"].includes(ev.kind)) return false;
+  if (ev.uuid && suivi.lignes.has(ev.uuid)) return true;
+  if (ev.kind !== "texte" || !ev.seq || ev.seq > suivi.reluJusqua) return false;
+  if (/_delta$/.test(ev.raw_type || "")) return false;
+  const type = api.isThinkingRawType(ev.raw_type) ? "thinking" : "text";
+  return !!suivi.flux?.blocs.some((b) => b.type === type && b.text.trim() === String(ev.text || "").trim());
 }
 
 /**
- * Un événement du flux en direct, pour un tour que cet onglet n'a pas lancé.
+ * Un événement du flux de la conversation affichée.
  *
- * `suivi` : `{ flux, memoire }`, où `flux` est le tour observé en cours (ou
- * null) et `memoire` ce que le flux de l'envoi a déjà rendu. Rend vrai quand
- * l'événement a clos un tour observé.
+ * @param {{ state: object, render: Function, views: object }} ctx
+ * @param {ReturnType<typeof creerSuivi>} suivi
  */
-export function recevoirDuDirect(ctx, suivi, ev) {
-  const { state } = ctx;
-  // Déjà rendu par le flux de l'envoi : c'est le même tour, vu une seconde
-  // fois. Ni bulle, ni ajout à la bulle en cours.
-  if (dejaRendu(suivi.memoire, ev)) return false;
+export function recevoir(ctx, suivi, ev) {
+  const { state, render } = ctx;
+  if (ev.kind === "heartbeat") return;
+  if (ev.kind === "systeme") {
+    if (ev.cause === "message_parti") return commencerUnTour(ctx, suivi, ev);
+    if (ev.cause === "message_suivant") return enchainer(ctx, suivi, ev);
+    if (ev.cause === "message_en_file") {
+      S.noterEnFile(state, { id: ev.tool_id, texte: ev.text || "" });
+      return render();
+    }
+    if (ev.cause === "message_retire") {
+      S.retirerDeLaFileParId(state, ev.tool_id);
+      return render();
+    }
+    if (ev.cause === "messages_abandonnes") {
+      // Seul un arrêt venu d'ailleurs (l'agent qui l'a lancé, une durée
+      // dépassée) abandonne la file : la personne doit savoir ce qui n'est pas parti.
+      state.enFile = (state.enFile || []).filter((m) => !m.id);
+      S.appendMessage(state, {
+        role: "system",
+        text: `Conversation arrêtée : ${ev.text === "1" ? "un message en attente n’est pas parti" : `${ev.text} messages en attente ne sont pas partis`}.`,
+      });
+      return render();
+    }
+    if (ev.cause === "interrompu") {
+      if (suivi.flux) marquerLArret(state, suivi.flux);
+      return render();
+    }
+  }
+  if (ev.kind === "fin" || ev.kind === "erreur") return clore(ctx, suivi, ev);
+  if (dejaAuFil(suivi, ev)) return;
   if (!suivi.flux) {
     // Le verdict d'une demande trouvée déjà posée à l'ouverture arrive sans
     // tour ouvert ici : il se rattache à son outil au lieu d'être perdu.
     if (ev.kind === "decision_rendue") {
-      if (S.rattacherUnVerdict(state, ev.tool_id, verdictDeLaCause(ev.cause))) ctx.render?.();
-      return false;
+      if (S.rattacherUnVerdict(state, ev.tool_id, verdictDeLaCause(ev.cause))) render();
+      return;
     }
-    // Une fin sans début : rien à ouvrir.
-    if (!ouvreUnTour(ev)) return false;
-    suivi.flux = { blocs: [], tools: [], decisions: [], phase: "attente" };
-    S.appendMessage(state, {
-      role: "assistant",
-      text: "",
-      blocks: [],
-      streaming: true,
-    });
+    if (!ouvreUnTour(ev)) return;
+    suivi.flux = ouvrirUneReponse(state);
+    S.setBusy(state, true);
+    render();
   }
   appliquerEvenement(ctx, suivi.flux, ev);
-  if (ev.kind === "fin" || ev.kind === "erreur") {
-    suivi.flux = null;
-    S.finalizeAssistant(state);
-    return true;
-  }
-  return false;
 }
 
 /** Le nom du premier fichier joint, sans son extension : un nom de projet à défaut de texte. */
@@ -586,7 +638,7 @@ export function createChatController(ctx) {
       state.modeleEnAttente = "";
       await appliquerLesConnecteursEnAttente(rec.session_id);
       S.setSessionId(state, rec.session_id);
-      S.setMessages(state, []);
+      S.poserLeFil(state, rec.session_id, { curseur: 0 });
       S.setPendingProjectSlug(state, null);
       await refreshSessions(state);
       writeQuery?.();
@@ -631,7 +683,7 @@ export function createChatController(ctx) {
     S.setSlug(state, slug);
     S.ensureExpanded(state, slug);
     S.setSessionId(state, rec.session_id);
-    S.setMessages(state, []);
+    S.poserLeFil(state, rec.session_id, { curseur: 0 });
     S.setPendingProjectSlug(state, null);
     await refreshSessions(state);
     try {
@@ -669,16 +721,20 @@ export function createChatController(ctx) {
     render();
   }
 
+  // Vrai pendant qu'une conversation neuve se crée : un second « Envoyer » en
+  // créerait une autre.
+  let naissance = false;
+
   async function onSend(ev) {
     ev.preventDefault();
     const text = $("composer-input")?.value.trim() || "";
     let attachments = state.composerAttachments || [];
-    if ((!text && !attachments.length) || state.view !== "code") {
+    if ((!text && !attachments.length) || state.view !== "code" || naissance) {
       return;
     }
     const commande = commandeModele(text);
     if (commande && !attachments.length) {
-      if (state.busy || tourEnCoursAilleurs()) {
+      if (tourDeLaConversation(state).enCours) {
         S.setError(state, "Un tour est en cours : le modèle se change entre deux tours.");
         render();
         return;
@@ -686,287 +742,173 @@ export function createChatController(ctx) {
       await commandeDeModele(commande);
       return;
     }
-
-    // Un tour travaille déjà : le message ne se perd pas et n'en lance pas un
-    // second. Il attend, et partira dans le tour en cours dès qu'il aura fini
-    // le précédent. Le tour peut avoir été lancé ailleurs — un autre onglet,
-    // ou cet onglet avant rechargement : on le suit alors sans être occupé,
-    // et lancer un flux par-dessus figeait l'écran jusqu'au rechargement.
-    if (state.busy || tourEnCoursAilleurs()) {
-      if (!state.sessionId || !text) return;
-      $("composer-input").value = "";
-      composerInput?.resetGrow?.();
-      // La réponse arrive parfois longtemps après : on a pu changer de
-      // conversation entre-temps. Elle ne s'écrit que là où elle a été posée.
-      const visee = state.sessionId;
-      try {
-        const rendu = await api.mettreEnFile(state.token, visee, text);
-        const depose = (rendu?.events || []).find((e) => e.cause === "message_en_file");
-        if (state.sessionId === visee) {
-          if (depose?.tool_id) {
-            S.ajouterEnFile(state, { id: depose.tool_id, texte: text });
-          } else {
-            // Rien n'était en cours : la conversation a pris le message comme
-            // un envoi ordinaire (le tour a eu lieu pendant cet appel). Ce
-            // n'est pas une mise en file — on relit le fil au lieu d'en inventer
-            // une entrée, sans identifiant, que rien ne pourrait retirer.
-            await relireLeJournal(state, render);
-            await refreshSessions(state);
-          }
-        }
-      } catch (err) {
-        if (state.sessionId === visee) S.setError(state, err.message || String(err));
-      }
-      render();
-      return;
-    }
-
-    S.setBusy(state, true);
     S.setError(state, "");
 
     if (!state.sessionId) {
+      naissance = true;
+      S.setBusy(state, true);
       try {
         // Sans texte, le premier fichier donne son nom au projet.
         await assurerConversation(text || nomDuPremierFichier(attachments));
+        // Les fichiers choisis avant la conversation partent maintenant qu'elle existe.
+        attachments = (await composerInput?.deposerLesFichiersEnAttente?.()) || attachments;
       } catch (err) {
         S.setBusy(state, false);
-        S.setError(state, err.message || String(err));
+        S.setError(state, state.sessionId ? `Pièce jointe non déposée — ${err.message || err}` : err.message || String(err));
         render();
         return;
+      } finally {
+        naissance = false;
       }
     }
-    // La conversation vient de naître : l'écran a changé de conversation, et
-    // « occupé » avec lui. C'est bien elle qui travaille.
-    S.setBusy(state, true);
-    // Les fichiers choisis avant la conversation partent maintenant qu'elle existe.
-    try {
-      attachments = (await composerInput?.deposerLesFichiersEnAttente?.()) || attachments;
-    } catch (err) {
-      S.setBusy(state, false);
-      S.setError(state, `Pièce jointe non déposée — ${err.message || err}`);
-      render();
-      return;
-    }
-    S.appendMessage(state, {
-      role: "user",
-      text: text || "Fichiers joints",
-      attachments: attachments.map((a) => ({ ...a })),
-    });
-    S.appendMessage(state, {
-      role: "assistant",
-      text: "",
-      blocks: [],
-      streaming: true,
-    });
+
+    // On suit la conversation avant de lui écrire : la réponse ne passe que par là.
+    const sid = state.sessionId;
+    observer(sid);
+    const { suivi } = branche || {};
+    const ici = () => state.sessionId === sid && branche?.suivi === suivi;
+    const envoi = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    const jointes = attachments.map((a) => ({ ...a }));
+
     $("composer-input").value = "";
     composerInput?.resetGrow?.();
     composerInput?.clearAttachments?.();
+
+    // Le message se voit tout de suite, là où il va : en attente si l'agent
+    // travaille, sinon dans le fil avec la réponse qui s'ouvre.
+    const libre = !!suivi && !suivi.flux && !tourDeLaConversation(state).enCours;
+    if (libre) {
+      S.ajouterParole(state, { text, attachments: jointes, envoi });
+      suivi.flux = ouvrirUneReponse(state, { envoi, dit: { text, attachments: jointes } });
+      S.setBusy(state, true);
+    } else {
+      S.noterEnFile(state, { envoi, texte: text, attachments: jointes });
+    }
     render();
 
-    const attachmentIds = attachments.map((a) => a.id).filter(Boolean);
-
-    const stream = {
-      // Le fil du tour, dans son ordre d'arrivée. `tools` et `decisions` n'en
-      // sont que des index : ils pointent sur les mêmes objets, si bien
-      // qu'une mise à jour se voit des deux côtés.
-      blocs: [],
-      tools: [],
-      decisions: [],
-      // Le modèle met plusieurs secondes avant son premier mot — mesuré à
-      // près de huit sur la passerelle du pod. Pendant ce temps la bulle
-      // était muette, et rien ne distinguait « il réfléchit » de « c'est
-      // bloqué ». On dit donc où l'on en est, d'après ce que les événements
-      // disent réellement.
-      phase: "attente",
-    };
-
-    // L'identifiant de cet envoi, retenu avant le premier octet : le flux en
-    // direct porte le même, et peut devancer celui-ci.
-    const envoi =
-      globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-    memoire.envois.add(envoi);
-
-    // Ce flux appartient à CETTE conversation. Si on en ouvre une autre, il
-    // continue sur le pod mais n'écrit plus à l'écran : ses événements iraient
-    // dans le fil de l'autre. En revenant, le fil se relit et le suivi en direct
-    // reprend le tour (voir `observer`).
-    const sid = state.sessionId;
-    const flux = { detache: false };
-    const ici = () => !flux.detache && state.sessionId === sid;
-
     try {
-      await api.streamEvents(sid, text, {
-        attachmentIds,
+      const rendu = await api.envoyerMessage(state.token, sid, {
+        message: text,
+        attachments: jointes.map((a) => a.id).filter(Boolean),
         envoi,
-        onEvent: (ev) => {
-          if (!ici()) {
-            flux.detache = true;
-            retenirEvenement(memoire, ev);
-            return;
-          }
-          // Dès le premier signe de vie, la liste latérale doit passer
-          // « en réponse » : elle restait « jamais lancée » tout le tour.
-          if (!stream.listeRafraichie) {
-            stream.listeRafraichie = true;
-            refreshSessions(state).then(render);
-          }
-          recevoirDeLEnvoi({ state, render, views }, stream, memoire, ev);
-        },
       });
-      if (ici()) {
-        S.finalizeAssistant(state);
-        if (!stream.blocs.length) {
-          const last = state.messages[state.messages.length - 1];
-          if (last?.role === "assistant" && !last.text) {
-            state.messages = state.messages.slice(0, -1);
-          }
-        }
-        S.persistUserTurns(state);
+      if (state.sessionId !== sid) return;
+      if (rendu.etat === "en_file") {
+        if (ici() && suivi?.flux?.envoi === envoi) rendreALaFile(state, suivi);
+        S.nommerEnFile(state, envoi, rendu.message_id);
+        render();
       }
-      await refreshSessions(state);
+      verifierLeDepart(sid, envoi);
     } catch (err) {
-      // Le lien peut tomber alors que le tour, lui, continue sur le pod. On
-      // ne peut pas le rouvrir : l'adresse du flux porte le message, et s'y
-      // rebrancher relancerait le tour. Mais on peut faire ce que
-      // l'utilisateur faisait à la main — attendre la fin, puis relire la
-      // conversation. Sans cela l'écran restait figé jusqu'au rechargement.
-      if (ici()) {
-        S.finalizeAssistant(state);
-        const repris = await rattraperLeFil(state, render);
-        if (!repris) S.setError(state, err.message || String(err));
+      if (state.sessionId !== sid) return;
+      // La réponse à l'envoi s'est perdue, mais le flux a montré le message parti.
+      if (libre && ici() && suivi.flux?.envoi !== envoi) return;
+      // Rien n'est parti : le message revient dans le champ, prêt à renvoyer.
+      if (ici() && suivi?.flux?.envoi === envoi) {
+        suivi.flux = null;
+        S.setBusy(state, false);
       }
-    } finally {
-      // La fin du tour arrive aussi par le flux en direct, parfois après
-      // celui-ci : `memoire` la fait reconnaître (voir `dejaRendu`).
-      // Ce qui touche l'écran ne vaut que si l'on est encore sur cette
-      // conversation : « occupé » et la file sont ceux de la conversation
-      // affichée, pas ceux du flux qui vient de finir.
-      if (state.sessionId === sid) {
-        if (!flux.detache) S.setBusy(state, false);
-        await relireLaFile(sid);
-      }
+      state.messages = state.messages.filter((m) => m.envoi !== envoi);
+      S.retirerDeLaFile(state, { envoi, texte: text });
+      const champ = $("composer-input");
+      if (champ && !champ.value.trim()) champ.value = text;
+      state.composerAttachments = [...jointes, ...(state.composerAttachments || [])];
+      S.setError(state, err.message || String(err));
       render();
-      views.fils?.renderFils({ relire: true });
-      // Après le rendu : l'écran est déjà au repos, la liste le rejoint.
-      reposerLaListe(sid).then(render);
-    }
-  }
-
-  // Ce qui écoute la conversation ouverte, quand quelqu'un d'autre la fait
-  // tourner. Un seul canal à la fois : on referme en changeant de fil.
-  let fermerLObservation = null;
-  let sessionObservee = null;
-  // Le tour observé en cours, et ce que les envois d'ici ont déjà rendu.
-  // La mémoire survit aux changements de fil : un envoi reste le nôtre.
-  const memoire = creerMemoireDuFil();
-  let suivi = { flux: null, memoire };
-
-  /**
-   * Ce qui attend vraiment dans la conversation, d'après le serveur. À la fin
-   * d'un tour — surtout un arrêt, qui abandonne la file — l'écran ne doit pas
-   * garder des messages qui ne partiront plus.
-   */
-  async function relireLaFile(sessionId) {
-    try {
-      const file = await api.fileDesMessages(state.token, sessionId);
-      if (state.sessionId === sessionId) S.setEnFile(state, file?.messages || []);
-    } catch {
-      /* la file se relira à la prochaine ouverture */
     }
   }
 
   /**
-   * La liste des conversations, relue jusqu'à ce que celle-ci ne soit plus
-   * « en cours ». Le flux d'un tour se ferme un instant avant que le service
-   * ait écrit l'état final : une seule lecture, juste après, rendait « en
-   * cours » — et l'écran gardait « Mettre en file » et « Arrêter » pour une
-   * conversation au repos.
+   * Le message est pris : le flux doit le montrer parti dans la seconde. S'il
+   * reste provisoire (flux coupé au mauvais moment), on relit le fil.
    */
-  async function reposerLaListe(sessionId) {
-    for (let i = 0; i < 8; i += 1) {
-      await refreshSessions(state);
-      const fiche = (state.sessions || []).find((s) => s.session_id === sessionId);
-      if (!fiche || fiche.state !== "running") return;
-      await new Promise((r) => setTimeout(r, 500));
-    }
+  function verifierLeDepart(sid, envoi) {
+    setTimeout(() => {
+      if (state.sessionId !== sid) return;
+      const provisoire = (state.enFile || []).some((m) => !m.id && m.envoi === envoi);
+      if (provisoire || branche?.suivi.flux?.envoi === envoi) rechargerLeFil(sid);
+    }, 6000);
   }
 
-  function tourEnCoursAilleurs() {
-    if (suivi.flux) return true;
-    const fiche = (state.sessions || []).find((s) => s.session_id === state.sessionId);
-    return fiche?.state === "running";
-  }
+  // Le flux de la conversation affichée : { sessionId, fil, suivi, fermer }.
+  let branche = null;
 
   function cesserDObserver() {
-    if (fermerLObservation) fermerLObservation();
-    fermerLObservation = null;
-    sessionObservee = null;
-    suivi = { flux: null, memoire };
+    branche?.fermer();
+    branche = null;
   }
 
   /**
-   * Suit un tour lancé ailleurs — un autre onglet, VS Code, un agent.
+   * Suit la conversation affichée, à partir du fil qu'on en a lu.
    *
-   * Le fil se remplissait uniquement chez celui qui avait envoyé le message,
-   * puisque le flux est attaché à cette requête. Ailleurs, l'écran restait
-   * muet jusqu'au rechargement.
+   * Appelé à chaque rendu ; sans effet tant que ni la conversation ni le fil
+   * lu n'ont changé. Pendant qu'un fil se charge, on ne suit rien : la suite
+   * se reprendra exactement où la lecture s'arrête.
    */
   function observer(sessionId) {
-    if (sessionObservee === sessionId) return;
+    const enLecture = !!sessionId && state.chargementFil === sessionId;
+    const fil = state.fil?.sessionId === sessionId ? state.fil : null;
+    if (branche && !enLecture && branche.sessionId === sessionId && branche.fil === fil) return;
     cesserDObserver();
-    if (!sessionId) return;
-    sessionObservee = sessionId;
-
-    fermerLObservation = api.suivreSession(sessionId, {
+    if (!sessionId || enLecture) return;
+    const suivi = creerSuivi(fil);
+    branche = { sessionId, fil, suivi, fermer: () => {} };
+    const cetteBranche = branche;
+    branche.fermer = api.suivreSession(sessionId, {
+      depuis: fil?.curseur ?? null,
       onEvent: (ev) => {
-        if (state.sessionId !== sessionId || ev.kind === "heartbeat") return;
+        if (branche !== cetteBranche || state.sessionId !== sessionId) return;
         // « Montrer » : l'agent ouvre une création dans le panneau, pendant
-        // son tour même. C'est ce flux-ci qui le porte, d'où qu'ait été lancé
-        // le tour (décision J-f : le panneau s'ouvre seul).
+        // son tour même (décision J-f : le panneau s'ouvre seul).
         if (views.panneau?.surEvenement(ev)) return;
-        // On ne se mêle pas d'un tour qu'on a lancé soi-même : celui-là a
-        // déjà son flux, et deux écritures sur le même fil se marcheraient
-        // dessus.
-        if (state.busy) return;
-        // Le journal a bougé ailleurs — dans VS Code, le plus souvent. On ne
-        // rejoue pas un flux qu'on n'a pas : on relit, et la lecture fondue
-        // rend l'histoire complete. A traiter avant d'ouvrir un bloc de flux,
-        // sinon on poserait une bulle vide pour un evenement qui n'en veut pas.
-        if (ev.kind === "systeme" && ev.cause === "journal_change") {
-          relireLeJournal(state, render);
+        if (ev.kind === "systeme" && (ev.cause === "relire" || ev.cause === "journal_change")) {
+          // `relire` : le service ne peut plus rendre la suite (il a redémarré).
+          // `journal_change` : on a écrit ailleurs, dans VS Code le plus souvent.
+          if (ev.cause === "relire" || !suivi.flux) rechargerLeFil(sessionId);
           return;
         }
-        // La traîne d'un tour lancé d'ici est reconnue à ses identifiants,
-        // quel que soit son retard : elle n'ouvre pas de seconde bulle.
-        const clos = recevoirDuDirect({ state, render, views }, suivi, ev);
-        if (clos) refreshSessions(state).then(render);
-        // Un tour qui se termine, ou qu'on arrête, abandonne ce qui attendait :
-        // ce qu'on croyait en file ne l'est peut-être plus. À lire même quand
-        // l'écran n'avait pas ouvert ce tour (il a pu naître avant qu'on
-        // revienne sur cette conversation).
-        if (ev.kind === "fin" || ev.kind === "erreur") {
-          relireLaFile(sessionId).then(render);
-          reposerLaListe(sessionId).then(render);
-        }
+        recevoir({ state, render, views }, suivi, ev);
       },
     });
   }
 
-  /** Retire un message de la file, tant qu'il n'est pas parti. */
-  async function annulerEnFile(messageId) {
-    if (!state.sessionId || !messageId) return;
-    try {
-      await api.annulerMessageEnFile(state.token, state.sessionId, messageId);
-      S.retirerDeLaFileParId(state, messageId);
-    } catch (err) {
-      // Déjà parti : il est dans le tour, plus dans la file. On le dit.
-      S.retirerDeLaFileParId(state, messageId);
-      if (!/404/.test(err?.message || "")) {
-        S.setError(state, err.message || String(err));
+  let relecture = 0;
+
+  /** Relit le fil sans le vider, et le suit de là. Le service peut être en train de redémarrer : on insiste. */
+  async function rechargerLeFil(sessionId) {
+    const rang = ++relecture;
+    const aJour = () => rang === relecture && state.sessionId === sessionId;
+    for (let essai = 0; essai < 20 && aJour(); essai += 1) {
+      try {
+        const lu = await lireLeFil(state, sessionId);
+        if (!aJour() || state.chargementFil === sessionId) return;
+        S.poserLeFil(state, sessionId, lu);
+        render();
+        refreshSessions(state).then(render, () => {});
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * (essai + 1))));
       }
     }
-    render();
   }
 
-  return { onSend, observer, cesserDObserver, annulerEnFile, relireLaFile };
+  /** Retire un message de la file, tant que l'agent ne l'a pas lu. */
+  async function annulerEnFile(messageId) {
+    if (!state.sessionId || !messageId) return;
+    const visee = state.sessionId;
+    const retire = (state.enFile || []).find((m) => m.id === messageId);
+    S.retirerDeLaFileParId(state, messageId);
+    render();
+    try {
+      await api.annulerMessageEnFile(state.token, visee, messageId);
+    } catch (err) {
+      // 404 : l'agent vient de le lire. Le flux le montre dans le fil.
+      if (err?.status === 404 || /404|not queued/.test(err?.message || "") || state.sessionId !== visee) return;
+      if (retire) S.noterEnFile(state, retire);
+      S.setError(state, err.message || String(err));
+      render();
+    }
+  }
+
+  return { onSend, observer, cesserDObserver, annulerEnFile };
 }

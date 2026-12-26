@@ -23,6 +23,15 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   reprenait bien la version d'avant, mais code-server l'effaçait aussitôt, et aucun tour ne partait. Le démarrage remet le
   registre des extensions d'accord avec les dossiers, et ne garde plus une copie incomplète.
 
+- **Une conversation qui suit son agent sans se perdre** : une réponse finie restait « en réponse » pendant que le
+  processus se rangeait (jusqu'à une minute), et un message écrit à ce moment restait « en attente » sans jamais partir.
+  La réponse est maintenant finie dès que l'agent le dit, et le rangement se fait à part. Un message écrit pendant que
+  l'agent travaille lui parvient entre deux outils, ou ouvre le tour suivant ; il ne se perd plus. « Arrêter » se voit
+  au clic et garde le processus de l'agent ; un second clic force l'arrêt. Changer de conversation, recharger la page ou
+  perdre le réseau en plein tour reprend le fil où il en était : texte, outil en cours, autorisation et file d'attente.
+- **Ouvrir une conversation n'attend plus** : le service relisait ses certificats pour des adresses internes, et se
+  figeait pour tout le monde pendant ce temps.
+
 - **Un onglet « Agents » dans le panneau** : quand un agent en fait travailler d'autres, l'onglet montre toute l'équipe,
   ses sous-agents comme les agents qu'il a lancés dans un projet : mission, modèle, état, dernière étape, réponse. Un
   agent qui finit sans répondre, qui échoue ou qui n'écrit plus se voit. Les accords attendus sont en tête, avec qui les

@@ -122,10 +122,14 @@ class AtelierEvent:
     # modèles servis), telles que le CLI les donne et seulement quand il les donne
     # (lot 1 bis : « coût par tour » et « cache » de l'étape 1 sont des indicateurs).
     bilan: dict[str, Any] = field(default_factory=dict)
+    # Le rang de l'événement dans le flux en direct de sa conversation (posé par
+    # `DiffusionDesTours`) : un écran reprend exactement après le dernier reçu.
+    seq: int = 0
 
     def as_sse(self) -> str:
         payload = sans_substituts(asdict(self))
-        return f"event: {self.kind}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        rang = f"id: {self.seq}\n" if self.seq else ""
+        return f"{rang}event: {self.kind}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 def sortie_outil(block: dict[str, Any]) -> str:

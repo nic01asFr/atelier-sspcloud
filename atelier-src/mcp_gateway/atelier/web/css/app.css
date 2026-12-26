@@ -5370,7 +5370,8 @@ button.session-face-link[aria-expanded="true"] {
   font-size: var(--t-xs);
 }
 
-.msg.assistant > .msg-actions {
+.msg.assistant > .msg-actions,
+.msg-en-file > .msg-actions {
   opacity: 1;
 }
 

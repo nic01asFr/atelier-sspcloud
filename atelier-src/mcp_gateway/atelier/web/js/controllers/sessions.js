@@ -4,7 +4,7 @@ import * as api from "../api.js";
 import * as S from "../state.js";
 import { showBanner } from "../core/dom.js";
 import {
-  buildMessagesFromServer,
+  lireLeFil,
   refreshSessions,
 } from "../services/catalog.js";
 import { openVscode as openVscodeService } from "../services/vscode.js";
@@ -48,31 +48,26 @@ export function createSessionActions(ctx) {
     const connue = (state.sessions || []).find((s) => s.session_id === sessionId);
     if (connue) {
       placer(connue, sessionId);
-      S.setMessages(state, []);
-      S.setEnFile(state, []);
+      S.viderLeFil(state);
       S.setChargementFil(state, sessionId);
       writeQuery();
       render();
     }
     try {
-      const [rec, msgs] = await Promise.all([
+      const [rec, fil] = await Promise.all([
         api.getSession(state.token, sessionId),
-        buildMessagesFromServer(state, sessionId),
+        lireLeFil(state, sessionId),
       ]);
       if (!aJour()) return;
       placer(rec, sessionId);
-      S.setMessages(state, msgs);
+      S.poserLeFil(state, sessionId, fil);
       S.setChargementFil(state, null);
-      // Ce qui attend son tour se retrouve à l'ouverture : un message déposé
-      // depuis un autre écran, ou avant qu'on ferme celui-ci, doit se voir.
-      const [file, mcp] = await Promise.allSettled([
-        api.fileDesMessages(state.token, sessionId),
-        api.getSessionMcp(state.token, sessionId),
-      ]);
-      if (!aJour()) return;
-      S.setEnFile(state, file.status === "fulfilled" ? file.value?.messages || [] : []);
-      S.setSessionMcp(state, mcp.status === "fulfilled" ? mcp.value : null);
       writeQuery();
+      // Le fil se montre et se suit dès qu'il est lu ; les connecteurs suivent.
+      render();
+      const mcp = await api.getSessionMcp(state.token, sessionId).catch(() => null);
+      if (!aJour()) return;
+      S.setSessionMcp(state, mcp);
       render();
       // La liste se relit ensuite, sans retenir l'ouverture : elle ne
       // change rien au fil qu'on vient d'ouvrir.

@@ -12,6 +12,7 @@ import secrets
 import threading
 import time
 import unicodedata
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -292,13 +293,50 @@ class DiffusionDesTours:
     ralentir le travail.
     """
 
+    # Un fragment de texte n'a plus d'intérêt une fois le bloc entier publié.
+    FRAGMENTS = ("content_block_start", "content_block_delta", "text_delta", "thinking_delta", "input_json_delta")
+    GARDES = 3000
+    CONVERSATIONS = 40
+
     def __init__(self) -> None:
         self._verrou = threading.Lock()
         self._abonnes: dict[str, list[queue.Queue]] = {}
+        # Les derniers événements de chaque conversation, numérotés. Un écran qui
+        # revient — autre conversation, réseau coupé, page rechargée — reprend au
+        # numéro où il s'était arrêté, sans trou ni doublon.
+        self._journaux: OrderedDict[str, deque[AtelierEvent]] = OrderedDict()
+        self._perdus: dict[str, int] = {}
+        # Les numéros partent de l'heure : ceux d'avant un redémarrage sont tous
+        # plus petits, et se reconnaissent.
+        self._depart = self._rang = int(time.time() * 1000) * 1000
+        # Le message qui a ouvert le tour en cours, par conversation.
+        self._en_cours: dict[str, AtelierEvent] = {}
 
-    def souscrire(self, session_id: str) -> queue.Queue:
-        file: queue.Queue = queue.Queue(maxsize=2000)
+    def etat(self, session_id: str) -> tuple[int, AtelierEvent | None]:
+        """Où reprendre le flux, et le message du tour ouvert — vus au même instant.
+
+        Un paragraphe en train de s'écrire n'est pas encore dans le fil : on
+        reprend à son premier mot, pas au milieu.
+        """
         with self._verrou:
+            entames = [e.seq for e in self._journaux.get(session_id) or () if e.raw_type in self.FRAGMENTS]
+            return min(entames) - 1 if entames else self._rang, self._en_cours.get(session_id)
+
+    def souscrire(self, session_id: str, depuis: int | None = None) -> queue.Queue:
+        """`depuis` : le dernier numéro reçu ; ce qui l'a suivi est rendu d'abord."""
+        # Plus large que le journal : on le rend d'un coup avant de suivre.
+        file: queue.Queue = queue.Queue(maxsize=self.GARDES * 2 + 1)
+        with self._verrou:
+            if depuis is not None:
+                # Zéro : une conversation qui vient de naître, son journal est complet.
+                perdu = self._perdus.get(session_id, 0)
+                if depuis < perdu or 0 < depuis < self._depart:
+                    # Trop loin, ou d'avant un redémarrage : l'écran relit le fil.
+                    file.put_nowait(AtelierEvent(kind="systeme", session_id=session_id, cause="relire"))
+                else:
+                    for ev in self._journaux.get(session_id) or ():
+                        if ev.seq > depuis:
+                            file.put_nowait(ev)
             self._abonnes.setdefault(session_id, []).append(file)
         return file
 
@@ -312,12 +350,39 @@ class DiffusionDesTours:
 
     def publier(self, session_id: str, ev: Any) -> None:
         with self._verrou:
-            files = list(self._abonnes.get(session_id) or [])
-        for file in files:
-            try:
-                file.put_nowait(ev)
-            except queue.Full:
-                pass
+            self._rang += 1
+            ev.seq = self._rang
+            if ev.kind != "heartbeat":
+                self._retenir(session_id, ev)
+            # Sous le verrou : deux événements arrivent dans l'ordre de leurs numéros.
+            for file in self._abonnes.get(session_id) or []:
+                try:
+                    file.put_nowait(ev)
+                except queue.Full:
+                    pass
+
+    def _retenir(self, session_id: str, ev: Any) -> None:
+        journal = self._journaux.setdefault(session_id, deque())
+        if ev.kind in ("fin", "erreur"):
+            self._en_cours.pop(session_id, None)
+        elif ev.kind == "systeme" and ev.cause == "message_parti":
+            self._en_cours[session_id] = ev
+            # Un tour neuf : le précédent se lit dans le fil.
+            if journal:
+                self._perdus[session_id] = journal[-1].seq
+                journal.clear()
+        self._journaux.move_to_end(session_id)
+        if ev.kind in ("texte", "outil_debut") and ev.raw_type not in self.FRAGMENTS:
+            entiers = [e for e in journal if e.raw_type not in self.FRAGMENTS]
+            if len(entiers) != len(journal):
+                journal.clear()
+                journal.extend(entiers)
+        journal.append(ev)
+        while len(journal) > self.GARDES:
+            self._perdus[session_id] = journal.popleft().seq
+        while len(self._journaux) > self.CONVERSATIONS:
+            ancienne, oublies = self._journaux.popitem(last=False)
+            self._perdus[ancienne] = oublies[-1].seq
 
 
 class DecisionBody(BaseModel):
@@ -373,6 +438,12 @@ class ProjectMcpBody(BaseModel):
 class SendMessageBody(BaseModel):
     message: str = ""
     attachments: list[str] = Field(default_factory=list)
+
+
+class EnvoiBody(SendMessageBody):
+    # Choisi par l'écran : il reconnaît à ce nom, dans le flux en direct, le
+    # message qu'il a déjà affiché ; et un envoi répété ne se rejoue pas.
+    envoi: str = ""
 
 
 class McpServerBody(BaseModel):
@@ -720,6 +791,8 @@ def build_app(
     projects = ProjectStore(settings)
     auth = OwnerAuth(settings)
     diffusion = DiffusionDesTours()
+    # Tout tour y passe, d'où qu'il parte : l'écran n'a qu'un flux à suivre.
+    store.publier = diffusion.publier
     # Les applications des projets : leur superviseur et le passage vers
     # l'hôte qui les sert (docs/atelier-applications.md).
     from mcp_gateway.atelier.apps.service import ServiceApps
@@ -1826,10 +1899,7 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         if sync_titles:
-            try:
-                store.sync_claude_titles()
-            except OSError:
-                pass
+            store.aligner_les_titres()
         sessions = store.list_sessions(slug, include_archived=include_archived)
         if kind in ("assistant", "code"):
             sessions = [s for s in sessions if s.kind == kind]
@@ -2059,20 +2129,61 @@ def build_app(
     ) -> dict[str, Any]:
         """Retire un message avant son départ.
 
-        C'est tout l'intérêt de garder la file chez nous plutôt que de l'écrire
-        aussitôt dans le CLI : un message déjà parti ne se reprend plus.
+        Tant que l'agent ne l'a pas lu, il se reprend ; une fois dans le fil,
+        non, et la réponse le dit (404).
         """
-        if not harness.messages.annuler(session_id, message_id):
+        if not harness.annuler_un_message(session_id, message_id):
             raise HTTPException(404, "message not queued")
+        diffusion.publier(
+            session_id,
+            AtelierEvent(kind="systeme", session_id=session_id, cause="message_retire", tool_id=message_id),
+        )
         return {"annule": message_id}
+
+    @router.post("/sessions/{session_id}/envois")
+    def envoyer_un_message(
+        session_id: str,
+        body: EnvoiBody,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """Prend un message et répond aussitôt : le tour se lit dans `/live`.
+
+        `parti` : il ouvre un tour. `en_file` : un tour travaille, l'agent le
+        lira à la prochaine étape. `deja` : le même envoi, répété par le réseau.
+        """
+        if not store.get(session_id):
+            raise HTTPException(404, "session not found")
+        message = body.message.strip()
+        pieces = [x.strip() for x in body.attachments if x.strip()]
+        if not message and not pieces:
+            raise HTTPException(400, "message or attachments required")
+        if body.envoi and not _envois_recus.premier(session_id, body.envoi):
+            return {"etat": "deja", "message_id": ""}
+        if _owner == "session":
+            messages_humains.noter(session_id)
+        try:
+            identifiant = store.envoyer(
+                session_id, message, attachment_ids=pieces, envoi=body.envoi, autonome=_owner == "session"
+            )
+        except KeyError:
+            raise HTTPException(404, "session not found") from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"etat": "en_file" if identifiant else "parti", "message_id": identifiant}
 
     @router.get("/sessions/{session_id}/live")
     def suivre_en_direct(
         session_id: str,
         request: Request,
         authorization: str | None = Header(default=None),
+        depuis: int | None = None,
+        last_event_id: str | None = Header(default=None),
     ) -> StreamingResponse:
         """Regarde un tour sans le déclencher.
+
+        `depuis` : le dernier numéro déjà lu (rendu avec le fil) ; la suite
+        arrive sans trou. Quand la ligne tombe, le navigateur se rebranche de
+        lui-même avec `Last-Event-ID`, qui l'emporte.
 
         L'autre adresse porte le message : s'y brancher pour observer
         relancerait le tour. Celle-ci ne fait qu'écouter — un second onglet,
@@ -2084,8 +2195,12 @@ def build_app(
         if not store.get(session_id):
             raise HTTPException(404, "session not found")
 
+        reprise = int(last_event_id) if (last_event_id or "").isdigit() else depuis
+
         def gen():
-            file = diffusion.souscrire(session_id)
+            # Après une coupure, le navigateur revient vite : une seconde, pas trois.
+            yield "retry: 1000" + chr(10) + chr(10)
+            file = diffusion.souscrire(session_id, reprise)
             # Tant que cet onglet regarde, on surveille aussi ce que VS Code
             # écrit de son côté : sans cela, il faudrait actualiser à la main
             # pour voir un message tapé dans l'autre fenêtre.
@@ -2095,7 +2210,9 @@ def build_app(
                     try:
                         ev = file.get(timeout=15)
                     except queue.Empty:
-                        yield ": battement" + chr(10) + chr(10)
+                        # Un événement, pas un commentaire : l'écran sait ainsi
+                        # que la ligne vit, et en rouvre une si elle se tait.
+                        yield "event: battement" + chr(10) + "data: {}" + chr(10) + chr(10)
                         continue
                     yield ev.as_sse()
             finally:
@@ -2167,25 +2284,21 @@ def build_app(
 
             def travail() -> None:
                 try:
-                    def relayer(ev: AtelierEvent) -> None:
-                        # Le même événement part par deux flux : celui-ci et
-                        # le flux en direct. L'onglet qui a envoyé reconnaît
-                        # le sien à cet identifiant, pas à son texte.
-                        if envoi and not ev.envoi:
-                            ev.envoi = envoi
-                        file.put(ev)
-                        diffusion.publier(session_id, ev)
-
-                    store.send(
+                    rendu = store.send(
                         session_id,
                         message,
                         attachment_ids=attachment_ids,
-                        on_event=relayer,
+                        on_event=file.put,
+                        envoi=envoi or "",
                         # Ce tour remonte par le flux : une question posée en
                         # chemin s'affichera, donc elle peut attendre.
                         peut_attendre=True,
                         autonome=qui == "session",
                     )
+                    for ev in rendu.events:
+                        # Sa seule trace ici : le message a rejoint un autre tour.
+                        if ev.cause == "message_en_file":
+                            file.put(ev)
                 except Exception as exc:  # noqa: BLE001
                     file.put(
                         AtelierEvent(kind="erreur", session_id=session_id, cause=str(exc))
@@ -2242,7 +2355,7 @@ def build_app(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         try:
-            rec = store.interrupt(session_id)
+            rec, _ = store.interrompre(session_id, doux=True)
         except KeyError:
             raise HTTPException(404, "session not found") from None
         return rec.to_dict()
@@ -2255,10 +2368,8 @@ def build_app(
         déjà. Il peut attendre une autre question — qui s'endormira à son tour.
         """
 
-        def publier(ev: AtelierEvent) -> None:
-            diffusion.publier(session_id, ev)
-
-        publier(
+        diffusion.publier(
+            session_id,
             AtelierEvent(
                 kind="systeme",
                 session_id=session_id,
@@ -2270,7 +2381,7 @@ def build_app(
         # Un agent lancé qui dormait reprend sous son lancement : sa fin sera
         # classée comme celle de n'importe quel tour.
         lanceur = getattr(app.state, "lancements", None)
-        if lanceur is not None and lanceur.reprendre_apres_veille(session_id, message, publier):
+        if lanceur is not None and lanceur.reprendre_apres_veille(session_id, message):
             return True
 
         def travail() -> None:
@@ -2280,21 +2391,17 @@ def build_app(
                 store.attendre_la_fin_du_tour(session_id, DELAI_D_ENDORMISSEMENT_S)
                 if lanceur is not None:
                     lanceur.attendre_l_endormissement(session_id, DELAI_D_ENDORMISSEMENT_S)
-                    if lanceur.reprendre_apres_veille(session_id, message, publier):
+                    if lanceur.reprendre_apres_veille(session_id, message):
                         return
                 store.send(
                     session_id,
                     message,
-                    on_event=publier,
                     peut_attendre=True,
                     # Le message est de l'Atelier : l'agent reprend ce qu'il faisait.
                     autonome=True,
                 )
-            except Exception as exc:  # noqa: BLE001 — la reprise ne doit pas disparaître en silence
-                diffusion.publier(
-                    session_id,
-                    AtelierEvent(kind="erreur", session_id=session_id, cause=str(exc)),
-                )
+            except Exception:  # noqa: BLE001 — l'erreur est déjà dite dans le flux
+                log.exception("reprise de %s", session_id[:8])
 
         threading.Thread(target=travail, daemon=True, name=f"reprise-{session_id[:8]}").start()
         return True
@@ -2445,6 +2552,9 @@ def build_app(
         session_id: str,
         _owner: str = Depends(require_owner),
     ) -> JSONResponse:
+        # Relevé avant la lecture : ce qui arrive pendant qu'on lit sera rendu
+        # par le flux, et l'écran reconnaît ce que le fil contenait déjà.
+        curseur, ouvert = diffusion.etat(session_id)
         try:
             text = store.transcript_text(session_id)
         except KeyError:
@@ -2460,7 +2570,18 @@ def build_app(
         # à la ligne est échappé.
         filtre = filtre_pour(settings)
         propre = "\n".join(filtre.texte(ligne) for ligne in text.split("\n"))
-        return JSONResponse({"session_id": session_id, "transcript": propre})
+        return JSONResponse(
+            {
+                "session_id": session_id,
+                "transcript": propre,
+                "curseur": curseur,
+                # Ce qui a été publié pendant la lecture : peut-être déjà dans le fil.
+                "relu_jusqu_a": diffusion.etat(session_id)[0],
+                "en_cours": ouvert is not None,
+                "ouvert": {"id": ouvert.tool_id, "texte": ouvert.text, "envoi": ouvert.envoi} if ouvert else None,
+                "file": harness.messages.en_attente(session_id),
+            }
+        )
 
     @router.get("/sessions/{session_id}/equipe")
     def equipe_de_la_conversation(
