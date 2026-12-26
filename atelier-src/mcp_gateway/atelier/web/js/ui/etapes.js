@@ -430,8 +430,10 @@ export function regrouperTour(blocs, { aCarte = () => false, raisonnement = regl
  * @param {string} [phase] la phase du flux (`attente`, `reflexion`, `outil`, `decision`)
  */
 export function etapeEnCours(blocs, phase = "") {
-  const liste = Array.isArray(blocs) ? blocs : [];
-  const dernier = liste[liste.length - 1];
+  // Une demande tranchée n'attend plus personne : c'est son action qui se fait.
+  const dernier = (Array.isArray(blocs) ? blocs : []).findLast(
+    (b) => b && (b.type !== "decision" || !b.etat || b.etat === "en_attente")
+  );
   if (!dernier) return phase === "reflexion" ? "Réflexion…" : "En attente du modèle…";
   if (dernier.type === "tool") {
     return dernier.status === "running" ? `${libelleEtape(dernier)}…` : libelleEtape(dernier);
