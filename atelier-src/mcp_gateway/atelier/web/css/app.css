@@ -3799,14 +3799,14 @@ button.session-face-link {
    Troisième colonne de la vue Code quand il est ouvert. Ses cadres ne sont
    jamais recréés par le rendu du fil ; changer d'onglet ne fait que masquer. */
 .view-code.panneau-ouvert {
-  grid-template-columns: 240px minmax(22rem, 1fr) minmax(320px, 46%);
+  grid-template-columns: 240px minmax(22rem, 1fr) minmax(320px, var(--panneau-largeur, 46%));
 }
 
 /* Sur un écran moyen, la liste des conversations laisse sa place : le fil et
    le panneau passent avant. « Replier » la rend. */
 @media (max-width: 1280px) and (min-width: 721px) {
   .view-code.panneau-ouvert {
-    grid-template-columns: minmax(20rem, 1fr) minmax(320px, 52%);
+    grid-template-columns: minmax(20rem, 1fr) minmax(320px, var(--panneau-largeur, 52%));
   }
 
   .view-code.panneau-ouvert .sidebar {
@@ -3820,6 +3820,7 @@ button.session-face-link {
 }
 
 .panneau {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3828,12 +3829,84 @@ button.session-face-link {
   background: var(--bg-elev);
 }
 
+/* Une seule rangée : les onglets à gauche, les gestes de la page à droite. Les
+   gestes ne montrent que leur icône ; leur nom est dans l'infobulle et pour
+   les lecteurs d'écran. */
 .panneau-tete {
+  container: panneau-tete / inline-size;
+  border-bottom: 1px solid var(--line);
+}
+
+.panneau-rangee {
   display: flex;
   align-items: center;
   gap: 0.35rem;
   padding: 0.4rem 0.5rem;
-  border-bottom: 1px solid var(--line);
+}
+
+/* La poignée a sa propre bande : elle ne couvre ni le fil, ni sa barre de
+   défilement, ni la page. */
+.panneau-poignee {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panneau-poignee::before {
+  position: absolute;
+  top: calc(50% - 1.25rem);
+  left: 4px;
+  width: 4px;
+  height: 2.5rem;
+  border-radius: 2px;
+  background: var(--muted);
+  content: "";
+}
+
+.panneau-poignee:hover::before,
+.panneau-se-regle .panneau-poignee::before {
+  background: var(--accent);
+}
+
+.panneau-poignee:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.panneau-se-regle {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.panneau-se-regle .panneau-cadre {
+  pointer-events: none;
+}
+
+@media (min-width: 721px) {
+  .panneau {
+    padding-left: 12px;
+  }
+
+  /* Pleine largeur : par-dessus le fil, qui garde sa mise en page et l'endroit
+     où il était défilé. */
+  .view-code.panneau-agrandi {
+    position: relative;
+  }
+
+  .view-code.panneau-agrandi > .panneau {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .view-code.panneau-agrandi .panneau-poignee {
+    display: none;
+  }
 }
 
 /* « Replier » : une flèche vers le bord où le panneau se range, et son mot. */
@@ -3893,6 +3966,11 @@ button.session-face-link {
   border-color: transparent;
   background: transparent;
   padding-right: 0.2rem;
+}
+
+/* Sans bouton de fermeture, le titre garde sa marge. */
+.panneau-onglet-groupe > .panneau-onglet:last-child {
+  padding-right: 0.6rem;
 }
 
 .panneau-onglet[aria-selected="true"] {
@@ -3961,10 +4039,66 @@ button.session-face-link {
 
 .panneau-outils {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: 0.25rem;
-  padding: 0.3rem 0.5rem;
-  border-bottom: 1px solid var(--line);
+  margin-left: auto;
+}
+
+.panneau-outils .panneau-btn,
+.panneau-agrandir {
+  flex: none;
+  justify-content: center;
+  min-width: var(--cible);
+  font-size: 1.1rem;
+}
+
+.panneau-outils[hidden] + .panneau-agrandir {
+  margin-left: auto;
+}
+
+.panneau-outils .panneau-btn-texte {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Assez de place : le geste principal dit son nom. */
+@container panneau-tete (min-width: 48rem) {
+  .panneau-outils .panneau-demande {
+    font-size: 0.875rem;
+  }
+
+  .panneau-outils .panneau-demande .panneau-btn-texte {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+  }
+}
+
+/* Panneau étroit, ou téléphone : les gestes passent dessous plutôt que
+   d'écraser les onglets. */
+@container panneau-tete (max-width: 34rem) {
+  .panneau-rangee {
+    flex-wrap: wrap;
+  }
+
+  /* La place de « Replier » et du « + », sur la même rangée que les onglets. */
+  .panneau-onglets {
+    max-width: calc(100% - 9.5rem);
+  }
+
+  .panneau-outils {
+    order: 1;
+    flex: 1 1 70%;
+    margin-left: 0;
+  }
+
+  .panneau-agrandir {
+    order: 2;
+  }
 }
 
 /* Le catalogue prend la place de la page : le retour y mène, en haut. */
@@ -4018,8 +4152,71 @@ button.session-face-link {
   background: var(--cadre-app-fond);
 }
 
-/* L'onglet « Agents » : ce qui attend un accord, puis l'équipe. Il se dessine
-   ici, à la place d'un cadre. */
+/* L'onglet « En cours » : l'agent de la conversation, au-dessus de son équipe. */
+.tour-tete,
+.tour-fichier {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.tour-tete {
+  min-height: var(--cible);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.tour-dit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tour-sous {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-plan .plan-travail {
+  gap: var(--esp-1);
+  margin: 0;
+}
+
+.tour-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tour-fichier {
+  min-height: var(--cible);
+  border-top: 1px solid var(--line);
+}
+
+.tour-message {
+  padding: var(--esp-2) 0;
+  white-space: pre-wrap;
+}
+
+.tour-tete > .panneau-btn,
+.tour-fichier > .panneau-btn {
+  flex: none;
+  min-height: var(--cible);
+}
+
+.tour-reste-tete {
+  display: flex;
+  align-items: center;
+  min-height: var(--cible);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* Ce qui attend un accord et l'équipe : l'onglet se dessine ici, à la place d'un cadre. */
 .equipe {
   position: absolute;
   inset: 0;
@@ -4145,20 +4342,10 @@ details[open] > summary > .equipe-pli {
     min-height: var(--cible);
   }
 
-  /* Sur un téléphone, les gestes de la barre d'outils ne gardent que leur
-     icône (leur nom reste dans l'infobulle et pour les lecteurs d'écran). */
-  .panneau-outils .panneau-btn-texte {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-
-  .panneau-outils .panneau-btn {
-    min-width: var(--cible);
-    justify-content: center;
-    font-size: 1.1rem;
+  /* Le panneau couvre déjà tout l'écran : ni largeur à régler, ni à agrandir. */
+  .panneau-poignee,
+  .panneau-agrandir {
+    display: none;
   }
 
   .panneau-ajouter,
@@ -6825,7 +7012,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   }
 
   .hub.volet-replie .view-code.panneau-ouvert {
-    grid-template-columns: minmax(22rem, 1fr) minmax(320px, 46%);
+    grid-template-columns: minmax(22rem, 1fr) minmax(320px, var(--panneau-largeur, 46%));
   }
 
   .hub.volet-replie .shell-sidebar,

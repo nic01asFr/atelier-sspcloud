@@ -214,6 +214,27 @@ def test_montrer_epingle_a_la_conversation_et_previent_les_onglets(atelier: Test
     assert [v["id"] for v in r.json()["vues"]] == [vue["id"]]
 
 
+def test_une_vue_dit_si_sa_creation_est_un_serveur(atelier: TestClient) -> None:
+    """Le panneau n'offre « Télécharger » que sur des fichiers ; le mode se relit, il ne s'enregistre pas."""
+    conv = conversation(atelier)
+    projet = atelier.app.state.settings.projects_dir / "demo"
+    (projet / "artifacts" / "carte" / "artefact.json").write_text(
+        json.dumps({"version": 1, "commande": ["python3", "app.py", "--port", "{port}"]}), encoding="utf-8"
+    )
+    for nom, serveur in (("site", False), ("carte", True)):
+        r = atelier.put(f"/v1/panneau/{conv}/vues", json={"projet": "demo", "nom": nom}, headers=porteur(atelier))
+        assert r.status_code == 200 and r.json()["serveur"] is serveur
+    def modes() -> dict[str, bool]:
+        vues = atelier.get(f"/v1/panneau/{conv}", headers=porteur(atelier)).json()["vues"]
+        return {v["nom"]: v["serveur"] for v in vues}
+
+    assert modes() == {"site": False, "carte": True}
+    (projet / "artifacts" / "carte" / "artefact.json").unlink()
+    assert modes() == {"site": False, "carte": False}
+    fichier = atelier.app.state.panneau.dossier / f"{conv}.json"
+    assert "serveur" not in fichier.read_text(encoding="utf-8")
+
+
 def test_montrer_refuse_ce_qui_n_existe_pas_ou_n_est_pas_du_projet(atelier: TestClient) -> None:
     conv = conversation(atelier, "demo")
     o = outils(atelier)

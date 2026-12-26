@@ -509,7 +509,7 @@ async function attendre() {
   await attendre();
   egal(appels.find((a) => a[0] === "enregistrer"), ["enregistrer", "autre", "secret", "conversation"], "enregistrée dans le projet nommé, à la conversation");
   egal(onglets().map((b) => texte(b)), ["autre · secret"], "l'onglet dit son projet");
-  egal(gestes(), ["Recharger", "Détacher"], "pas d'épingle au projet pour la création d'un autre projet");
+  egal(gestes(), ["Demander un changement", "Recharger", "Télécharger", "Détacher"], "pas d'épingle au projet pour la création d'un autre projet");
 
   // Un refus du serveur se dit, puis une action réussie efface la note.
   refuser = true;

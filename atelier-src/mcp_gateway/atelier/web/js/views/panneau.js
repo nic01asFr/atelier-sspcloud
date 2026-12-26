@@ -39,15 +39,18 @@
  * signal passe sur le bouton du panneau. C'est un flux vivant : pas épinglé,
  * et son cadre (donc le screencast) n'existe que tant qu'il est affiché.
  *
- * L'onglet « Agents » (`views/equipe.js`) : présent tant que la conversation a
- * une équipe, en premier. Il n'ouvre jamais le panneau : un accord attendu
+ * L'onglet « En cours » (`views/tour.js` et `views/equipe.js`) : l'agent de la
+ * conversation et son équipe, en premier, dès le premier tour. Il n'ouvre
+ * jamais le panneau : le bouton dit que l'agent travaille, et un accord attendu
  * met un signal.
  */
 
 import { icone } from "../ui/icones.js";
+import { enregistrerSurLePoste } from "../ui/telechargement.js";
 import * as S from "../state.js";
 import { boutonDeFiche, rendrePanneauApplications } from "./applications.js";
 import { creerEquipe } from "./equipe.js";
+import { creerTour } from "./tour.js";
 
 const BAC_A_SABLE =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-same-origin";
@@ -64,12 +67,12 @@ export function estLeNavigateur(vue) {
   return !!(vue && vue.genre === "navigateur");
 }
 
-/** L'onglet « Agents » : l'équipe de la conversation, dessinée ici, sans cadre. */
+/** L'onglet « En cours » : l'agent de la conversation et son équipe, dessinés ici, sans cadre. */
 export function estLEquipe(vue) {
   return !!(vue && vue.genre === "equipe");
 }
 
-const VUE_DE_L_EQUIPE = { id: "equipe", genre: "equipe", titre: "Agents", par: "agent" };
+const VUE_DE_L_EQUIPE = { id: "equipe", genre: "equipe", titre: "En cours", par: "agent" };
 
 /** Un flux vivant : ne tourne que s'il est affiché. */
 export function estUnFluxVivant(vue) {
@@ -138,6 +141,14 @@ export function adresseDeLaVue(vue) {
   return vue.chemin ? `${base}?chemin=${encodeURIComponent(vue.chemin)}` : base;
 }
 
+/**
+ * Une création se télécharge si ce sont des fichiers. L'Atelier dit `serveur`
+ * sur chaque vue ; s'il s'est trompé entre-temps, la route refuse et dit pourquoi.
+ */
+export function seTelecharge(vue) {
+  return !!vue && !estUnService(vue) && !estLeNavigateur(vue) && !estLEquipe(vue) && !vue.serveur;
+}
+
 /** La liste des onglets après qu'une vue arrive : même objet, même onglet. */
 export function fusionnerVues(vues, vue) {
   const reste = (vues || []).filter((v) => v.id !== vue.id);
@@ -171,6 +182,18 @@ export function titreDeLOnglet(vue, projetDeLaConversation) {
 export function sEpingleAuProjet(vue, projetDeLaConversation) {
   if (!vue || estUnService(vue) || estLeNavigateur(vue) || estLEquipe(vue)) return false;
   return !vue.projet || !projetDeLaConversation || vue.projet === projetDeLaConversation;
+}
+
+/** Une page qu'on peut faire changer par l'agent : une création, pas un service ni son navigateur. */
+export function seChange(vue) {
+  return !!(vue && vue.nom) && !estUnService(vue) && !estLeNavigateur(vue) && !estLEquipe(vue);
+}
+
+/** Le début d'un message sur la page affichée : la personne écrit la suite. */
+export function debutDeDemande(vue, projetDeLaConversation) {
+  const ailleurs = vue.projet && projetDeLaConversation && vue.projet !== projetDeLaConversation;
+  const lieu = `artifacts/${vue.nom}/${vue.chemin || ""}${ailleurs ? `, projet ${vue.projet}` : ""}`;
+  return `Dans la création « ${vue.titre || vue.nom} » (${lieu}) : `;
 }
 
 /**
@@ -246,6 +269,8 @@ export function createPanneauView(ctx) {
     vues: [],
     actif: null,
     ouvert: false,
+    // Pleine largeur : le panneau couvre le fil, qui garde sa place dessous.
+    agrandi: false,
     catalogue: false,
     erreur: "",
     rayon: "creations",
@@ -253,46 +278,118 @@ export function createPanneauView(ctx) {
     // replié le panneau pendant qu'il y était (il ne se rouvre plus seul).
     signal: false,
     replie: false,
+    // Les pages de la conversation arrivent : rien à conclure de leur absence.
+    enLecture: false,
+    // Le catalogue s'est montré faute d'onglet, dans une conversation lue.
+    fauteDeMieux: false,
+    // L'onglet qu'on regardait en quittant cette conversation.
+    aRetrouver: null,
   };
+  const quittes = new Map();
   // Les appels d'outils de navigation du tour, reconnus à leur fin (`outil_fin`
   // ne porte que l'identifiant de l'appel).
   const appelsDeNavigation = new Set();
+  // Les vues dont les fichiers se préparent : leur bouton attend.
+  const enPreparation = new Set();
 
-  const zoneEquipe = el("div", "equipe");
-  zoneEquipe.hidden = true;
-  const equipe = creerEquipe({
-    zone: zoneEquipe,
-    api,
-    state,
-    actions: { ouvrirConversation: (projet, id) => ctx.ouvrirConversation?.(projet, id) },
-    apres: suivreLEquipe,
-  });
-
-  /** L'onglet « Agents » vient et part avec l'équipe ; il reste le premier. */
-  function suivreLEquipe() {
-    const autres = local.vues.filter((v) => !estLEquipe(v));
-    local.vues = equipe.existe() ? [VUE_DE_L_EQUIPE, ...autres] : autres;
-    if (!local.vues.some((v) => v.id === local.actif)) local.actif = local.vues.at(-1)?.id || null;
-    rendre();
-  }
-
-  const racine = () => document.getElementById("panneau");
-  const vueCode = () => document.getElementById("view-code");
   // Le projet de la conversation ouverte, par sa fiche d'abord (le projet
   // sélectionné dans l'arbre peut être un autre).
   const projetDeLaConversation = () =>
     state.sessions?.find((s) => s.session_id === state.sessionId)?.slug || state.slug || "";
+
+  const zoneEquipe = el("div", "equipe");
+  zoneEquipe.hidden = true;
+  const tour = creerTour({
+    state,
+    projet: () => projetDeLaConversation(),
+    actions: {
+      arreter: () => ctx.arreterLeTour?.(),
+      retirer: (id) => ctx.retirerDeLaFile?.(id),
+      montrer: (nom) => enregistrer({ projet: projetDeLaConversation(), nom, titre: nom, epingle: "conversation" }),
+    },
+  });
+  const equipe = creerEquipe({
+    zone: zoneEquipe,
+    api,
+    state,
+    tour,
+    actions: { ouvrirConversation: (projet, id) => ctx.ouvrirConversation?.(projet, id) },
+    apres: () => rendre(),
+  });
+
+  /** L'onglet « En cours » vient avec le premier tour, ou l'équipe ; il reste le premier. */
+  function tenirLOngletEnCours() {
+    const autres = local.vues.filter((v) => !estLEquipe(v));
+    const voulu = tour.existe() || equipe.existe();
+    if (voulu !== (autres.length !== local.vues.length)) {
+      // Le catalogue était sous les yeux faute de mieux : il y reste.
+      if (voulu && local.ouvert && local.fauteDeMieux) local.catalogue = true;
+      local.vues = voulu ? [VUE_DE_L_EQUIPE, ...autres] : autres;
+    } else if (voulu && !estLEquipe(local.vues[0])) {
+      local.vues = [VUE_DE_L_EQUIPE, ...autres];
+    }
+    local.fauteDeMieux = !local.vues.length && !local.enLecture && !state.chargementFil;
+    if (local.aRetrouver && local.vues.some((v) => v.id === local.aRetrouver)) {
+      local.actif = local.aRetrouver;
+      local.aRetrouver = null;
+    }
+    if (!local.vues.some((v) => v.id === local.actif)) local.actif = local.vues.at(-1)?.id || null;
+  }
+
+  /** Un onglet choisi, par la personne ou par l'agent, prime sur celui qu'on allait retrouver. */
+  function choisir(id) {
+    local.actif = id;
+    local.aRetrouver = null;
+  }
+
+  const racine = () => document.getElementById("panneau");
+  const vueCode = () => document.getElementById("view-code");
   const dansLAssistant = () => S.estAssistant(state);
 
   function ouvrir(oui) {
     local.ouvert = !!oui;
+    if (!local.ouvert) local.agrandi = false;
     if (!local.ouvert && local.vues.some(estLeNavigateur)) local.replie = true;
     if (local.ouvert && local.actif === "navigateur") local.signal = false;
     rendre();
   }
 
+  /** Le message s'ouvre avec la page déjà citée ; le fil revient sous les yeux. */
+  function demanderUnChangement(vue) {
+    // Au téléphone, le panneau couvre tout : il se replie, la page reste en onglet.
+    if (globalThis.matchMedia?.("(max-width: 720px)")?.matches) ouvrir(false);
+    else {
+      local.agrandi = false;
+      rendre();
+    }
+    ctx.preparerLeMessage?.(debutDeDemande(vue, projetDeLaConversation()));
+  }
+
+  /** Le panneau couvre le fil et les conversations : ils ne se parcourent plus au clavier. */
+  function tenirLaPleineLargeur(visible) {
+    const agrandi = visible && local.agrandi;
+    const code = vueCode();
+    code.classList.toggle("panneau-agrandi", agrandi);
+    for (const n of code.children || []) {
+      if (n === racine()) continue;
+      if (agrandi) n.setAttribute("inert", "");
+      else n.removeAttribute("inert");
+    }
+    const b = document.getElementById("panneau-agrandir");
+    if (!b || b.dataset.agrandi === String(agrandi)) return;
+    b.dataset.agrandi = String(agrandi);
+    const libelle = agrandi ? "Revenir à côté du fil" : "Afficher le panneau en pleine largeur";
+    b.title = libelle;
+    b.setAttribute("aria-label", libelle);
+    b.replaceChildren(icone(agrandi ? "reduire" : "agrandir"));
+  }
+
   async function charger(sessionId) {
+    if (sessionChargee && local.actif) quittes.set(sessionChargee, local.actif);
     sessionChargee = sessionId;
+    local.aRetrouver = quittes.get(sessionId) || null;
+    local.enLecture = !!sessionId;
+    local.fauteDeMieux = false;
     for (const f of iframes.values()) f.remove();
     iframes.clear();
     local.vues = [];
@@ -301,6 +398,7 @@ export function createPanneauView(ctx) {
     local.erreur = "";
     local.signal = false;
     local.replie = false;
+    local.agrandi = false;
     appelsDeNavigation.clear();
     // Le catalogue dessiné pour une conversation n'est pas celui de la suivante
     // (autre projet, ou l'Assistant) : il se redessine à l'ouverture.
@@ -323,10 +421,12 @@ export function createPanneauView(ctx) {
       local.vues = rendu.vues || [];
       local.actif = local.vues.length ? local.vues[local.vues.length - 1].id : null;
     } catch (err) {
+      if (chargement !== demande || sessionChargee !== sessionId) return;
       local.erreur = err.message || String(err);
     }
+    local.enLecture = false;
     rendre();
-    lEquipe.then(() => sessionChargee === sessionId && suivreLEquipe());
+    lEquipe.then(() => sessionChargee === sessionId && rendre());
     // Une conversation dont l'agent a déjà un navigateur ouvert retrouve son
     // onglet, sans ouvrir le panneau.
     try {
@@ -347,7 +447,7 @@ export function createPanneauView(ctx) {
     const decision = decisionDuNavigateur(local);
     if (decision === "ouvrir") {
       local.ouvert = true;
-      local.actif = "navigateur";
+      choisir("navigateur");
       local.catalogue = false;
       local.signal = false;
     } else if (decision === "signaler") {
@@ -361,7 +461,7 @@ export function createPanneauView(ctx) {
     if (!vue?.id) return;
     const deja = local.vues.some((v) => v.id === vue.id);
     local.vues = fusionnerVues(local.vues, vue);
-    local.actif = vue.id;
+    choisir(vue.id);
     local.ouvert = true;
     local.catalogue = false;
     local.erreur = "";
@@ -435,6 +535,28 @@ export function createPanneauView(ctx) {
       local.erreur = err.message || String(err);
       rendre();
     }
+  }
+
+  async function donner(slug, nom) {
+    enregistrerSurLePoste(await api.telechargerApp(slug, nom));
+  }
+
+  /** « Télécharger », depuis l'onglet : la page affichée n'est pas touchée. */
+  async function telecharger(vue) {
+    const conversation = sessionChargee;
+    local.erreur = "";
+    enPreparation.add(vue.id);
+    rendre();
+    let erreur = "";
+    try {
+      await donner(vue.projet, vue.nom);
+    } catch (err) {
+      erreur = `Téléchargement impossible : ${err.message || err}`;
+    }
+    enPreparation.delete(vue.id);
+    // L'échec ne se dit que dans la conversation où le geste a été fait.
+    if (erreur && sessionChargee === conversation) local.erreur = erreur;
+    rendre();
   }
 
   function detacher(vue) {
@@ -561,6 +683,7 @@ export function createPanneauView(ctx) {
             demarrer: (nom) => api.startApp(slug, nom),
             arreter: (nom) => api.stopApp(slug, nom),
             journal: (nom) => api.appJournal(slug, nom, 200),
+            telecharger: (nom) => donner(slug, nom),
             copier: (texte) => (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.resolve()),
             montrer: (f) =>
               enregistrer({ projet: slug, nom: f.nom, titre: f.titre || f.nom, epingle: "conversation" }),
@@ -603,6 +726,7 @@ export function createPanneauView(ctx) {
               demarrer: (nom) => api.startApp(slug, nom),
               arreter: (nom) => api.stopApp(slug, nom),
               journal: (nom) => api.appJournal(slug, nom, 200),
+              telecharger: (nom) => donner(slug, nom),
               copier: (texte) => (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.resolve()),
               montrer: (f) => enregistrer({ projet: slug, nom: f.nom, titre: f.titre || f.nom, epingle: "conversation" }),
               recharger,
@@ -620,10 +744,14 @@ export function createPanneauView(ctx) {
     const aside = racine();
     const code = vueCode();
     if (!aside || !code) return;
+    tenirLOngletEnCours();
     const visible = state.view === "code" && !!state.sessionId && local.ouvert;
     aside.hidden = !visible;
     code.classList.toggle("panneau-ouvert", visible);
-    equipe.montrer(visible && local.actif === VUE_DE_L_EQUIPE.id && !local.catalogue);
+    tenirLaPleineLargeur(visible);
+    const enVue = visible && local.actif === VUE_DE_L_EQUIPE.id && !local.catalogue;
+    equipe.montrer(enVue);
+    tour.montrer(enVue);
     if (!visible) {
       // Panneau replié : aucun bureau ne tourne pour rien.
       for (const v of local.vues) {
@@ -638,7 +766,9 @@ export function createPanneauView(ctx) {
       bascule.setAttribute("aria-expanded", visible ? "true" : "false");
       const accord = equipe.attendUnAccord();
       const signal = (local.signal || accord) && !visible ? " ●" : "";
-      bascule.textContent = (local.vues.length ? `Panneau (${local.vues.length})` : "Panneau") + signal;
+      const pages = local.vues.filter((v) => !estLEquipe(v)).length;
+      const travail = tour.enCours() ? " · en cours" : "";
+      bascule.textContent = (pages ? `Panneau (${pages})` : "Panneau") + travail + signal;
       if (signal) bascule.title = accord ? "Un agent attend un accord" : "Le navigateur de l'agent a changé de page";
       else bascule.removeAttribute("title");
     }
@@ -670,7 +800,7 @@ export function createPanneauView(ctx) {
         // Une seule tabulation pour l'ensemble des onglets ; ← → Début Fin les parcourent.
         b.setAttribute("tabindex", actif ? "0" : "-1");
         b.addEventListener("click", () => {
-          local.actif = v.id;
+          choisir(v.id);
           local.catalogue = false;
           local.erreur = "";
           local.defiler = true;
@@ -681,7 +811,7 @@ export function createPanneauView(ctx) {
           const cible = ongletVoisin(local.vues, v.id, ev.key);
           if (!cible) return;
           ev.preventDefault();
-          local.actif = cible.id;
+          choisir(cible.id);
           local.catalogue = false;
           local.erreur = "";
           local.defiler = true;
@@ -690,7 +820,7 @@ export function createPanneauView(ctx) {
           rendre();
         });
         groupe.append(b);
-        // L'onglet « Agents » suit l'équipe : il n'y a rien à fermer.
+        // L'onglet « En cours » suit la conversation : il n'y a rien à fermer.
         if (estLEquipe(v)) return groupe;
         // Fermer se fait sur l'onglet lui-même, comme partout.
         const fermer = el("button", "panneau-onglet-fermer");
@@ -718,6 +848,11 @@ export function createPanneauView(ctx) {
     if (active && !estLEquipe(active)) {
       const epingle = libelleEpingle(active);
       const gestes = [];
+      if (seChange(active)) {
+        const demande = bouton("Demander un changement", "Demander un changement sur cette page",
+          () => demanderUnChangement(active), "ghost panneau-btn panneau-demande", "crayon");
+        gestes.push(demande);
+      }
       // Un service ou le navigateur ne s'épinglent pas : ils ne reviennent pas seuls (J-f).
       // Ni la création d'un autre projet que celui de la conversation (l'Assistant).
       if (sEpingleAuProjet(active, projetDeLaConversation())) {
@@ -735,6 +870,18 @@ export function createPanneauView(ctx) {
             rendre();
           }
         }, "ghost panneau-btn", "relancer"),
+      );
+      if (seTelecharge(active)) {
+        const attend = enPreparation.has(active.id);
+        const b = bouton(
+          attend ? "Préparation…" : "Télécharger",
+          attend ? "Préparation du fichier…" : "Télécharger les fichiers de cette création",
+          () => telecharger(active), "ghost panneau-btn", "telecharger",
+        );
+        b.disabled = attend;
+        gestes.push(b);
+      }
+      gestes.push(
         bouton("Détacher", "Ouvrir dans un onglet du navigateur", () => detacher(active), "ghost panneau-btn", "detacher"),
       );
       outils.replaceChildren(...gestes);
@@ -814,6 +961,10 @@ export function createPanneauView(ctx) {
       rendre();
     });
     document.getElementById("panneau-replier")?.addEventListener("click", () => ouvrir(false));
+    document.getElementById("panneau-agrandir")?.addEventListener("click", () => {
+      local.agrandi = !local.agrandi;
+      rendre();
+    });
   }
 
   /** Appelé à chaque rendu : charge le panneau de la conversation qui s'ouvre. */
@@ -828,5 +979,5 @@ export function createPanneauView(ctx) {
     rendre();
   }
 
-  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, relireLEquipe: equipe.relire };
+  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, suivreLeFil: tour.suivre, relireLEquipe: equipe.relire };
 }

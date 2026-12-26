@@ -491,8 +491,15 @@ ne s'exécute dans l'origine de l'Atelier.
 *Un agent code* : `atelier_artefact_creer(nom, mode?)`, `atelier_artefact_verifier`,
 `_demarrer`, `_arreter`, `_journal`, `atelier_artefacts` ; sans MCP, `~/work/bin/atelier-app`.
 Il n'agit pas sur la création d'une autre conversation (`forcer` sur demande). *La personne* :
-dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Démarrer,
-Arrêter, Journal, Copier l'URL).
+dans le panneau, le catalogue des créations du projet (mode, état, auteur ; Montrer, Télécharger,
+Démarrer, Arrêter, Journal, Copier l'URL).
+
+**Télécharger** : sur la fiche du catalogue et dans l'onglet, pour une création autonome. Un seul
+fichier est donné tel quel, au nom de la création ; plusieurs font une archive `.zip`. Ce sont les
+fichiers d'origine, sans les noms cachés, `node_modules`, `artefact.json` ni les liens symboliques.
+Une application serveur ne se télécharge pas : son code peut être ailleurs dans le projet. Une page
+qui lit ses données par script peut ne pas s'afficher en entier une fois ouverte depuis le disque.
+Route : `GET /v1/apps/{projet}/{nom}/telecharger`, toujours en pièce jointe.
 
 **Codes de passage et portée.** Les deux origines ne partagent aucun cookie. Pour ouvrir une
 création, l'Atelier émet un **code** d'usage unique (60 s pour la personne), lié à une **portée**,
@@ -515,7 +522,8 @@ fait) : `acces` vaut `proprietaire` seulement. Sans hôte des applications décl
 grisé.
 
 **Code** : `atelier/artifacts.py`, `artefacts_servis.py`, `outils_conversation.py`, `apps/`
-(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`),
+(`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`,
+`telechargement.py`),
 `bin/atelier-app` ; `web/js/views/applications.js`.
 **Doc** : [`atelier-applications.md`](atelier-applications.md),
 [`atelier-hebergement.md`](atelier-hebergement.md).
@@ -552,16 +560,25 @@ redessine). Une vue est épinglée à la conversation (`~/work/panneau/<conversa
 - Un flux vivant (bureau, navigateur) ne s'ouvre que sur un geste ou un événement de navigation,
   n'est jamais épinglé, et s'arrête quand son onglet est masqué.
 
-**L'onglet « Agents »** : présent dès que la conversation fait travailler d'autres agents, sous-agents
-de Claude Code ou agents lancés (`atelier_lancer_agent`). Il n'ouvre jamais le panneau seul : un accord
-attendu met un signal sur le bouton. En tête, les accords attendus ; en dessous, l'équipe. La règle de
-qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
+**La disposition** : la poignée du panneau règle sa largeur (souris, doigt, ou flèches ; Entrée ou un double
+clic rend celle d'origine), retenue sur l'appareil. « Pleine largeur » couvre le fil sans le déplacer. Les
+gestes de la page sont des icônes dans la rangée des onglets ; ils passent dessous quand le panneau est étroit.
+« Demander un changement » cite la création dans le message, sans l'envoyer ; il n'existe pas pour un service
+ni pour le navigateur de l'agent.
+
+**L'onglet « En cours »** : l'agent de la conversation, dès son premier tour. En tête, l'étape, la durée et
+« Arrêter » ; puis les accords attendus, le plan, les fichiers écrits, les messages en attente ; en bas,
+l'équipe : sous-agents de Claude Code et agents lancés (`atelier_lancer_agent`). Au repos, le bilan du
+dernier tour. Il n'ouvre jamais le panneau seul : le bouton dit « en cours », et un accord attendu y met
+un signal. Un fichier écrit par une commande du terminal n'y figure pas : seuls les outils d'écriture se
+lisent dans le fil. La règle de qui répond ne change pas : l'agent pilote dans le projet, la personne au dehors (`perimetre_du_lanceur.py`).
 Une demande endormie y reste et se répond de là ; si elle disparaît (conversation arrêtée, supprimée, demande
 classée), l'agent lancé est arrêté avec elle au lieu d'attendre sans fin.
 Un sous-agent de Claude Code ne s'arrête pas d'ici : il faut passer par l'agent qui l'a appelé.
 Routes : `GET /v1/sessions/{id}/equipe` et `…/equipe/{agent}/fil`.
 
-**Code** : `atelier/panneau.py`, `web/js/views/panneau.js` ; pour « Agents », `atelier/equipe.py`,
+**Code** : `atelier/panneau.py`, `web/js/views/panneau.js`, `web/js/controllers/largeur-panneau.js` ; pour « En cours »,
+`web/js/ui/lecture-du-tour.js`, `web/js/views/tour.js`, et pour l'équipe `atelier/equipe.py`,
 `web/js/views/equipe.js`. **Doc** : [`vision/panneau.md`](vision/panneau.md).
 
 ### 7.3 Bureaux relayés (QGIS, Blender, n8n)

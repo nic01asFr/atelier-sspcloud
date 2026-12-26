@@ -4,6 +4,18 @@
 25/09/2026. Suit le format de `docs/vision/cadre.md`. **Proposition, à
 valider.** Aucun code n'a été modifié pour l'écrire.
 
+## État (24/12/2026, branche `onglet-en-cours`) : l'agent de la conversation, dans l'onglet « En cours »
+
+L'onglet « Agents » ci-dessous devient « En cours » : l'agent de la conversation en tête, son équipe en bas. Conception :
+[`2026-12-24-panneau-de-l-agent-design.md`](../superpowers/specs/2026-12-24-panneau-de-l-agent-design.md).
+
+- **Source** : le fil déjà affiché (`ui/lecture-du-tour.js`). Aucune route, aucun appel de plus pour l'agent lui-même.
+- **Le plan** se lit sous ses deux formes : `TodoWrite`, ou `TaskCreate` et `TaskUpdate`.
+- **Limite** : un fichier écrit par une commande du terminal ne se voit pas.
+- **Disposition** (branche `disposition-du-panneau`) : largeur réglable et retenue sur l'appareil, pleine largeur, une
+  seule rangée d'en-tête, « Demander un changement ».
+- **Suite** : désigner un endroit dans la page affichée.
+
 ## État (24/12/2026, branche `section-agents-lot-1`) : l'onglet « Agents »
 
 Un agent qui en mobilise d'autres : la personne voit l'équipe et répond à ses demandes au même endroit. Une seule source,

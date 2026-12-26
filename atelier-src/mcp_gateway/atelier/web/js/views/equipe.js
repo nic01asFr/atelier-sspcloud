@@ -1,5 +1,6 @@
 /**
- * L'onglet « Agents » : l'équipe qui travaille pour la conversation.
+ * L'onglet « En cours » : l'agent de la conversation, et l'équipe qui travaille
+ * pour lui. L'agent lui-même est dessiné par `views/tour.js` ; ici, le reste.
  *
  * Deux sortes de membres, lus par `GET /v1/sessions/<id>/equipe` : les
  * sous-agents de Claude Code, et les agents lancés dans un projet. En tête, ce
@@ -117,6 +118,7 @@ function partie(titre, dessiner) {
  * @param {object} ctx.api               le module `api.js`
  * @param {object} [ctx.state]           l'état de l'application (pour la clé)
  * @param {{ouvrirConversation?: Function}} [ctx.actions]
+ * @param {{tete: HTMLElement, suite: HTMLElement}} [ctx.tour]  l'agent de la conversation (`views/tour.js`)
  * @param {() => void} [ctx.apres]       après chaque lecture : le panneau redessine ses onglets
  */
 export function creerEquipe({
@@ -124,6 +126,7 @@ export function creerEquipe({
   api,
   state = {},
   actions = {},
+  tour = null,
   apres = () => {},
   maintenant = () => Date.now(),
   planifier = (f, ms) => setTimeout(f, ms),
@@ -150,7 +153,10 @@ export function creerEquipe({
   const listeDemandes = el("ul", "equipe-demandes");
   const titreMembres = el("h3", "equipe-titre", "Équipe");
   const listeMembres = el("ul", "equipe-membres");
-  zone.replaceChildren(resume, note, titreDemandes, listeDemandes, titreMembres, listeMembres);
+  zone.replaceChildren(
+    ...(tour ? [tour.tete] : []), note, titreDemandes, listeDemandes,
+    ...(tour ? [tour.suite] : []), titreMembres, resume, listeMembres,
+  );
   zone.addEventListener("atelier:decision", (e) => repondre(e.detail));
 
   const demandesAMontrer = () => (donnees?.demandes || []).filter((d) => !repondues.has(d.request_id));
@@ -299,9 +305,12 @@ export function creerEquipe({
   function rendre() {
     const demandes = demandesAMontrer();
     const membres = ordonner(donnees?.membres || []);
-    ecrire(resume, resumeDeLEquipe({ membres, demandes }) || "Aucun autre agent ne travaille pour cette conversation.");
     ecrire(note, erreur);
     note.hidden = !erreur;
+    // L'agent de la conversation occupe déjà l'onglet : une équipe absente ne se dit pas.
+    const seul = !!tour && !membres.length;
+    resume.hidden = seul;
+    ecrire(resume, seul ? "" : resumeDeLEquipe({ membres, demandes }) || "Aucun autre agent ne travaille pour cette conversation.");
     titreDemandes.hidden = listeDemandes.hidden = !demandes.length;
     ranger(listeDemandes, tenir(cartes, demandes, (d) => d.request_id, carteDe));
     titreMembres.hidden = !membres.length;
@@ -369,8 +378,10 @@ export function creerEquipe({
   function surEvenement(ev) {
     const appel = ev?.kind === "outil_debut" && /^(Agent|Task)$|atelier_lancer_agent$/.test(ev.tool || "");
     if (appel || ev?.cause === "sous_agent") appele = true;
+    // Une demande de l'agent lui-même se montre ici aussi, avec ou sans équipe.
+    const demande = !!tour && ["decision_attendue", "decision_rendue"].includes(ev?.kind);
     const change = ["outil_fin", "decision_attendue", "decision_rendue", "fin"].includes(ev?.kind);
-    if (appel || ev?.cause === "sous_agent" || (change && (appele || existe()))) prevoir(REGROUPER_MS);
+    if (appel || demande || ev?.cause === "sous_agent" || (change && (appele || existe()))) prevoir(REGROUPER_MS);
   }
 
   rendre();
