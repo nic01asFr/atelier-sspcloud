@@ -502,7 +502,11 @@ function enchainer(ctx, suivi, ev) {
         pushStreamToUi(state, suivi.flux);
       }
       S.finalizeAssistant(state);
-      S.ajouterParole(state, { text: ev.text, attachments: attendait?.attachments });
+      S.ajouterParole(state, {
+        text: ev.text,
+        attachments: attendait?.attachments,
+        pendantLeTour: ev.raw_type === "pendant_le_tour",
+      });
       suivi.flux = ouvrirUneReponse(state);
     }
   }

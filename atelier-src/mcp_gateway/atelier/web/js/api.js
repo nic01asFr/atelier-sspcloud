@@ -621,6 +621,8 @@ export function messagesFromTranscript(transcriptText, { enCours = false } = {})
   // L'heure de la dernière ligne lue : celle d'une réponse est l'heure de sa
   // dernière ligne, pour le pied du message (« 14:05 · Copier · Relancer »).
   let derniereHeure = "";
+  // La réponse porte l'heure de son dernier mot, pas celle du message qui la suit.
+  let heureDeLaReponse = "";
   // Ce qui a déjà été lu, par identifiant. Une conversation s'écrit dans deux
   // registres fondus par le service ; si une même ligne y figure sous deux
   // formes, elle garde son `message.id`, et un appel d'outil son `id`. On ne
@@ -668,7 +670,7 @@ export function messagesFromTranscript(transcriptText, { enCours = false } = {})
       role: "assistant",
       text,
       blocks: [...blocks],
-      ...(derniereHeure ? { horodatage: derniereHeure } : {}),
+      ...(heureDeLaReponse || derniereHeure ? { horodatage: heureDeLaReponse || derniereHeure } : {}),
     });
     blocks.length = 0;
     textAcc = "";
@@ -690,6 +692,7 @@ export function messagesFromTranscript(transcriptText, { enCours = false } = {})
       lignesVues.add(obj.uuid);
     }
     if (typeof obj.timestamp === "string" && obj.timestamp) derniereHeure = obj.timestamp;
+    if (obj.type === "assistant" || obj.type === "result") heureDeLaReponse = derniereHeure;
 
     // Ne pas rejouer stream_event : le fichier transcript contient déjà les lignes
     // assistant/result finales ; les deltas doublonnent texte et thinking au reload.
@@ -782,6 +785,7 @@ export function messagesFromTranscript(transcriptText, { enCours = false } = {})
           text: dit,
           rang: rangUser,
           ...(derniereHeure ? { horodatage: derniereHeure } : {}),
+          ...(obj.pendantLeTour ? { pendantLeTour: true } : {}),
         });
         rangUser += 1;
       }

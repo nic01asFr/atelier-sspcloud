@@ -748,7 +748,7 @@ export function appendMessage(state, msg) {
 }
 
 /** Un mot de la personne entre dans le fil, avec le rang qui permettra de le corriger. */
-export function ajouterParole(state, { text, attachments = [], envoi = "" }) {
+export function ajouterParole(state, { text, attachments = [], envoi = "", pendantLeTour = false }) {
   const rangs = state.messages.filter((m) => m.role === "user").map((m) => m.rang);
   const connu = rangs.every((r) => typeof r === "number");
   appendMessage(state, {
@@ -758,6 +758,8 @@ export function ajouterParole(state, { text, attachments = [], envoi = "" }) {
     ...(connu ? { rang: rangs.length ? Math.max(...rangs) + 1 : 0 } : {}),
     ...(attachments.length ? { attachments: attachments.map((a) => ({ ...a })) } : {}),
     ...(envoi ? { envoi } : {}),
+    // Lu en plein travail : le tour continue, il n'en ouvre pas un autre.
+    ...(pendantLeTour ? { pendantLeTour } : {}),
   });
 }
 

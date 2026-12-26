@@ -93,7 +93,21 @@ def retenir_le_texte(retenus: list[str], ev: AtelierEvent) -> list[str]:
     return retenus
 
 
-def enregistrement_utilisateur(message: str, session_id: str, horodatage: str, identifiant: str = "") -> str:
+def ligne_datee(ligne: str) -> str:
+    """La ligne du CLI avec l'heure de son arrivée, sans la relire.
+
+    Son flux ne date pas toujours ce qu'il dit : la réponse prenait alors
+    l'heure de la question. Notre heure passe en premier ; si le CLI donne la
+    sienne plus loin, c'est la dernière lue qui compte, donc la sienne.
+    """
+    if not ligne.startswith('{"'):
+        return ligne
+    return f'{{"timestamp":"{datetime.now(timezone.utc).isoformat()}",{ligne[1:]}'
+
+
+def enregistrement_utilisateur(
+    message: str, session_id: str, horodatage: str, identifiant: str = "", *, pendant_le_tour: bool = False
+) -> str:
     """Ce que quelqu'un vient d'ecrire, tel que le journal doit le garder.
 
     Le CLI recoit la question en argument et ne la reemet pas dans son flux :
@@ -113,6 +127,9 @@ def enregistrement_utilisateur(message: str, session_id: str, horodatage: str, i
     }
     if identifiant:
         ligne["uuid"] = identifiant
+    if pendant_le_tour:
+        # Lu entre deux outils : la réponse en cours continue avec lui.
+        ligne["pendantLeTour"] = True
     if message.startswith(MARQUE_DE_L_ATELIER):
         # Écrit par l'Atelier, pas par la personne : la mémoire et les
         # compteurs ne doivent pas le lui prêter (registre des défauts D-14).
@@ -1315,6 +1332,7 @@ class ClaudeHarness(Harness):
         en_veille = False
         # Après une réponse, le CLI enchaîne de lui-même sur ce qu'il a reçu. S'il
         # se taisait, on ne l'attendrait pas indéfiniment (`_trancher_le_silence`).
+        reponse_finie = False
         attend_la_suite = 0.0
         # Le même identifiant dans notre fil, dans celui du CLI et dans le flux.
         nom = "" if session_id in self._seuls else self.messages.nom_du_message(session_id)
@@ -1340,11 +1358,12 @@ class ClaudeHarness(Harness):
                 on_event(ev)
             return ev
 
-        def integrer(pris: dict[str, Any], journal: Any) -> None:
+        def integrer(pris: dict[str, Any], journal: Any, *, pendant_le_tour: bool = False) -> None:
             """Un message glissé dans le tour y entre : ici, et pas là où il a été écrit."""
             journal.write(
                 enregistrement_utilisateur(
-                    pris["complet"], cli_id, datetime.now(timezone.utc).isoformat(), pris["id"]
+                    pris["complet"], cli_id, datetime.now(timezone.utc).isoformat(), pris["id"],
+                    pendant_le_tour=pendant_le_tour,
                 )
             )
             journal.flush()
@@ -1356,6 +1375,7 @@ class ClaudeHarness(Harness):
                     text=pris["texte"],
                     tool_id=pris["id"],
                     uuid=pris["id"],
+                    raw_type="pendant_le_tour" if pendant_le_tour else "",
                 )
             )
 
@@ -1411,7 +1431,8 @@ class ClaudeHarness(Harness):
                                 # L'échéance repart : ce message n'a pas à
                                 # payer le temps qu'a pris le précédent.
                                 deadline = time.monotonic() + timeout_s
-                                integrer(pris, tf)
+                                integrer(pris, tf, pendant_le_tour=not reponse_finie)
+                                reponse_finie = False
                             continue
                         demande = demande_de_decision(session_id, line)
                         if demande is not None:
@@ -1432,7 +1453,7 @@ class ClaudeHarness(Harness):
                                 break
                             continue
                         if ligne_a_conserver(line):
-                            tf.write(line)
+                            tf.write(ligne_datee(line))
                             tf.flush()
                             poids += len(line) // 3
                             if plafond > 0 and poids > plafond:
@@ -1471,6 +1492,7 @@ class ClaudeHarness(Harness):
                             if encore:
                                 self.glisser(session_id)
                                 attend_la_suite = time.monotonic()
+                                reponse_finie = True
                             elif self.settings.cli_processus_vivant:
                                 # Le processus reste : ses connecteurs sont
                                 # branchés, son contexte est chaud, le prochain

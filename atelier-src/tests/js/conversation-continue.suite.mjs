@@ -195,7 +195,8 @@ const forme = (state) =>
   egal(state.enFile.map((m) => m.id), ["q1"], "le service l’a nommé");
   ligne().dire({ kind: "systeme", cause: "message_en_file", tool_id: "q1", text: "précision", seq: 13 });
   egal(state.enFile.length, 1, "annoncé par le flux, il n’apparaît pas deux fois");
-  ligne().dire({ kind: "systeme", cause: "message_suivant", tool_id: "q1", text: "précision", seq: 14 });
+  ligne().dire({ kind: "systeme", cause: "message_suivant", raw_type: "pendant_le_tour", tool_id: "q1", text: "précision", seq: 14 });
+  egal(state.messages[2].pendantLeTour, true, "lu en plein travail, il n’ouvre pas un autre tour");
   egal(state.messages[2].attachments.map((a) => a.name), ["plan.pdf"], "dans le fil, il garde sa pièce jointe");
   egal(state.messages[2].rang, 1, "et son rang");
 }
@@ -342,6 +343,14 @@ const forme = (state) =>
   egal(lu.map((m) => m.role), ["user", "assistant", "user", "assistant"], "un arrêt n’est ni une parole ni une erreur");
   egal(lu[1].blocks.map((b) => b.text), ["Je commence.", "Réponse arrêtée."], "ce qui était dit reste, suivi de l’arrêt");
   egal(lu[2].rang, 1, "et ne décale pas le rang des messages");
+
+  const ligneDatee = (type, texte, minute, plus = {}) =>
+    JSON.stringify({ type, timestamp: `2026-12-26T10:0${minute}:00Z`, message: { content: [{ type: "text", text: texte }] }, ...plus });
+  const date = api.messagesFromTranscript(
+    [ligneDatee("user", "un", 0), ligneDatee("assistant", "je lis", 1), ligneDatee("user", "deux", 3, { pendantLeTour: true }), ligneDatee("assistant", "fini", 4)].join("\n")
+  );
+  egal(date.map((m) => m.horodatage.slice(14, 16)), ["00", "01", "03", "04"], "chaque réponse porte sa propre heure");
+  egal(date.map((m) => !!m.pendantLeTour), [false, false, true, false], "relu, un message lu en plein travail se reconnaît");
 
   const erreur = api.messagesFromTranscript(
     j(dit("un", "m1"), parle("a1", { type: "text", text: "Je commence." }), { type: "result", is_error: true, result: "panne" }),

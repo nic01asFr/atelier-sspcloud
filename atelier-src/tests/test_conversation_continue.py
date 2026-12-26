@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,11 @@ def _attendre(condition, delai: float = 10.0) -> bool:
             return True
         time.sleep(0.02)
     return False
+
+
+def _parole(enr: dict) -> str:
+    contenu = (enr.get("message") or {}).get("content")
+    return contenu if isinstance(contenu, str) else "".join(b.get("text", "") for b in contenu or [])
 
 
 class Fil:
@@ -65,15 +71,16 @@ class Fil:
     def textes(self) -> str:
         return "\n".join(ev.text for ev in list(self.dits) if ev.kind == "texte")
 
+    def lignes(self) -> list[dict]:
+        ecrit = Path(self.store.get(self.sid).transcript_path).read_text(encoding="utf-8")
+        return [json.loads(ligne) for ligne in ecrit.splitlines()]
+
     def paroles(self) -> list[str]:
         """Ce que le fil garde de la personne, dans l'ordre."""
         rendu = []
-        for ligne in Path(self.store.get(self.sid).transcript_path).read_text(encoding="utf-8").splitlines():
-            enr = json.loads(ligne)
-            contenu = (enr.get("message") or {}).get("content")
-            if enr.get("type") == "user" and enr.get("timestamp") and isinstance(contenu, (str, list)):
-                texte = contenu if isinstance(contenu, str) else "".join(b.get("text", "") for b in contenu)
-                rendu.append(texte)
+        for enr in self.lignes():
+            if enr.get("type") == "user" and _parole(enr):
+                rendu.append(_parole(enr))
         return rendu
 
     def libre(self, delai: float = 15.0) -> bool:
@@ -117,6 +124,14 @@ def test_un_message_ecrit_pendant_un_outil_rejoint_le_meme_tour(fil: Fil) -> Non
         "fin:success",
     ]
     assert fil.paroles() == ["outil 1.5", "précision"]
+    assert [ev.raw_type for ev in fil.dits if ev.cause == "message_suivant"] == ["pendant_le_tour"]
+    lignes = fil.lignes()
+    assert [e.get("pendantLeTour", False) for e in lignes if e.get("uuid") and e["type"] == "user" and _parole(e)] == [
+        False,
+        True,
+    ]
+    heures = [datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")) for e in lignes]
+    assert (heures[-1] - heures[0]).total_seconds() >= 1, "la réponse porte son heure, pas celle de la question"
 
 
 def test_un_message_ecrit_pendant_la_reponse_part_juste_apres(fil: Fil) -> None:
@@ -126,6 +141,8 @@ def test_un_message_ecrit_pendant_la_reponse_part_juste_apres(fil: Fil) -> None:
     assert fil.libre()
     assert "echo:ensuite" in fil.textes()
     assert [c for c in fil.causes() if c.startswith("fin")] == ["fin:success"], "une seule fin, à la fin"
+    assert [ev.raw_type for ev in fil.dits if ev.cause == "message_suivant"] == [""], "la réponse était finie"
+    assert not any(e.get("pendantLeTour") for e in fil.lignes())
 
 
 def test_un_message_retire_a_temps_ne_part_pas(fil: Fil) -> None:
