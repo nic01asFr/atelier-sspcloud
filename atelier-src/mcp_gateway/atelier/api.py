@@ -3374,6 +3374,16 @@ def build_app(
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(503, f"wikichat pilote: {exc}") from exc
 
+    @router.get("/agent/declares")
+    async def agents_des_projets(_owner: str = Depends(require_owner)) -> dict[str, Any]:
+        """Les agents dédiés à un projet : la liste des projets les range sous le leur."""
+        from mcp_gateway.atelier.agents_lancement import HorsDuChemin, agents_declares
+
+        try:
+            return {"agents": await agents_declares(app)}
+        except HorsDuChemin as exc:
+            raise HTTPException(503, str(exc)) from None
+
     @router.post("/agent/daemon")
     async def agent_daemon(
         body: AgentDaemonBody,

@@ -3,6 +3,7 @@
 import { $, rendreActivable } from "../core/dom.js";
 import { showContextMenu } from "../ui/context-menu.js";
 import { icone } from "../ui/icones.js";
+import { cronHuman } from "../ui/horaire.js";
 
 /** Deux textes qui disent la même chose, casse et espaces mis à part. */
 export function memeTexte(a, b) {
@@ -56,22 +57,6 @@ function agentStatus(agent, daemon) {
 function pendingCount(agent) {
   const q = agent.queue || [];
   return q.filter((a) => (a.status || "pending") === "pending").length;
-}
-
-function cronHuman(cron) {
-  const p = String(cron || "").trim().split(/\s+/);
-  if (p.length !== 5) return "";
-  const [mi, h, , , dow] = p;
-  const pad = (n) => String(n).padStart(2, "0");
-  if (String(h).startsWith("*/")) {
-    return `Toutes les ${h.slice(2)} h`;
-  }
-  if (h === "*") return `Chaque heure à ${pad(mi === "*" ? 0 : mi)} min`;
-  const time = `à ${pad(h)}:${pad(mi === "*" ? 0 : mi)}`;
-  if (dow === "1-5") return `En semaine ${time}`;
-  if (dow === "0" || dow === "7") return `Le dimanche ${time}`;
-  if (dow !== "*") return `Selon planning ${time}`;
-  return `Tous les jours ${time}`;
 }
 
 function statusDot(tone, title) {

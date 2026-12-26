@@ -1202,6 +1202,13 @@ export async function getAgentOverview(token) {
   return res.json();
 }
 
+/** Les agents déclarés sur un projet, sans leur consigne. */
+export async function agentsDeclares() {
+  const res = await fetch("/v1/agent/declares", { headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 export async function setAgentDaemon(token, paused) {
   const res = await fetch("/v1/agent/daemon", {
     method: "POST",

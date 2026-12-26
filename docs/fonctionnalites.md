@@ -118,6 +118,20 @@ conversation s'ouvre dans l'interface, dans VS Code et au terminal, avec les mê
 - Le bouton « Échanges » paraît quand la conversation a des fils wikichat ouverts avec d'autres
   agents.
 
+**Les agents déclarés d'un projet.** Un agent dédié à un projet (vue Agents, `atelier_agent_creer`) a sa ligne sous ce
+projet, avec l'icône d'agent ; ses conversations sont dedans, pas avec celles du projet, et la fiche porte une carte
+« Agents ». Deux contextes s'emboîtent : le projet (son dossier, son `CLAUDE.md`, son mode, ses connecteurs), puis
+l'agent (sa consigne, ses outils, son modèle, sa durée). Pour lui parler :
+
+- *une nouvelle conversation* (« + ») : la demande s'ajoute après sa consigne, sans la remplacer ; vide, il fait sa
+  mission habituelle. L'aperçu montre tout ce qu'il recevra. Ses demandes d'autorisation reviennent à la personne. Son
+  budget (par jour, pause entre deux) vaut ici aussi ;
+- *suivre une conversation* : l'ouvrir et y écrire, comme toute autre, sans compter dans son budget.
+
+Une conversation est à un agent quand sa fiche dit `lance_par` = `agent:<id>`. Un agent retiré garde sa ligne tant qu'il
+lui reste des conversations. Route : `GET /v1/agent/declares`. Code : `agents_lancement.py`,
+`web/js/ui/agents-du-projet.js`, `web/js/controllers/agents-du-projet.js`.
+
 **Modes de travail.** Une seule liste, identique sur toutes les surfaces :
 
 | Mode (CLI) | Libellé | Effet |
