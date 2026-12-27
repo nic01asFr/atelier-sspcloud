@@ -227,7 +227,8 @@ absent, chemin absolu, ressource externe) : lis-les avant d'annoncer que c'est p
    l'aperçu en une phrase. La personne clique « Oui » sur l'aperçu, ou te répond un « oui » clair :
    alors seulement, rappelle la même commande avec les mêmes arguments et `confirmation`.
    Présente une carte à la fois. Si plusieurs attendent, « oui » seul ne suffit pas : il faut
-   « oui les deux », « oui tous », ou le bouton de chaque carte.
+   « oui les deux », « oui tous », ou le bouton de chaque carte. Si elle n'en veut qu'un, refais
+   l'aperçu de celui-là seul.
    Pour un travail qui modifie des fichiers, passe `branche="agent/<sujet>"` (l'agent travaille
    dans une copie, la personne fusionne) ; sans branche, il modifie le projet directement, et
    l'aperçu te le dit.

@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from mcp_gateway.atelier.accord_ecrit import TOUS, accord_clair
+from mcp_gateway.atelier.accord_ecrit import TOUS, accord_clair, refus_clair
 from mcp_gateway.atelier.commandes import profils
 from mcp_gateway.atelier.commandes.journal import Evenement, Journal, empreinte, maintenant, nouvel_identifiant
 from mcp_gateway.atelier.commandes.modele import (
@@ -70,8 +70,12 @@ ERREUR = "erreur"
 
 # Ce que la personne a répondu à un aperçu, jugé à l'arrivée de son message.
 REPONSE_OUI = "oui"
+REPONSE_NON = "non"
 REPONSE_AUTRE = "autre"
 REPONSE_PLUSIEURS = "plusieurs"
+
+# Les commandes où « lance l'agent » désigne bien ce qui attend.
+_LANCEMENTS = frozenset({"atelier_lancer_agent", "atelier_agent_lancer"})
 
 # Pourquoi un aperçu sans accord ne part pas, et ce que l'agent doit faire.
 _SANS_REPONSE = (
@@ -84,14 +88,20 @@ _ECARTE = (
     "écrit ne vaut que pour lui. Rien n'a été fait."
 )
 _SANS_ACCORD = {
+    REPONSE_NON: (
+        "la personne a refusé cet aperçu : n'y reviens pas. Si elle le redemande, montre un nouvel aperçu. "
+        "Rien n'a été fait."
+    ),
     REPONSE_AUTRE: (
         "la réponse de la personne n'est pas un « oui » clair : réponds-lui, refais un aperçu si elle "
-        "demande un changement, puis redemande son accord. Elle peut aussi cliquer « Oui » sur la carte. "
+        "demande un changement (si elle n'en veut qu'un parmi plusieurs, refais l'aperçu de celui-là seul), puis "
+        "redemande son accord. Elle peut aussi cliquer « Oui » sur la carte. "
         "Rien n'a été fait."
     ),
     REPONSE_PLUSIEURS: (
         "plusieurs aperçus attendent et sa réponse ne dit pas lesquels elle accepte : demande-le-lui. "
-        "Elle peut répondre « oui les deux » ou « oui tous », ou cliquer « Oui » sur chaque carte voulue. "
+        "Elle peut répondre « oui les deux » ou « oui tous », ou cliquer « Oui » sur chaque carte voulue ; "
+        "si elle n'en veut qu'un, refais l'aperçu de celui-là seul, puis redemande son accord. "
         "Rien n'a été fait."
     ),
 }
@@ -420,22 +430,27 @@ class Catalogue:
         Jugé à l'arrivée, sur les aperçus qu'elle avait alors sous les yeux : un
         « oui » ne s'étend ni à un aperçu montré ensuite, ni à celui qui reste
         seul après un clic. Son dernier message l'emporte : « attends » après
-        « oui » retire l'accord. Rien n'est gardé du texte.
+        « oui » retire l'accord. Un « non » ferme l'aperçu. Un texte vide (elle
+        a repris son message) retire l'accord. Rien n'est gardé du texte.
         """
-        portee = accord_clair(texte)
         with self._verrou:
             maintenant_s = time.time()
             attendent = [
                 j
                 for j in self._jetons.values()
-                if j.acteur == f"conversation:{conversation}" and not j.ecarte and j.expire >= maintenant_s
+                if j.acteur == f"conversation:{conversation}"
+                and not j.ecarte
+                and j.reponse != REPONSE_NON
+                and j.expire >= maintenant_s
             ]
+            lancement = all(j.nom in _LANCEMENTS for j in attendent if j.reponse != REPONSE_OUI)
+            portee = accord_clair(texte, lancement=lancement)
             if portee:
                 # Ceux qu'elle a déjà acceptés le restent, et ne comptent plus.
                 attendent = [j for j in attendent if j.reponse != REPONSE_OUI]
                 reponse = REPONSE_OUI if portee in (TOUS, len(attendent)) else REPONSE_PLUSIEURS
             else:
-                reponse = REPONSE_AUTRE
+                reponse = REPONSE_NON if refus_clair(texte) else REPONSE_AUTRE
             for jeton in attendent:
                 jeton.reponse = reponse
 
@@ -455,8 +470,8 @@ class Catalogue:
             return ""
         with self._verrou:
             trouve = self._jetons.get(jeton)
-            if trouve is None or trouve.acteur != ctx.acteur:
-                # Le refus du jeton dira mieux pourquoi.
+            if trouve is None or trouve.acteur != ctx.acteur or trouve.expire < time.time():
+                # Le refus du jeton dira mieux pourquoi, et qu'il faut un nouvel aperçu.
                 return ""
             if trouve.ecarte:
                 return _ECARTE

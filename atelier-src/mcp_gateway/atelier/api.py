@@ -2044,8 +2044,12 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(500, str(exc)) from exc
         return {
             "session_id": session_id,
@@ -2134,6 +2138,7 @@ def build_app(
         """
         if not harness.annuler_un_message(session_id, message_id):
             raise HTTPException(404, "message not queued")
+        messages_humains.reprendre(session_id)
         diffusion.publier(
             session_id,
             AtelierEvent(kind="systeme", session_id=session_id, cause="message_retire", tool_id=message_id),
@@ -2168,6 +2173,8 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         return {"etat": "en_file" if identifiant else "parti", "message_id": identifiant}
 
@@ -2301,6 +2308,8 @@ def build_app(
                         if ev.cause == "message_en_file":
                             file.put(ev)
                 except Exception as exc:  # noqa: BLE001
+                    if qui == "session":
+                        messages_humains.reprendre(session_id)
                     file.put(
                         AtelierEvent(kind="erreur", session_id=session_id, cause=str(exc))
                     )
@@ -2359,6 +2368,9 @@ def build_app(
             rec, _ = store.interrompre(session_id, doux=True)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        # Ce qui attend part juste après l'arrêt : un « oui » encore en file garde sa valeur.
+        if not harness.messages.en_attente(session_id):
+            messages_humains.reprendre(session_id)
         return rec.to_dict()
 
     def relancer_apres_la_decision(session_id: str, message: str) -> bool:

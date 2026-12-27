@@ -768,6 +768,48 @@ def test_attends_retient_l_agent_et_oui_le_lance(atelier: TestClient) -> None:
     assert fait.statut == FAIT, fait.charge
 
 
+def _accord_vivant(atelier: TestClient, conv: str, jeton: str) -> bool:
+    from mcp_gateway.atelier.commandes.modele import ORIGINE_MCP, Contexte
+
+    agent = Contexte(acteur=f"conversation:{conv}", origine=ORIGINE_MCP)
+    return atelier.app.state.commandes._accord_manquant(jeton, agent) == ""  # noqa: SLF001
+
+
+@pytest.mark.parametrize("geste", ["retirer de la file", "arrêter", "envoi refusé", "message refusé"])
+def test_un_oui_repris_a_l_ecran_n_accorde_plus(atelier: TestClient, geste: str) -> None:
+    """La personne retire son « oui », arrête l'agent, ou l'envoi échoue : l'accord tombe avec."""
+    conv, personne = conversation(atelier, "demo"), _en_tetes_de_la_personne(atelier)
+    etat, base = atelier.app.state, f"/v1/sessions/{conv}"
+    jeton = etat.commandes._emettre_jeton("atelier_lancer_agent", {"projet": "demo"}, f"conversation:{conv}")  # noqa: SLF001
+    if geste in ("envoi refusé", "message refusé"):
+        trop = [f"a{i}" for i in range(60)]
+        route = "envois" if geste == "envoi refusé" else "messages"
+        r = atelier.post(f"{base}/{route}", json={"message": "oui", "attachments": trop}, headers=personne)
+        assert r.status_code == 400, r.text
+    else:
+        if geste == "retirer de la file":
+            etat.store._reservees.add(conv)  # noqa: SLF001 — un tour travaille : le message attend
+        r = atelier.post(f"{base}/envois", json={"message": "oui"}, headers=personne)
+        assert r.status_code == 200 and _accord_vivant(atelier, conv, jeton)
+        if geste == "arrêter":
+            r = atelier.post(f"{base}/interrupt", headers=personne)
+        else:
+            r = atelier.delete(f"{base}/file/{r.json()['message_id']}", headers=personne)
+        assert r.status_code == 200, r.text
+    assert not _accord_vivant(atelier, conv, jeton)
+
+
+def test_arreter_garde_le_oui_encore_en_file(atelier: TestClient) -> None:
+    """« Arrêter » fait partir ce qui attend : son « oui » va être lu, il vaut toujours."""
+    conv, personne = conversation(atelier, "demo"), _en_tetes_de_la_personne(atelier)
+    etat, base = atelier.app.state, f"/v1/sessions/{conv}"
+    jeton = etat.commandes._emettre_jeton("atelier_lancer_agent", {"projet": "demo"}, f"conversation:{conv}")  # noqa: SLF001
+    etat.store._reservees.add(conv)  # noqa: SLF001 — un tour travaille : le message attend
+    assert atelier.post(f"{base}/envois", json={"message": "oui"}, headers=personne).json()["etat"] == "en_file"
+    assert atelier.post(f"{base}/interrupt", headers=personne).status_code == 200
+    assert _accord_vivant(atelier, conv, jeton)
+
+
 def test_un_message_d_agent_n_est_pas_entendu(atelier: TestClient) -> None:
     """`atelier_envoyer` et les messages de l'Atelier passent par le magasin, jamais par la personne."""
     conv, entendus = conversation(atelier, "demo"), _ecouter(atelier)

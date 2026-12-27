@@ -556,6 +556,54 @@ def test_un_accord_donne_tient_quand_un_autre_apercu_arrive(tmp_path: Path) -> N
     assert engageant.appels == [{"valeur": 1}, {"valeur": 2}]
 
 
+def test_un_apercu_expire_le_dit(tmp_path: Path) -> None:
+    """Sinon la personne répète « oui » et l'agent s'entend dire qu'elle n'a pas répondu."""
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue._jetons[jeton].expire = 1.0  # noqa: SLF001
+    catalogue.entendre_la_personne("c1", "oui")
+    refus = _passer(catalogue, 5, jeton)
+    assert refus.statut == REFUSE and engageant.appels == []
+    assert "expiré" in refus.charge["erreur"] and "SANS `confirmation`" in refus.charge["erreur"]
+
+
+def test_un_non_ferme_l_apercu(tmp_path: Path) -> None:
+    """Un « oui » donné ensuite à une autre question ne ranime pas ce qu'elle a refusé."""
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "non")
+    catalogue.entendre_la_personne("c1", "oui")
+    refus = _passer(catalogue, 5, jeton)
+    assert refus.statut == REFUSE and engageant.appels == [] and "a refusé" in refus.charge["erreur"]
+
+
+def test_un_non_retire_un_oui(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "oui")
+    catalogue.entendre_la_personne("c1", "non, annule")
+    assert _passer(catalogue, 5, jeton).statut == REFUSE and engageant.appels == []
+
+
+def test_n_en_choisir_qu_un_se_fait_par_un_nouvel_apercu(tmp_path: Path) -> None:
+    """Le refus dit la sortie, et la suivre marche du premier coup."""
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    un, _deux = _apercu_de(catalogue, 1), _apercu_de(catalogue, 2)
+    for dit in ("oui", "oui le premier"):
+        catalogue.entendre_la_personne("c1", dit)
+        assert "refais l'aperçu de celui-là seul" in _passer(catalogue, 1, un).charge["erreur"], dit
+    choisi = _apercu_de(catalogue, 1)
+    catalogue.entendre_la_personne("c1", "oui")
+    assert _passer(catalogue, 1, choisi).statut == FAIT and engageant.appels == [{"valeur": 1}]
+
+
+def test_nommer_l_agent_n_accorde_pas_un_autre_geste(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "lance l'agent")
+    assert _passer(catalogue, 5, jeton).statut == REFUSE and engageant.appels == []
+
+
 def test_le_oui_ne_vaut_que_dans_sa_conversation(tmp_path: Path) -> None:
     catalogue, engageant = _catalogue_gardé(tmp_path)
     jeton = _apercu_de(catalogue, 5)

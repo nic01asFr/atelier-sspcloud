@@ -40,6 +40,13 @@ class MessagesHumains:
     def noter(self, session_id: str, texte: str = "", quand: float | None = None) -> None:
         """À appeler avant de remettre le message à l'agent : il ne doit pas agir avant le verdict."""
         self._noter_l_heure(session_id, quand)
+        self._faire_entendre(session_id, texte)
+
+    def reprendre(self, session_id: str) -> None:
+        """La personne retire son message, arrête l'agent, ou l'envoi a échoué : un « oui » tombe avec."""
+        self._faire_entendre(session_id, "")
+
+    def _faire_entendre(self, session_id: str, texte: str) -> None:
         if self.a_la_reponse is None:
             return
         try:

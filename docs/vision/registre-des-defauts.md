@@ -199,9 +199,10 @@ Gravité : **C** critique · **G** grave · **M** moyen · **m** mineur.
   conversation ouverte hors de l'Atelier.
   **Resserré le 27/12 (demandé par la personne) : la réponse doit être un « oui » clair.** N'importe quel
   message suffisait : « attends » laissait partir l'agent. Le message est jugé à son arrivée par une liste
-  fermée (`accord_ecrit.py`), sans modèle et sans garder le texte. Son dernier message l'emporte. Plusieurs
-  aperçus en attente : « oui les deux », « oui tous », ou le bouton de chacun ; un aperçu corrigé remplace
-  l'ancien. Limite connue : un « oui » qui répond à une autre question de l'agent, posée pendant qu'un seul
+  fermée (`accord_ecrit.py`), sans modèle et sans garder le texte. Son dernier message l'emporte ; un « non »
+  ferme l'aperçu. Retirer le message de la file, « Arrêter » (sauf si un message attend encore) ou un envoi
+  qui échoue retire l'accord. Plusieurs aperçus en attente : « oui les deux », « oui tous », ou le bouton de
+  chacun ; pour n'en garder qu'un, l'agent refait son aperçu seul. Un aperçu corrigé remplace l'ancien. Limite connue : un « oui » qui répond à une autre question de l'agent, posée pendant qu'un seul
   aperçu attend, vaut accord. Hors champ : le jeton d'engagement des compositions
   (`compositions/service.py`), qui a son propre chemin.
 - **D-03 (G) — Le texte du refus de permission laisse croire que la personne a

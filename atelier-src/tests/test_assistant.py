@@ -135,6 +135,7 @@ def test_la_consigne_demande_un_oui_clair() -> None:
     """La même règle que le serveur (`accord_ecrit.py`) : sinon l'Assistant repasse un jeton refusé."""
     confier = A.texte_des_outils()
     assert "un « oui » clair" in confier and "une carte à la fois" in confier and "« oui les deux »" in confier
+    assert "l'aperçu de celui-là seul" in confier
 
 
 def test_chaque_commande_citee_existe_et_est_permise_a_l_assistant(reglages: AtelierSettings) -> None:

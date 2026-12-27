@@ -15,7 +15,7 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 - **Un accord est un vrai « oui »** : quand l'Assistant montre un aperçu, « attends » ou une question ne lance plus rien.
   « Oui », « vas-y » ou « ça me convient » lancent l'action ; « attends » juste après la retient, si elle n'est pas partie.
-  Pour plusieurs aperçus : « oui les deux », « oui tous », ou le bouton de chacun. Le bouton « Oui » ne change pas.
+  Un « non » ferme l'aperçu, et reprendre son message ou cliquer « Arrêter » retire l'accord. Pour plusieurs aperçus : « oui les deux », « oui tous », ou le bouton de chacun. Le bouton « Oui » ne change pas.
 
 - **Un panneau à votre largeur** : la poignée entre le fil et le panneau le règle, à la souris ou au clavier, et l'Atelier
   s'en souvient sur cet appareil. Un bouton l'affiche en pleine largeur. Les gestes de la page tiennent dans la rangée
