@@ -2036,7 +2036,7 @@ def build_app(
         if not body.message.strip() and not body.attachments:
             raise HTTPException(400, "message or attachments required")
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             result = store.send(
                 session_id, body.message, attachment_ids=body.attachments, autonome=_owner == "session"
@@ -2044,8 +2044,12 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(500, str(exc)) from exc
         return {
             "session_id": session_id,
@@ -2134,6 +2138,7 @@ def build_app(
         """
         if not harness.annuler_un_message(session_id, message_id):
             raise HTTPException(404, "message not queued")
+        messages_humains.reprendre(session_id)
         diffusion.publier(
             session_id,
             AtelierEvent(kind="systeme", session_id=session_id, cause="message_retire", tool_id=message_id),
@@ -2160,7 +2165,7 @@ def build_app(
         if body.envoi and not _envois_recus.premier(session_id, body.envoi):
             return {"etat": "deja", "message_id": ""}
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             identifiant = store.envoyer(
                 session_id, message, attachment_ids=pieces, envoi=body.envoi, autonome=_owner == "session"
@@ -2168,6 +2173,8 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         return {"etat": "en_file" if identifiant else "parti", "message_id": identifiant}
 
@@ -2254,8 +2261,6 @@ def build_app(
 
         if not store.get(session_id):
             raise HTTPException(404, "session not found")
-        if qui == "session" and (message or attachments):
-            messages_humains.noter(session_id)
         # Les pièces jointes se lisent avant d'être exigées : le test les
         # employait une ligne trop tôt, et un message vide accompagné d'un
         # fichier levait un UnboundLocalError rendu en 500.
@@ -2266,6 +2271,9 @@ def build_app(
             raise HTTPException(400, "message or attachments required")
         if envoi and not _envois_recus.premier(session_id, envoi):
             raise HTTPException(409, "envoi déjà reçu : le tour ne se rejoue pas")
+        # Après le contrôle du doublon : une reconnexion ne redit pas un vieux « oui ».
+        if qui == "session":
+            messages_humains.noter(session_id, message or "")
 
         def gen():
             """Relaie les événements du tour à mesure qu'ils arrivent.
@@ -2300,6 +2308,8 @@ def build_app(
                         if ev.cause == "message_en_file":
                             file.put(ev)
                 except Exception as exc:  # noqa: BLE001
+                    if qui == "session":
+                        messages_humains.reprendre(session_id)
                     file.put(
                         AtelierEvent(kind="erreur", session_id=session_id, cause=str(exc))
                     )
@@ -2358,6 +2368,9 @@ def build_app(
             rec, _ = store.interrompre(session_id, doux=True)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        # Ce qui attend part juste après l'arrêt : un « oui » encore en file garde sa valeur.
+        if not harness.messages.en_attente(session_id):
+            messages_humains.reprendre(session_id)
         return rec.to_dict()
 
     def relancer_apres_la_decision(session_id: str, message: str) -> bool:
