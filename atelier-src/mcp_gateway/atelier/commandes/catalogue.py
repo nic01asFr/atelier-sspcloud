@@ -39,6 +39,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from mcp_gateway.atelier.accord_ecrit import TOUS, accord_clair
 from mcp_gateway.atelier.commandes import profils
 from mcp_gateway.atelier.commandes.journal import Evenement, Journal, empreinte, maintenant, nouvel_identifiant
 from mcp_gateway.atelier.commandes.modele import (
@@ -67,6 +68,34 @@ APERCU = "apercu"
 REFUSE = "refus"
 ERREUR = "erreur"
 
+# Ce que la personne a répondu à un aperçu, jugé à l'arrivée de son message.
+REPONSE_OUI = "oui"
+REPONSE_AUTRE = "autre"
+REPONSE_PLUSIEURS = "plusieurs"
+
+# Pourquoi un aperçu sans accord ne part pas, et ce que l'agent doit faire.
+_SANS_REPONSE = (
+    "cette commande engage : elle attend l'accord de la personne, pas le tien. Montre-lui "
+    "l'aperçu et attends qu'elle réponde (ou qu'elle clique « Oui » sur la carte) ; ne repasse "
+    "pas le jeton toi-même. Rien n'a été fait."
+)
+_ECARTE = (
+    "un aperçu plus récent a été montré : c'est lui que la personne a sous les yeux, et son « oui » "
+    "écrit ne vaut que pour lui. Rien n'a été fait."
+)
+_SANS_ACCORD = {
+    REPONSE_AUTRE: (
+        "la réponse de la personne n'est pas un « oui » clair : réponds-lui, refais un aperçu si elle "
+        "demande un changement, puis redemande son accord. Elle peut aussi cliquer « Oui » sur la carte. "
+        "Rien n'a été fait."
+    ),
+    REPONSE_PLUSIEURS: (
+        "plusieurs aperçus attendent et sa réponse ne dit pas lesquels elle accepte : demande-le-lui. "
+        "Elle peut répondre « oui les deux » ou « oui tous », ou cliquer « Oui » sur chaque carte voulue. "
+        "Rien n'a été fait."
+    ),
+}
+
 
 class ErreurDeCommande(Exception):
     """La commande a été tentée et a échoué ; `charge` est ce qu'elle rend."""
@@ -94,8 +123,10 @@ class _Jeton:
     empreinte: str
     acteur: str
     expire: float
-    # Quand l'aperçu a été rendu : la personne doit avoir écrit après (D-02).
-    emis: float = 0.0
+    # La réponse écrite de la personne depuis l'aperçu, vide si elle n'a rien écrit (D-02).
+    reponse: str = ""
+    # Un aperçu plus récent l'a remplacé : seul le bouton de sa carte vaut encore.
+    ecarte: bool = False
 
 
 @dataclass
@@ -289,7 +320,7 @@ class Catalogue:
                 schema.setdefault("properties", {})[ARGUMENT_CONFIRMATION] = {
                     "type": "string",
                     "description": (
-                        "Jeton rendu par l'aperçu. À ne passer qu'après le « Oui » de la "
+                        "Jeton rendu par l'aperçu. À ne passer qu'après un « oui » clair de la "
                         "personne, avec les mêmes arguments."
                     ),
                 }
@@ -339,13 +370,19 @@ class Catalogue:
             maintenant_s = time.time()
             for cle in [k for k, v in self._jetons.items() if v.expire < maintenant_s]:
                 self._jetons.pop(cle, None)
+            marque = empreinte(nom, arguments)
+            for ancien in self._jetons.values():
+                # Répondu autrement (elle demandait un changement), ou redemandé tel quel.
+                # Un accord déjà donné tient, lui, jusqu'à ce que l'agent s'en serve.
+                refait = ancien.reponse in _SANS_ACCORD or ancien.empreinte == marque
+                if ancien.acteur == acteur and refait:
+                    ancien.ecarte = True
             self._jetons[jeton] = _Jeton(
                 nom=nom,
                 arguments=copy.deepcopy(arguments),
-                empreinte=empreinte(nom, arguments),
+                empreinte=marque,
                 acteur=acteur,
                 expire=maintenant_s + JETON_DUREE_S,
-                emis=maintenant_s,
             )
         return jeton
 
@@ -377,8 +414,33 @@ class Catalogue:
             }
             return self._jetons.pop(jeton)
 
+    def entendre_la_personne(self, conversation: str, texte: str) -> None:
+        """La personne vient d'écrire : ce que son message vaut pour les aperçus qui l'attendent.
+
+        Jugé à l'arrivée, sur les aperçus qu'elle avait alors sous les yeux : un
+        « oui » ne s'étend ni à un aperçu montré ensuite, ni à celui qui reste
+        seul après un clic. Son dernier message l'emporte : « attends » après
+        « oui » retire l'accord. Rien n'est gardé du texte.
+        """
+        portee = accord_clair(texte)
+        with self._verrou:
+            maintenant_s = time.time()
+            attendent = [
+                j
+                for j in self._jetons.values()
+                if j.acteur == f"conversation:{conversation}" and not j.ecarte and j.expire >= maintenant_s
+            ]
+            if portee:
+                # Ceux qu'elle a déjà acceptés le restent, et ne comptent plus.
+                attendent = [j for j in attendent if j.reponse != REPONSE_OUI]
+                reponse = REPONSE_OUI if portee in (TOUS, len(attendent)) else REPONSE_PLUSIEURS
+            else:
+                reponse = REPONSE_AUTRE
+            for jeton in attendent:
+                jeton.reponse = reponse
+
     def _accord_manquant(self, jeton: str, ctx: Contexte) -> str:
-        """Le motif du refus si un agent passe son jeton sans que la personne ait répondu.
+        """Le motif du refus si un agent passe son jeton sans un « oui » clair de la personne.
 
         Ne vaut que pour une conversation de l'Atelier : on y voit les messages
         de la personne. La personne elle-même (le « Oui » de l'interface), un
@@ -388,19 +450,19 @@ class Catalogue:
         suivi = getattr(self, "messages_humains", None)
         if suivi is None or ctx.est_la_personne or not ctx.acteur.startswith("conversation:"):
             return ""
-        conversation = ctx.acteur[len("conversation:"):]
         store = getattr(self.outils, "store", None)
-        if store is None or store.get(conversation) is None:
+        if store is None or store.get(ctx.acteur[len("conversation:"):]) is None:
             return ""
         with self._verrou:
             trouve = self._jetons.get(jeton)
-        if trouve is None or suivi.dernier(conversation) > trouve.emis:
-            return ""
-        return (
-            "cette commande engage : elle attend l'accord de la personne, pas le tien. Montre-lui "
-            "l'aperçu et attends qu'elle réponde (ou qu'elle clique « Oui » sur la carte) ; ne repasse "
-            "pas le jeton toi-même. Rien n'a été fait."
-        )
+            if trouve is None or trouve.acteur != ctx.acteur:
+                # Le refus du jeton dira mieux pourquoi.
+                return ""
+            if trouve.ecarte:
+                return _ECARTE
+            if trouve.reponse == REPONSE_OUI:
+                return ""
+            return _SANS_ACCORD.get(trouve.reponse, _SANS_REPONSE)
 
     def _raison_du_refus_du_jeton(
         self, jeton: str, nom: str, arguments: dict[str, Any], ctx: Contexte
@@ -586,7 +648,7 @@ class Catalogue:
                         ARGUMENT_CONFIRMATION: jeton,
                         "expire_dans_s": JETON_DUREE_S,
                         "note": (
-                            "Rien n'est fait. Montrez l'aperçu ; après le « Oui » de la "
+                            "Rien n'est fait. Montrez l'aperçu ; après un « oui » clair de la "
                             "personne, rappelez la même commande avec les mêmes arguments "
                             "et `confirmation`."
                         ),

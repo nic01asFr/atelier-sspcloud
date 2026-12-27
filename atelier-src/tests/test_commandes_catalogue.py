@@ -444,14 +444,123 @@ def test_un_agent_ne_confirme_pas_son_propre_apercu(tmp_path: Path) -> None:
     assert "accord de la personne" in seul.charge["erreur"] and "Rien n'a été fait" in seul.charge["erreur"]
 
 
-def test_apres_un_message_de_la_personne_le_jeton_vaut(tmp_path: Path) -> None:
+def _apercu_de(catalogue: Catalogue, valeur: int, conv: str = "c1") -> str:
+    vu = _executer(catalogue.executer("atelier_essai_engageant", {"valeur": valeur}, _modele(f"conversation:{conv}")))
+    return vu.charge["confirmation"]
+
+
+def _passer(catalogue: Catalogue, valeur: int, jeton: str, conv: str = "c1") -> Any:
+    arguments = {"valeur": valeur, "confirmation": jeton}
+    return _executer(catalogue.executer("atelier_essai_engageant", arguments, _modele(f"conversation:{conv}")))
+
+
+def test_un_oui_clair_vaut(tmp_path: Path) -> None:
     catalogue, engageant = _catalogue_gardé(tmp_path)
-    jeton = _executer(catalogue.executer("atelier_essai_engageant", {"valeur": 5}, _modele("conversation:c1"))).charge["confirmation"]
-    catalogue.messages_humains.noter("c1", quand=catalogue._jetons[jeton].emis + 1)  # noqa: SLF001
-    fait = _executer(
-        catalogue.executer("atelier_essai_engageant", {"valeur": 5, "confirmation": jeton}, _modele("conversation:c1"))
-    )
-    assert fait.statut == FAIT and engageant.appels == [{"valeur": 5}]
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "oui, vas-y")
+    assert _passer(catalogue, 5, jeton).statut == FAIT and engageant.appels == [{"valeur": 5}]
+
+
+@pytest.mark.parametrize("texte", ["attends", "oui mais pas maintenant", "combien de temps ?", ""])
+def test_une_autre_reponse_ne_lance_rien(tmp_path: Path, texte: str) -> None:
+    """« attends » lançait l'agent : n'importe quel message valait accord."""
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", texte)
+    refus = _passer(catalogue, 5, jeton)
+    assert refus.statut == REFUSE and engageant.appels == []
+    assert "pas un « oui » clair" in refus.charge["erreur"] and "Rien n'a été fait" in refus.charge["erreur"]
+
+
+def test_une_question_puis_oui(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "combien de temps ?")
+    catalogue.entendre_la_personne("c1", "oui")
+    assert _passer(catalogue, 5, jeton).statut == FAIT and engageant.appels == [{"valeur": 5}]
+
+
+def test_attends_apres_oui_retire_l_accord(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "oui")
+    catalogue.entendre_la_personne("c1", "attends")
+    assert _passer(catalogue, 5, jeton).statut == REFUSE and engageant.appels == []
+
+
+def test_deux_apercus_font_reposer_la_question_meme_apres_un_clic(tmp_path: Path) -> None:
+    """Une fois l'un des deux confirmé au bouton, le vieux « oui » ne désigne pas l'autre pour autant."""
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    un, deux = _apercu_de(catalogue, 1), _apercu_de(catalogue, 2)
+    catalogue.entendre_la_personne("c1", "oui")
+    refus = _passer(catalogue, 1, un)
+    assert refus.statut == REFUSE and "plusieurs aperçus" in refus.charge["erreur"]
+    assert _executer(catalogue.confirmer(un, contexte_interface())).statut == FAIT
+    assert _passer(catalogue, 2, deux).statut == REFUSE
+    assert engageant.appels == [{"valeur": 1}]
+
+
+@pytest.mark.parametrize("texte, partent", [("oui les deux", True), ("lance tout", True), ("oui les trois", False)])
+def test_un_oui_pour_plusieurs_compte_juste(tmp_path: Path, texte: str, partent: bool) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    un, deux = _apercu_de(catalogue, 1), _apercu_de(catalogue, 2)
+    catalogue.entendre_la_personne("c1", texte)
+    statuts = [_passer(catalogue, 1, un).statut, _passer(catalogue, 2, deux).statut]
+    assert statuts == ([FAIT, FAIT] if partent else [REFUSE, REFUSE])
+    assert engageant.appels == ([{"valeur": 1}, {"valeur": 2}] if partent else [])
+
+
+def test_apres_une_correction_seul_le_nouvel_apercu_vaut(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    ancien = _apercu_de(catalogue, 1)
+    catalogue.entendre_la_personne("c1", "plutôt 2")
+    nouveau = _apercu_de(catalogue, 2)
+    catalogue.entendre_la_personne("c1", "oui")
+    refus = _passer(catalogue, 1, ancien)
+    assert refus.statut == REFUSE and "aperçu plus récent" in refus.charge["erreur"]
+    assert _passer(catalogue, 2, nouveau).statut == FAIT and engageant.appels == [{"valeur": 2}]
+
+
+def test_le_bouton_vaut_meme_pour_un_apercu_ecarte(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    ancien = _apercu_de(catalogue, 1)
+    catalogue.entendre_la_personne("c1", "plutôt 2")
+    _apercu_de(catalogue, 2)
+    assert _executer(catalogue.confirmer(ancien, contexte_interface())).statut == FAIT
+    assert engageant.appels == [{"valeur": 1}]
+
+
+def test_le_meme_apercu_redemande_compte_pour_un(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    premier, second = _apercu_de(catalogue, 5), _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c1", "oui")
+    assert _passer(catalogue, 5, second).statut == FAIT
+    assert _passer(catalogue, 5, premier).statut == REFUSE and engageant.appels == [{"valeur": 5}]
+
+
+def test_un_apercu_montre_apres_le_oui_attend_le_sien(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    catalogue.entendre_la_personne("c1", "oui")
+    jeton = _apercu_de(catalogue, 5)
+    assert _passer(catalogue, 5, jeton).statut == REFUSE and engageant.appels == []
+
+
+def test_un_accord_donne_tient_quand_un_autre_apercu_arrive(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    un = _apercu_de(catalogue, 1)
+    catalogue.entendre_la_personne("c1", "oui")
+    deux = _apercu_de(catalogue, 2)
+    assert _passer(catalogue, 2, deux).statut == REFUSE, "ce « oui » était pour le premier"
+    catalogue.entendre_la_personne("c1", "oui")
+    assert _passer(catalogue, 1, un).statut == FAIT and _passer(catalogue, 2, deux).statut == FAIT
+    assert engageant.appels == [{"valeur": 1}, {"valeur": 2}]
+
+
+def test_le_oui_ne_vaut_que_dans_sa_conversation(tmp_path: Path) -> None:
+    catalogue, engageant = _catalogue_gardé(tmp_path)
+    jeton = _apercu_de(catalogue, 5)
+    catalogue.entendre_la_personne("c2", "oui")
+    assert _passer(catalogue, 5, jeton).statut == REFUSE and engageant.appels == []
 
 
 def test_le_message_d_avant_l_apercu_ne_vaut_pas_accord(tmp_path: Path) -> None:
