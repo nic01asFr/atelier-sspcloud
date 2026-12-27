@@ -2036,7 +2036,7 @@ def build_app(
         if not body.message.strip() and not body.attachments:
             raise HTTPException(400, "message or attachments required")
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             result = store.send(
                 session_id, body.message, attachment_ids=body.attachments, autonome=_owner == "session"
@@ -2160,7 +2160,7 @@ def build_app(
         if body.envoi and not _envois_recus.premier(session_id, body.envoi):
             return {"etat": "deja", "message_id": ""}
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             identifiant = store.envoyer(
                 session_id, message, attachment_ids=pieces, envoi=body.envoi, autonome=_owner == "session"
@@ -2254,8 +2254,6 @@ def build_app(
 
         if not store.get(session_id):
             raise HTTPException(404, "session not found")
-        if qui == "session" and (message or attachments):
-            messages_humains.noter(session_id)
         # Les pièces jointes se lisent avant d'être exigées : le test les
         # employait une ligne trop tôt, et un message vide accompagné d'un
         # fichier levait un UnboundLocalError rendu en 500.
@@ -2266,6 +2264,9 @@ def build_app(
             raise HTTPException(400, "message or attachments required")
         if envoi and not _envois_recus.premier(session_id, envoi):
             raise HTTPException(409, "envoi déjà reçu : le tour ne se rejoue pas")
+        # Après le contrôle du doublon : une reconnexion ne redit pas un vieux « oui ».
+        if qui == "session":
+            messages_humains.noter(session_id, message or "")
 
         def gen():
             """Relaie les événements du tour à mesure qu'ils arrivent.

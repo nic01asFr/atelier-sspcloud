@@ -709,3 +709,101 @@ def test_le_message_ecrit_dans_l_interface_par_le_flux_compte_aussi(atelier: Tes
         for _ in flux.iter_lines():
             pass
     assert suivi.dernier(conv) > 0.0
+
+
+def _en_tetes_de_la_personne(atelier: TestClient) -> dict[str, str]:
+    from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
+
+    sid = atelier.app.state.auth.ouvrir_session()
+    return {"Cookie": f"{COOKIE_NAME}={sid}", "X-Atelier-Interface": "1", "Origin": ATELIER}
+
+
+def _ecouter(atelier: TestClient) -> list[tuple[str, str]]:
+    """Ce que le catalogue entend de la personne, dans l'ordre."""
+    entendus: list[tuple[str, str]] = []
+    atelier.app.state.messages_humains.a_la_reponse = lambda conv, texte: entendus.append((conv, texte))
+    return entendus
+
+
+def test_le_catalogue_est_branche_au_demarrage(atelier: TestClient) -> None:
+    etat = atelier.app.state
+    assert etat.messages_humains.a_la_reponse == etat.commandes.entendre_la_personne
+
+
+@pytest.mark.parametrize("route", ["messages", "envois"])
+def test_le_catalogue_entend_la_personne_et_elle_seule(atelier: TestClient, route: str) -> None:
+    conv, entendus = conversation(atelier, "demo"), _ecouter(atelier)
+    adresse = f"/v1/sessions/{conv}/{route}"
+    r = atelier.post(adresse, json={"message": "oui"}, headers=porteur(atelier))
+    assert r.status_code == 200 and entendus == [], "la clé du propriétaire n'est pas la personne"
+    r = atelier.post(adresse, json={"message": "oui"}, headers=_en_tetes_de_la_personne(atelier))
+    assert r.status_code == 200 and entendus == [(conv, "oui")]
+
+
+def test_attends_retient_l_agent_et_oui_le_lance(atelier: TestClient) -> None:
+    """De bout en bout, par les vraies routes : l'aperçu d'un lancement, « attends », puis « oui, vas-y »."""
+    import asyncio
+
+    from mcp_gateway.atelier.commandes.catalogue import APERCU, FAIT, REFUSE
+    from mcp_gateway.atelier.commandes.modele import ORIGINE_MCP, Contexte
+
+    conv, personne = conversation(atelier, "demo"), _en_tetes_de_la_personne(atelier)
+    agent = Contexte(acteur=f"conversation:{conv}", origine=ORIGINE_MCP)
+    demande = {"projet": "demo", "message": "écris la page"}
+
+    def appeler(**plus: str) -> Any:
+        return asyncio.run(atelier.app.state.commandes.executer("atelier_lancer_agent", {**demande, **plus}, agent))
+
+    def ecrire(texte: str) -> None:
+        r = atelier.post(f"/v1/sessions/{conv}/envois", json={"message": texte}, headers=personne)
+        assert r.status_code == 200, r.text
+
+    vu = appeler()
+    assert vu.statut == APERCU, vu.charge
+    jeton = vu.charge["confirmation"]
+    ecrire("attends")
+    assert appeler(confirmation=jeton).statut == REFUSE
+    ecrire("oui, vas-y")
+    fait = appeler(confirmation=jeton)
+    assert fait.statut == FAIT, fait.charge
+
+
+def test_un_message_d_agent_n_est_pas_entendu(atelier: TestClient) -> None:
+    """`atelier_envoyer` et les messages de l'Atelier passent par le magasin, jamais par la personne."""
+    conv, entendus = conversation(atelier, "demo"), _ecouter(atelier)
+    r = atelier.post(
+        "/v1/commandes/atelier_envoyer", json={"arguments": {"conversation": conv, "message": "oui"}},
+        headers=_en_tetes_de_la_personne(atelier),
+    )
+    assert r.status_code == 200, r.text
+    atelier.app.state.store.envoyer(conv, "oui")
+    assert entendus == []
+
+
+def test_une_reconnexion_ne_rejoue_pas_le_oui(atelier: TestClient) -> None:
+    """`EventSource` revient avec la même adresse : le vieux « oui » ne vaut pas pour l'aperçu suivant."""
+    conv, entendus = conversation(atelier, "demo"), _ecouter(atelier)
+    demande = {
+        "params": {"message": "oui", "envoi": "e1"},
+        "headers": {**_en_tetes_de_la_personne(atelier), "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "empty"},
+    }
+    with atelier.stream("GET", f"/v1/sessions/{conv}/events", **demande) as flux:
+        assert flux.status_code == 200
+        for _ in flux.iter_lines():
+            pass
+    assert atelier.get(f"/v1/sessions/{conv}/events", **demande).status_code == 409
+    assert entendus == [(conv, "oui")]
+
+
+def test_un_catalogue_en_panne_n_empeche_pas_d_ecrire(atelier: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    conv = conversation(atelier, "demo")
+
+    def casser(_conv: str, texte: str) -> None:
+        raise RuntimeError(texte)
+
+    atelier.app.state.messages_humains.a_la_reponse = casser
+    r = atelier.post(
+        f"/v1/sessions/{conv}/messages", json={"message": "phrase privée"}, headers=_en_tetes_de_la_personne(atelier)
+    )
+    assert r.status_code == 200, r.text
+    assert "réponse de la personne" in caplog.text and "phrase privée" not in caplog.text

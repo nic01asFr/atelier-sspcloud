@@ -116,8 +116,10 @@ def construire(app: Any) -> Catalogue:
             pilote_decider=pilote_decider,
         ),
     )
-    # Un agent ne confirme pas seul son aperçu : il lui faut un message de la personne (D-02).
+    # Un agent ne confirme pas seul son aperçu : il lui faut un « oui » clair de la personne (D-02).
     catalogue.messages_humains = getattr(app.state, "messages_humains", None)
+    if catalogue.messages_humains is not None:
+        catalogue.messages_humains.a_la_reponse = catalogue.entendre_la_personne
     app.state.commandes = catalogue
     app.state.a_valider = file
     app.state.journal_unique = journal
