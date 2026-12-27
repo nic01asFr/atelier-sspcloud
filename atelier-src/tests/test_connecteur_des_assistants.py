@@ -561,6 +561,7 @@ def test_un_secret_accorde_ou_renouvele_reconnecte_la_passerelle(atelier: Any, s
     dossier = atelier.app.state.settings.secrets_dir
     dossier.mkdir(parents=True, exist_ok=True)
     (dossier / "tel").write_text("jeton-un-0123456789", encoding="utf-8")
+    (dossier / "tel").chmod(0o600)
     _poser(atelier, "tel", R.avec_reserve({"type": "http", "url": "http://tel.invalid/mcp"}, True))
     accord = {"nom": "tel", "champ": "headers.Authorization", "secret": "tel", "schema": "Bearer"}
     fait = _executer(atelier, "atelier_connecteur_accorder", accord, personne=True)
@@ -655,6 +656,7 @@ def test_une_sonde_ne_recopie_pas_le_secret_au_journal(atelier: Any) -> None:
     dossier = atelier.app.state.settings.secrets_dir
     dossier.mkdir(parents=True, exist_ok=True)
     (dossier / "tel").write_text("jeton-un-0123456789", encoding="utf-8")
+    (dossier / "tel").chmod(0o600)
     _poser(atelier, "tel", R.avec_reserve({"type": "http", "url": "http://tel.invalid/mcp"}, True))
     accord = {"nom": "tel", "champ": "headers.Authorization", "secret": "tel", "schema": "Bearer"}
     fait = _executer(atelier, "atelier_connecteur_accorder", accord, personne=True)
