@@ -8356,6 +8356,20 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   color: var(--texte-1);
 }
 
+/* ── Connecteur réservé aux Assistants : sa pastille, entière, à côté de celle de l'état ── */
+.agent-card-meta:has(> .mcp-badge) {
+  flex-wrap: wrap;
+}
+
+.agent-card .agent-card-meta .mcp-badge {
+  max-width: 100%;
+  flex: none;
+}
+
+.agent-detail-head .mcp-badge + .mcp-badge {
+  margin-left: 0.35rem;
+}
+
 /* ── La fiche d'un connecteur : onglets Accès et Réglages ─────────────── */
 .fiche-acces-noms {
   display: flex;
