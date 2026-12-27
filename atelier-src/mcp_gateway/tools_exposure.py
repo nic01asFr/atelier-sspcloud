@@ -132,6 +132,8 @@ def aggregate_tools_for_profile(
                 continue
             if profile.id != "preview" and not is_registry_enabled(pool.db, entry.server_id):
                 continue
+            if pool.masque(entry):
+                continue
             key = registry_pool_key(entry.server_id)
             client = pool._clients.get(key)
             online = bool(client and client.tools and not client.error)

@@ -43,6 +43,7 @@ const COMMANDES = {
   atelier_connecteur_retirer: ["a retiré le connecteur", "retirer le connecteur"],
   atelier_connecteur_choisir: ["a choisi les connecteurs d’un projet", "choisir les connecteurs d’un projet"],
   atelier_connecteur_accorder: ["a accordé un secret au connecteur", "accorder un secret au connecteur"],
+  connecteur_reserve_appel: ["s’est servi du connecteur", "se servir du connecteur"],
   atelier_projets_lier: ["a relié des projets", "relier des projets"],
   atelier_projet_structurer: ["a mis le projet à la structure type", "mettre le projet à la structure type"],
   atelier_projet_destructurer: ["a remis le projet comme avant", "remettre le projet comme avant"],

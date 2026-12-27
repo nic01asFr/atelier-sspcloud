@@ -13,6 +13,14 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un connecteur réservé à vos sessions Assistant** : sur sa fiche, onglet « Réglages », « Réserver aux sessions
+  Assistant ». Les projets ne le reçoivent plus et son secret ne sort plus de la passerelle. Les sessions Assistant s'en
+  servent une à la fois : la main se libère deux minutes après la dernière action, et celle qui attend sait combien de
+  temps. Le journal dit laquelle s'en est servie, jamais ce qu'elle a saisi ou vu. C'est fait pour un appareil unique,
+  comme un téléphone.
+- **Un secret accordé sert tout de suite** : la passerelle se reconnecte au service dès que vous accordez ou renouvelez un
+  secret, ou au prochain appel si vous changez sa valeur dans Réglages, sans passer par « Actualiser ».
+
 - **Un accord est un vrai « oui »** : quand l'Assistant montre un aperçu, « attends » ou une question ne lance plus rien.
   « Oui », « vas-y » ou « ça me convient » lancent l'action ; « attends » juste après la retient, si elle n'est pas partie.
   Un « non » ferme l'aperçu, et reprendre son message ou cliquer « Arrêter » retire l'accord. Pour plusieurs aperçus : « oui les deux », « oui tous », ou le bouton de chacun. Le bouton « Oui » ne change pas.

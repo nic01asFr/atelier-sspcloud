@@ -736,6 +736,15 @@ fenêtre des engagements. L'écran se relit seul (veille de 4 s ou 15 s) et dit 
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
 
+**Un connecteur réservé aux sessions Assistant** (`reserve_assistant`, un téléphone par exemple) n'est distribué à aucun
+projet : ni `.mcp.json`, ni `claude-env.sh`. Seule une conversation de l'Assistant le voit et l'appelle, par la passerelle ;
+un agent code, un client distant, l'interface ou une composition reprise sans Assistant sont refusés. Un tour par
+connecteur, tenu en mémoire : la main reste 120 s après la dernière action, sauf pour `device_status` qui ne la prend pas.
+L'Assistant qui revient après un autre est arrêté une fois, avant d'agir, pour relire l'état. L'Assistant peut demander la
+réservation en ajoutant un connecteur ; la lever ou réserver un connecteur existant revient à la personne (fiche,
+« Réglages »). Seul un service distant se réserve. *Limite* : c'est une règle entre agents du même propriétaire, pas une frontière ; la clé de la porte reste
+lisible dans le pod.
+
 **L'Assistant** : `atelier_connecteur_ajouter` (engageante, aucun secret en argument),
 `_retirer` (garde la déclaration hors service), `atelier_connecteur_choisir` ; tout outil du pool
 par `gateway_find_tools` / `gateway_call_tool`.
@@ -750,7 +759,7 @@ le pool (J9). Les plugins Claude Code et leurs serveurs MCP sont écartés par
 
 **Code** : `mcp_gateway/` (`registry.py`, `upstream/`, `mcp/gateway.py`, `tool_search.py`,
 `compositions/`, `schema_migrations.py`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
-`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
+`accords.py`, `reserve_assistant.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
 **Doc** : [`atelier-mcp-unified.md`](archives/mcp/atelier-mcp-unified.md),
 [`atelier-mcp-distant.md`](atelier-mcp-distant.md).
 

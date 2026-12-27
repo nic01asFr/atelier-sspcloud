@@ -14,6 +14,7 @@
  *   - outil précis   → "mcp__<service>__<outil>"
  */
 
+import { estReserve } from "./connecteur-reserve.js";
 import { icone } from "./icones.js";
 
 const PREFIXE_SERVICE = "registry:";
@@ -47,7 +48,11 @@ export function jetonOutil(nom) {
  * @param {Set<string>} o.selection valeurs cochées (mutée par le composant)
  * @param {() => void} [o.onChange]
  */
-export function renderToolPicker({ builtins, catalog, toolsByService, selection, onChange, onPersonnaliser }) {
+export function renderToolPicker({ builtins, catalog: pool, toolsByService: tous, selection, onChange, onPersonnaliser }) {
+  // Un connecteur réservé aux Assistants n'arrive jamais chez un agent : on ne le propose pas.
+  const reserves = new Set((pool?.personal || []).filter(estReserve).map((e) => PREFIXE_SERVICE + e.id));
+  const catalog = pool && { ...pool, personal: (pool.personal || []).filter((e) => !estReserve(e)) };
+  const toolsByService = (tous || []).filter((s) => !reserves.has(String(s.key).split("#")[0]));
   const wrap = document.createElement("div");
   wrap.className = "tool-picker";
 

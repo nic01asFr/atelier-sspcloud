@@ -5,6 +5,7 @@ import { renderCompositionBuilder } from "./composition-builder.js";
 import { icone } from "../ui/icones.js";
 import { construireSectionBureaux } from "./bureaux-du-connecteur.js";
 import { ONGLETS_CONNECTEUR, construireAcces, construireReglages, ongletConnecteur } from "./fiche-connecteur.js";
+import { PASTILLE_RESERVE, estReserve } from "../ui/connecteur-reserve.js";
 import { sectionDuConnecteur } from "../ui/autorisations.js";
 import { outilsDuService } from "../ui/profils-limite.js";
 import { construireOngletsDePage } from "../ui/onglets-de-page.js";
@@ -101,6 +102,15 @@ function dotClass(entry, upstreamKey, upstream) {
   return "status-dot status-dot-warn";
 }
 
+/** La pastille d'un connecteur réservé aux Assistants, ou null. */
+function pastilleReserve(entry) {
+  if (!estReserve(entry)) return null;
+  const p = document.createElement("span");
+  p.className = "mcp-badge mcp-badge-stdio";
+  p.textContent = PASTILLE_RESERVE;
+  return p;
+}
+
 function upstreamKeyFor(entry, kind) {
   return kind === "registry" || entry.kind === "registry"
     ? `registry:${entry.id}`
@@ -158,6 +168,8 @@ function renderSidebarItem(entry, { kind, selectedId, upstream, actions, titre, 
         : entry.transport || "http";
     meta.textContent = `${kindLabel} · ${entry.prefix || entry.id}`;
   }
+  const reserve = pastilleReserve(entry);
+  if (reserve) meta.append(" ", reserve);
 
   li.appendChild(head);
   li.appendChild(meta);
@@ -963,6 +975,8 @@ function renderDetail(entry, kind, state, actions, choisirOnglet) {
   badge.className = badgeClass(entry, key, upstream);
   badge.textContent = badgeLabel(entry, key, upstream, compteOutils);
   head.appendChild(badge);
+  const reserve = pastilleReserve(entry);
+  if (reserve) head.appendChild(reserve);
 
   // Un connecteur du registre : l'essentiel en tête (activer ou non), le reste rangé en onglets.
   const registre = (kind === "registry" || entry.kind === "registry") && !socle;
