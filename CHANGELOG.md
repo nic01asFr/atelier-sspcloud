@@ -15,8 +15,8 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 - **Un connecteur réservé à vos sessions Assistant** : sur sa fiche, onglet « Réglages », « Réserver aux sessions
   Assistant ». Les projets ne le reçoivent plus et son secret ne sort plus de la passerelle. Les sessions Assistant s'en
-  servent une à la fois : la main se libère deux minutes après la dernière action, et celle qui attend sait combien de
-  temps. Le journal dit laquelle s'en est servie, jamais ce qu'elle a saisi ou vu. C'est fait pour un appareil unique,
+  servent une à la fois : la main se libère dès que l'une a fini de répondre, ou après deux minutes sans action, et celle
+  qui attend vous dit que le service est pris. Le journal dit laquelle s'en est servie, jamais ce qu'elle a saisi ou vu. C'est fait pour un appareil unique,
   comme un téléphone.
 - **Un secret accordé sert tout de suite** : la passerelle se reconnecte au service dès que vous accordez ou renouvelez un
   secret, ou au prochain appel si vous changez sa valeur dans Réglages, sans passer par « Actualiser ».

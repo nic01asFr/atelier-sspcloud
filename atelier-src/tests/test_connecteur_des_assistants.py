@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Iterator
 
 import pytest
@@ -287,6 +288,104 @@ def test_un_appel_annule_ne_bloque_pas_le_connecteur_pour_toujours(banc) -> None
 
     asyncio.run(scenario())
     assert len(tel.recus) == 2
+
+
+def _suivre(pool: UpstreamPool, au_travail: set[str]) -> None:
+    pool.garde.tour.au_travail = au_travail.__contains__
+
+
+def test_un_assistant_qui_a_fini_de_repondre_rend_la_main(banc) -> None:
+    pool, tel, *_ = banc
+    au_travail = {"a", "b"}
+    _suivre(pool, au_travail)
+    _appeler(pool, "a")
+    with pytest.raises(AppelRefuse, match="occupé"):
+        _appeler(pool, "b")
+    au_travail.discard("a")
+    _appeler(pool, "b")
+    assert len(tel.recus) == 2
+
+
+def test_un_assistant_encore_au_travail_ne_garde_pas_la_main_sans_agir(banc) -> None:
+    # Il attend peut-être une réponse de la personne : les deux minutes restent la limite.
+    pool, tel, _, horloge, _ = banc
+    _suivre(pool, {"a", "b"})
+    _appeler(pool, "a")
+    horloge.t += 120
+    _appeler(pool, "b")
+    assert len(tel.recus) == 2
+
+
+def test_une_session_que_l_atelier_ne_suit_pas_garde_ses_deux_minutes(banc) -> None:
+    # Dans VS Code ou un terminal, l'Atelier ne voit jamais le tour : son absence ne dit pas qu'il est fini.
+    pool, tel, _, horloge, _ = banc
+    _suivre(pool, {"b"})
+    _appeler(pool, "a")
+    with pytest.raises(AppelRefuse, match="occupé"):
+        _appeler(pool, "b")
+    horloge.t += 120
+    _appeler(pool, "b")
+    assert len(tel.recus) == 2
+
+
+def test_la_fin_du_tour_ne_coupe_pas_un_geste_en_route(banc) -> None:
+    pool, tel, *_ = banc
+    au_travail = {"a", "b"}
+    _suivre(pool, au_travail)
+
+    async def scenario() -> None:
+        tel.attente = asyncio.Event()
+        with comme("a"):
+            long = asyncio.create_task(pool.call("tel__device_action", {}))
+        await asyncio.sleep(0)
+        au_travail.discard("a")
+        with comme("b"), pytest.raises(AppelRefuse, match="occupé"):
+            await pool.call("tel__device_action", {})
+        tel.attente.set()
+        await long
+        with comme("b"):
+            await pool.call("tel__device_action", {})
+
+    asyncio.run(scenario())
+    assert len(tel.recus) == 2
+
+
+def test_apres_une_main_rendue_on_relit_aussi_d_abord(banc) -> None:
+    pool, tel, *_ = banc
+    au_travail = {"a", "b"}
+    _suivre(pool, au_travail)
+    _appeler(pool, "a")
+    au_travail.discard("a")
+    _appeler(pool, "b")
+    au_travail.symmetric_difference_update({"a", "b"})
+    with pytest.raises(AppelRefuse, match="relis d'abord"):
+        _appeler(pool, "a")
+    assert len(tel.recus) == 2
+
+
+def test_le_refus_demande_de_le_dire_a_la_personne_sans_insister(banc) -> None:
+    pool, *_ = banc
+    _appeler(pool, "a")
+    with pytest.raises(AppelRefuse) as refus:
+        _appeler(pool, "b")
+    texte = str(refus.value)
+    assert "N'insiste pas" in texte and "dis à la personne" in texte and "120 s" in texte
+    assert "réessaie dans" not in texte
+
+
+def test_l_atelier_dit_a_la_garde_quelles_sessions_travaillent(atelier: Any) -> None:
+    app = atelier.app
+    app.state.pool = SimpleNamespace(garde=None)
+    R.brancher_la_garde(app)
+    au_travail = app.state.pool.garde.tour.au_travail
+    assert au_travail("inconnue") is False
+    with app.state.store._verrou_des_tours:
+        app.state.store._reservees.add("a")
+    try:
+        assert au_travail("a") is True
+    finally:
+        app.state.store._reservees.discard("a")
+    assert au_travail("a") is False
 
 
 def test_qui_reprend_la_main_apres_un_autre_relit_d_abord(banc) -> None:
