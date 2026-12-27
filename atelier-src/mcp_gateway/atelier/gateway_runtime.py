@@ -129,6 +129,9 @@ async def gateway_startup(app: FastAPI, atelier_settings: AtelierSettings) -> No
         app.state.db,
         stdio_lances=stdio_de_la_passerelle(atelier_settings),
     )
+    from mcp_gateway.atelier.reserve_assistant import brancher_la_garde
+
+    brancher_la_garde(app)
     try:
         from mcp_gateway.atelier.chrome_ensure import ensure_chrome_mcp_connector
 

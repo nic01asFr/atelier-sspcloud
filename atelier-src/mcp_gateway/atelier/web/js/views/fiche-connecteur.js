@@ -11,6 +11,8 @@
  * Aucune valeur de secret ne passe par ici : on ne montre que les noms des champs où un secret est rangé.
  */
 
+import { estReserve } from "../ui/connecteur-reserve.js";
+
 export const ONGLETS_CONNECTEUR = Object.freeze([
   { id: "apercu", libelle: "Aperçu" },
   { id: "acces", libelle: "Accès" },
@@ -103,6 +105,29 @@ export function construireAcces({ entry, actions, doc = document }) {
   return s;
 }
 
+/** Qui reçoit ce connecteur : les agents des projets, ou les sessions Assistant et elles seules. */
+function construireQuiSEnSert({ entry, actions, doc }) {
+  const reserve = estReserve(entry);
+  const s = el(doc, "div", "fiche-connecteur-qui");
+  s.appendChild(el(doc, "h3", "connectors-sub", "Qui s'en sert"));
+  s.appendChild(
+    el(
+      doc,
+      "p",
+      "agent-note",
+      reserve
+        ? "Réservé aux sessions Assistant, chacune leur tour : la main se libère deux minutes après la dernière action. Aucun projet ne le reçoit, son secret reste dans la passerelle."
+        : "Les agents des projets qui l'ont choisi ou qui héritent du pool, et l'Assistant.",
+    ),
+  );
+  s.appendChild(
+    bouton(doc, reserve ? "Ouvrir aux agents des projets" : "Réserver aux sessions Assistant", "ghost btn-sm", () =>
+      actions.reserverConnecteur?.(entry, !reserve),
+    ),
+  );
+  return s;
+}
+
 /** L'onglet « Réglages » : changer le connecteur sans le perdre, et la zone sensible. */
 export function construireReglages({ entry, actions, avantSupprimer = null, doc = document }) {
   const s = el(doc, "section", "agent-section fiche-connecteur-reglages");
@@ -119,6 +144,8 @@ export function construireReglages({ entry, actions, avantSupprimer = null, doc 
     ),
   );
   s.appendChild(bouton(doc, "Modifier l'adresse ou la déclaration", "ghost btn-sm", () => actions.modifierConnecteur?.(entry)));
+
+  s.appendChild(construireQuiSEnSert({ entry, actions, doc }));
 
   if (avantSupprimer) s.appendChild(avantSupprimer);
 

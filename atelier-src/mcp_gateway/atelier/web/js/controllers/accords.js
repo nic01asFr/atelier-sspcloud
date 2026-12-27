@@ -268,5 +268,25 @@ export function createAccordsActions(ctx) {
     });
   }
 
-  return { activerAgent, desactiverAgent, accorderSecret, renouvelerSecret, modifierConnecteur };
+  /** Réserver un connecteur aux sessions Assistant, ou le rouvrir aux agents des projets : la fenêtre dit ce que cela change. */
+  function reserverConnecteur(entry, reserver) {
+    const nom = entry.name || entry.id;
+    ctx.openModal(state, {
+      title: reserver ? `Réserver « ${nom} » aux sessions Assistant` : `Ouvrir « ${nom} » aux agents des projets`,
+      lead: reserver
+        ? "Les projets ne le recevront plus. Vos sessions Assistant s’en serviront, une à la fois."
+        : "Les projets qui héritent du pool le recevront, et leurs agents pourront lire son secret.",
+      submitLabel: reserver ? "Réserver" : "Ouvrir aux agents",
+      fields: [],
+      onSubmit: async () => {
+        const rendu = await api.executerCommande(MODIFIER_CONNECTEUR, { nom: entry.id || entry.name, reserve_assistant: reserver });
+        await ctx.apresConnecteur?.();
+        const avertissement = rendu?.resultat?.avertissement || rendu?.charge?.avertissement;
+        if (avertissement) S.setError(state, avertissement);
+        render();
+      },
+    });
+  }
+
+  return { activerAgent, desactiverAgent, accorderSecret, renouvelerSecret, modifierConnecteur, reserverConnecteur };
 }

@@ -53,7 +53,7 @@ from mcp_gateway.tools_exposure import (
     resolve_exposed_tools,
     tools_to_mcp_format,
 )
-from mcp_gateway.upstream.pool import UpstreamPool
+from mcp_gateway.upstream.pool import AppelRefuse, UpstreamPool
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 
@@ -293,7 +293,7 @@ class McpGateway:
         Une erreur métier (« No study zone set ») garde son message tel quel :
         y adjoindre un schéma noierait l'information utile.
         """
-        if not result.get("isError"):
+        if not result.get("isError") or self._refus_de_la_garde(target) is not None:
             return result
         text = " ".join(
             str(b.get("text") or "") for b in result.get("content", []) if isinstance(b, dict)
@@ -507,6 +507,12 @@ class McpGateway:
             if reponse is not None:
                 return reponse
 
+        # Un connecteur que la garde du pool ferme à cet appelant : on dit
+        # pourquoi, au lieu de « non exposé par le profil ».
+        motif = self._refus_de_la_garde(name)
+        if motif is not None:
+            return _texte(motif, erreur=True)
+
         profile, allowed = self._perimetre(internal=internal, session_id=session_id)
         # Un outil `service__nom` inconnu d'un service connu : la liste n'est lue
         # qu'à la connexion, le service a pu en gagner depuis. On la relit une
@@ -551,8 +557,14 @@ class McpGateway:
             if content:
                 return {"content": content, "isError": result.get("isError", False)}
             return _texte(json.dumps(result, ensure_ascii=False, default=str))
+        except AppelRefuse as refus_du_pool:
+            return _texte(str(refus_du_pool), erreur=True)
         except Exception as exc:
             return _texte(f"Upstream error: {exc}", erreur=True)
+
+    def _refus_de_la_garde(self, name: str) -> str | None:
+        demander = getattr(self.pool, "motif_de_refus", None)
+        return demander(name) if demander is not None else None
 
     def _active_profile_payload(self, session_id: str | None) -> dict[str, Any]:
         if not self.pool.db:

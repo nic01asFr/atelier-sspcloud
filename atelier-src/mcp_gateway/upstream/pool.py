@@ -17,6 +17,10 @@ from mcp_gateway.upstream.client import UpstreamClient
 logger = logging.getLogger("mcp_gateway.upstream")
 
 
+class AppelRefuse(RuntimeError):
+    """La garde du pool refuse l'appel : rien n'est parti, et le message s'adresse à l'appelant."""
+
+
 def _registry_stdio_local(entry) -> bool:
     return entry.runtime == "stdio" or entry.transport == "stdio" or bool(entry.config.get("command"))
 
@@ -41,6 +45,10 @@ class UpstreamPool:
         # avec l'environnement propre à cette instance (identifiant → env).
         # Les autres restent `stdio-local` : lancés par le client final seul.
         self.stdio_lances: dict[str, dict[str, str]] = dict(stdio_lances or {})
+        # Qui a le droit de joindre quel connecteur du registre : posée par le
+        # service qui porte la passerelle, consultée à chaque appel. Elle offre
+        # `motif_de_refus(entree)` et `appeler(entree, outil, appel)`.
+        self.garde: Any | None = None
 
     async def startup(self) -> dict[str, str]:
         """Connecte tous les serveurs catalogue + sidecars SQLite."""
@@ -306,7 +314,32 @@ class UpstreamPool:
                     return self._clients.get(key), tool_name
         return None, tool_name
 
+    def _entree_de(self, qualified: str) -> Any | None:
+        """L'entrée du registre que ce nom d'outil désigne, dans l'ordre de `resolve_tool`."""
+        if "__" not in qualified or not self.db:
+            return None
+        prefix = qualified.split("__", 1)[0]
+        if any(spec.prefix == prefix for spec in self.catalog.servers.values()):
+            return None
+        return next((e for e in list_registry_servers(self.db) if e.prefix == prefix), None)
+
+    def masque(self, entree: Any) -> bool:
+        """Vrai si l'appelant ne peut pas joindre ce connecteur : on ne le lui montre pas non plus."""
+        return self.garde is not None and self.garde.motif_de_refus(entree) is not None
+
+    def motif_de_refus(self, qualified: str) -> str | None:
+        """Pourquoi l'appelant ne peut pas appeler cet outil ; `None` s'il le peut."""
+        entree = self._entree_de(qualified) if self.garde is not None else None
+        return self.garde.motif_de_refus(entree) if entree is not None else None
+
     async def call(self, qualified: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        entree = self._entree_de(qualified) if self.garde is not None else None
+        if entree is None:
+            return await self._appeler(qualified, arguments)
+        outil = qualified.split("__", 1)[1]
+        return await self.garde.appeler(entree, outil, lambda: self._appeler(qualified, arguments))
+
+    async def _appeler(self, qualified: str, arguments: dict[str, Any]) -> dict[str, Any]:
         client, tool_name = self.resolve_tool(qualified)
         if not client:
             raise KeyError(f"No upstream for tool {qualified}")

@@ -116,7 +116,7 @@ catalogue (`commandes/catalogue.py`).
 | conversation de l'Assistant (`kind = assistant`, ou dossier sous `assistant_root`) | `assistant` ; `code` si l'en-tête annonce `code` |
 | toute autre conversation connue | `code`, quel que soit l'en-tête |
 | conversation inconnue (VS Code, terminal, lancement hors de l'app ; `poste` compris) | l'en-tête, `code` par défaut ; `assistant` seulement sans `X-Atelier-Projet` et avec un `X-Atelier-Dossier` sous `assistant_root` (correctif du 26/09 : l'Assistant hors de l'app ne recevait que les 8 outils de `code`) |
-| sans conversation (passerelle, claude.ai, ancien client) | comportement d'avant (tout), sauf en-tête `code` ; journalisé |
+| sans conversation (passerelle, claude.ai, ancien client) | comportement d'avant (tout), sauf en-tête `code` et sauf les connecteurs réservés aux sessions Assistant (`reserve_assistant.py`) ; journalisé |
 | en-tête de valeur inconnue | `code` |
 
 **Projet d'une conversation inconnue** (VS Code, terminal) : en profil `code`
