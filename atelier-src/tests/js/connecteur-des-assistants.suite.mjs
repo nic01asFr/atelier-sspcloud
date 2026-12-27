@@ -79,6 +79,7 @@ for (const [entree, attendu] of [[TEL, true], [OUVERT, false]]) {
   egal(appels, [], "rien ne part avant l'accord");
   porte(ouverte.title, "meteo", "la fenêtre nomme le connecteur");
   porte(ouverte.lead, "ne le recevront plus", "et dit ce que perdent les projets");
+  porte(ouverte.lead, "des agents ont pu le lire", "avant le geste, elle dit de changer un secret déjà distribué");
   await ouverte.onSubmit({});
   egal(appels, [["atelier_connecteur_modifier", { nom: "meteo", reserve_assistant: true }]], "réserver");
   egal(relu, 1, "les connecteurs se relisent");

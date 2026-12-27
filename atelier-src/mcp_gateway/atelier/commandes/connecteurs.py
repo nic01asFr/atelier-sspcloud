@@ -351,6 +351,13 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         finally:
             conn.close()
 
+    def reservable(nom: str, cfg: dict[str, Any]) -> None:
+        if "url" not in cfg:
+            raise Refus(
+                f"{nom} est un serveur local, que chaque agent lance pour lui : réservé, il ne servirait plus à personne. "
+                "Seul un service distant se réserve aux sessions Assistant."
+            )
+
     def projets_du_connecteur(args: dict[str, Any], *, reserve: bool) -> list[str]:
         projets = liste_de_noms(args, "projets") or []
         if reserve and projets:
@@ -366,6 +373,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
             return {"connecteur": nom, "effet": "remis en service tel qu'il était avant son retrait"}
         cfg = declaration(ctx, args)
         reserve = booleen(args, RESERVER)
+        if reserve:
+            reservable(nom, cfg)
         projets = projets_du_connecteur(args, reserve=reserve)
         return {
             "connecteur": nom,
@@ -386,6 +395,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
             return await reprendre(ctx, nom, args)
         cfg = declaration(ctx, args)
         reserve = booleen(args, RESERVER)
+        if reserve:
+            reservable(nom, cfg)
         projets = projets_du_connecteur(args, reserve=reserve)
         chemins = [projet_existant(slug) for slug in projets]
         conn = ouvrir()
@@ -697,6 +708,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
 
         Réservée à la personne : changer l'adresse d'un connecteur qui porte un secret l'enverrait à un autre hôte.
         """
+        from mcp_gateway.atelier.mcp_secrets import secrets_en_clair
         from mcp_gateway.registry import update_registry_server_config
 
         nom = nom_valide(args)
@@ -738,6 +750,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                 else:
                     nouveau[CLE_ATELIER] = nouvelle_cle
             if change_reserve and reserve != est_reserve(cfg):
+                if reserve:
+                    reservable(nom, cfg)
                 avant[RESERVER], apres[RESERVER] = not reserve, reserve
                 nouveau = avec_reserve(nouveau, reserve)
             if not apres:
@@ -747,7 +761,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         finally:
             conn.close()
         avertissements = []
-        if RESERVER in apres and accords:
+        # Un secret accordé, ou saisi à la main dans la fiche : les deux ont été distribués.
+        if RESERVER in apres and (accords or secrets_en_clair(cfg)):
             avertissements.append(
                 f"Avant d'être réservé, {nom} a été distribué : des agents ont pu lire son secret. Changez-le, puis renouvelez-le ici."
                 if reserve
@@ -935,7 +950,8 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         synchro = synchroniser()
         # Sans cela la passerelle garderait sa connexion d'avant, sans le secret : un
         # connecteur réservé, qu'on n'atteint que par elle, resterait refusé.
-        sonde = await sonder(nom)
+        # Un service bavard peut répéter le jeton dans son refus : il n'entre ni dans la réponse ni au journal.
+        sonde = {c: v.replace(valeur, "[secret]") if isinstance(v, str) else v for c, v in (await sonder(nom)).items()}
         return Effet(
             charge={"connecteur": nom, "champ": champ, "secret": reference, "sonde": sonde},
             objet_id=nom,

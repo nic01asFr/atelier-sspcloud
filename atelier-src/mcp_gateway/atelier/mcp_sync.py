@@ -541,10 +541,14 @@ def compute_binding_merged(
     if profil == "assistant":
         choix = {**_binding_selection(global_binding), **_binding_selection(session_binding or {})}
         onyxia_ecarte = any(est_onyxia(nom) and not actif for nom, actif in choix.items())
+    # Un dossier peut déclarer lui-même un connecteur réservé depuis : sa
+    # déclaration ne prime pas sur la réservation. Son choix reste rangé.
+    reserves = _connecteurs_reserves(settings)
     merged = {
         nom: cfg
         for nom, cfg in merged.items()
-        if not _est_onyxia_direct(nom, cfg, directes)
+        if nom not in reserves
+        and not _est_onyxia_direct(nom, cfg, directes)
         and not est_onyxia(nom)
         and not (nom != SERVICE_ATELIER and _vise_la_passerelle(cfg, settings))
     }
@@ -1510,6 +1514,15 @@ def _pool_enabled(settings: AtelierSettings) -> dict[str, dict[str, Any]]:
     try:
         store = IntegratedMcpStore(conn)
         return store.enabled_mcp_servers()
+    finally:
+        conn.close()
+
+
+def _connecteurs_reserves(settings: AtelierSettings) -> set[str]:
+    """Les connecteurs réservés aux sessions Assistant : aucun dossier ne les reçoit."""
+    conn = connect(settings.gateway_db_path)
+    try:
+        return set(IntegratedMcpStore(conn).connecteurs_reserves())
     finally:
         conn.close()
 

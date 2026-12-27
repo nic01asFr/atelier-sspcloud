@@ -25,6 +25,10 @@ décision du 27/12 : « toutes les sessions Assistant, elles seules ; un connect
   à la personne.
 - Aucun fichier de la zone protégée. Aucun nom de service tiers dans le code.
 
+- Une vue du connecteur dans le panneau reste possible : c'est la personne qui l'ouvre. L'échange de fichiers par projet,
+  lui, ne l'atteint pas.
+- Seul un service distant se réserve : la passerelle ne lance pas les serveurs locaux.
+
 ## Limite à dire
 
 La clé de la porte est lisible par tous les agents du pod, et la conversation est un en-tête, pas une preuve. La

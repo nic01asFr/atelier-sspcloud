@@ -274,7 +274,7 @@ export function createAccordsActions(ctx) {
     ctx.openModal(state, {
       title: reserver ? `Réserver « ${nom} » aux sessions Assistant` : `Ouvrir « ${nom} » aux agents des projets`,
       lead: reserver
-        ? "Les projets ne le recevront plus. Vos sessions Assistant s’en serviront, une à la fois."
+        ? "Les projets ne le recevront plus. Vos sessions Assistant s’en serviront, une à la fois. S’il avait déjà un secret, des agents ont pu le lire : changez-le ensuite, puis « Renouveler le secret »."
         : "Les projets qui héritent du pool le recevront, et leurs agents pourront lire son secret.",
       submitLabel: reserver ? "Réserver" : "Ouvrir aux agents",
       fields: [],

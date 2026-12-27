@@ -19,7 +19,7 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   temps. Le journal dit laquelle s'en est servie, jamais ce qu'elle a saisi ou vu. C'est fait pour un appareil unique,
   comme un téléphone.
 - **Un secret accordé sert tout de suite** : la passerelle se reconnecte au service dès que vous accordez ou renouvelez un
-  secret, sans passer par « Actualiser ».
+  secret, ou au prochain appel si vous changez sa valeur dans Réglages, sans passer par « Actualiser ».
 
 - **Un accord est un vrai « oui »** : quand l'Assistant montre un aperçu, « attends » ou une question ne lance plus rien.
   « Oui », « vas-y » ou « ça me convient » lancent l'action ; « attends » juste après la retient, si elle n'est pas partie.

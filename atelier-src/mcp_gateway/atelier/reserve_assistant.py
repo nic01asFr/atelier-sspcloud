@@ -85,11 +85,17 @@ def avec_reserve(config: dict[str, Any], reserver: bool) -> dict[str, Any]:
 
 @dataclass
 class _Main:
-    """Qui tient un connecteur, jusqu'à quand, et qui l'a tenu avant sans le savoir perdu."""
+    """La main sur un connecteur.
+
+    `jusqu_a` ne suit que les gestes **finis** ; pendant un geste, c'est
+    `en_cours` qui tient la main. Un geste que le service a refusé ne laisse
+    donc aucune trace : ni durée, ni « dernier à avoir agi ».
+    """
 
     par: str = ""
     jusqu_a: float = 0.0
     en_cours: int = 0
+    dernier: str = ""
     a_prevenir: set[str] = field(default_factory=set)
 
 
@@ -101,44 +107,38 @@ class TourDeRole:
         self._duree = duree_s
         self._mains: dict[str, _Main] = {}
 
-    def _tenue(self, main: _Main) -> bool:
-        return bool(main.par) and (main.en_cours > 0 or self._horloge() < main.jusqu_a)
-
-    def prendre(self, connecteur: str, conversation: str) -> _Main:
-        """Donne la main, ou refuse. Rend la main d'avant, que `rendre` remet si rien n'a été fait."""
+    def prendre(self, connecteur: str, conversation: str) -> None:
+        """Donne la main pour un geste, ou refuse en disant quand revenir."""
         main = self._mains.setdefault(connecteur, _Main())
-        if main.par != conversation and self._tenue(main):
-            reste = max(1, math.ceil(main.jusqu_a - self._horloge()))
+        # Pendant un geste, sa durée pleine reste à courir après lui.
+        reste = self._duree if main.en_cours else main.jusqu_a - self._horloge()
+        if main.par != conversation and reste > 0:
             raise AppelRefuse(
-                f"« {connecteur} » est occupé par un autre Assistant. Rien n'a été fait : réessaie dans {reste} s, "
+                f"« {connecteur} » est occupé par un autre Assistant. Rien n'a été fait : réessaie dans {math.ceil(reste)} s, "
                 "ou dis à la personne qu'il est pris."
             )
-        avant = _Main(par=main.par if self._tenue(main) else "", jusqu_a=main.jusqu_a)
-        if main.par and main.par != conversation:
-            main.a_prevenir.add(main.par)
         main.par = conversation
-        main.jusqu_a = self._horloge() + self._duree
         if conversation in main.a_prevenir:
             main.a_prevenir.discard(conversation)
+            main.jusqu_a = self._horloge() + self._duree
             raise AppelRefuse(
                 f"Un autre Assistant s'est servi de « {connecteur} » depuis ta dernière action. Rien n'a été fait. "
                 "Tu as la main maintenant : relis d'abord son état, sans réutiliser ce que tu en savais."
             )
         main.en_cours += 1
-        return avant
 
     def finir(self, connecteur: str) -> None:
-        """L'appel est fini, réussi ou non : la main reste à qui l'a, pour une durée pleine."""
+        """Le geste a pu agir, réussi ou non : la main reste à qui l'a fait, pour une durée pleine."""
         main = self._mains[connecteur]
         main.en_cours -= 1
         main.jusqu_a = self._horloge() + self._duree
+        if main.dernier and main.dernier != main.par:
+            main.a_prevenir.add(main.dernier)
+        main.dernier = main.par
 
-    def rendre(self, connecteur: str, avant: _Main) -> None:
-        """Le service a refusé parce qu'un autre le tient : la main revient à ce qu'elle était."""
-        main = self._mains[connecteur]
-        main.en_cours -= 1
-        if main.en_cours == 0:
-            main.par, main.jusqu_a = avant.par, avant.jusqu_a
+    def rendre(self, connecteur: str) -> None:
+        """Le service a refusé parce qu'un autre le tient : rien n'a été fait, la main n'est pas prolongée."""
+        self._mains[connecteur].en_cours -= 1
 
 
 # ── La garde ────────────────────────────────────────────────────────────
@@ -182,7 +182,7 @@ class GardeDesAssistants:
         if not est_reserve(entree.config) or outil in OUTILS_SANS_TOUR:
             return await appel()
         connecteur, conversation = entree.server_id, self._assistant()
-        avant = self.tour.prendre(connecteur, conversation)
+        self.tour.prendre(connecteur, conversation)
         try:
             reponse = await appel()
         except BaseException:
@@ -190,7 +190,7 @@ class GardeDesAssistants:
             self._noter(conversation, connecteur, outil, "erreur")
             raise
         if _occupe_en_face(reponse):
-            self.tour.rendre(connecteur, avant)
+            self.tour.rendre(connecteur)
             self._noter(conversation, connecteur, outil, "refus")
             return reponse
         self.tour.finir(connecteur)

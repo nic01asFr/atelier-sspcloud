@@ -304,6 +304,62 @@ def test_qui_reprend_la_main_apres_un_autre_relit_d_abord(banc) -> None:
     assert len(tel.recus) == 3
 
 
+def test_un_service_occupe_ne_fait_pas_croire_qu_un_autre_a_agi(banc) -> None:
+    pool, tel, _, horloge, _ = banc
+    _appeler(pool, "a")
+    horloge.t += 120
+    tel.reponse = OCCUPE
+    _appeler(pool, "b")  # « b » n'a rien fait
+    tel.reponse = {"content": [{"type": "text", "text": "fait"}]}
+    assert _appeler(pool, "a")["content"][0]["text"] == "fait"
+
+
+def test_deux_appels_ensemble_dont_un_refuse_gardent_la_main_de_celui_qui_a_agi(banc) -> None:
+    pool, tel, _, horloge, _ = banc
+
+    async def scenario() -> None:
+        portes = [asyncio.Event(), asyncio.Event()]
+        reponses = [{"content": [{"type": "text", "text": "fait"}]}, OCCUPE]
+
+        async def call_tool(outil: str, arguments: dict[str, Any]) -> dict[str, Any]:
+            tel.recus.append((outil, arguments))
+            i = arguments["i"]
+            await portes[i].wait()
+            return reponses[i]
+
+        tel.call_tool = call_tool  # type: ignore[method-assign]
+        with comme("a"):
+            t = [asyncio.create_task(pool.call("tel__device_action", {"i": i})) for i in (0, 1)]
+        await asyncio.sleep(0)
+        horloge.t += 100
+        portes[0].set()
+        await t[0]
+        portes[1].set()
+        await t[1]
+        horloge.t += 25
+        with comme("b"), pytest.raises(AppelRefuse, match="95 s"):
+            await pool.call("tel__device_action", {"i": 0})
+
+    asyncio.run(scenario())
+
+
+def test_pendant_un_geste_long_l_attente_annoncee_n_est_pas_une_seconde(banc) -> None:
+    pool, tel, _, horloge, _ = banc
+
+    async def scenario() -> None:
+        tel.attente = asyncio.Event()
+        with comme("a"):
+            long = asyncio.create_task(pool.call("tel__device_action", {}))
+        await asyncio.sleep(0)
+        horloge.t += 500
+        with comme("b"), pytest.raises(AppelRefuse, match="120 s"):
+            await pool.call("tel__device_action", {})
+        tel.attente.set()
+        await long
+
+    asyncio.run(scenario())
+
+
 def test_chaque_connecteur_a_son_tour(banc) -> None:
     pool, _, ouvert, *_ = banc
     IntegratedMcpStore(pool.db).upsert("ouvert", R.avec_reserve({"type": "http", "url": "http://ouvert.invalid/mcp"}, True))
@@ -486,9 +542,9 @@ def test_seule_la_personne_reserve_ou_rouvre_un_connecteur_existant(atelier: Any
     assert not R.est_reserve(_entree(atelier, "tel").config)
 
 
-@pytest.mark.parametrize("accords, averti", [({}, False), ({"headers.Authorization": {"secret": "tel"}}, True)])
-def test_reserver_apres_coup_rappelle_que_le_secret_a_pu_etre_lu(atelier: Any, sondes: list[str], accords: dict, averti: bool) -> None:
-    _poser(atelier, "tel", {**TEL, "_metadata": {"name": "tel", "atelier": {"accords": accords}}})
+@pytest.mark.parametrize("en_tetes, accords, averti", [({"X-Zone": "a"}, {}, False), ({}, {"headers.X": {"secret": "tel"}}, True), (TEL["headers"], {}, True)])
+def test_reserver_apres_coup_rappelle_que_le_secret_a_pu_etre_lu(atelier: Any, sondes: list[str], en_tetes: dict, accords: dict, averti: bool) -> None:
+    _poser(atelier, "tel", {**TEL, "headers": en_tetes, "_metadata": {"name": "tel", "atelier": {"accords": accords}}})
     fait = _executer(atelier, "atelier_connecteur_modifier", {"nom": "tel", "reserve_assistant": True}, personne=True)
     assert ("ont pu lire" in fait.charge.get("avertissement", "")) == averti
 
@@ -516,3 +572,92 @@ def test_un_secret_accorde_ou_renouvele_reconnecte_la_passerelle(atelier: Any, s
     (dossier / "tel").write_text("jeton-deux-0123456789", encoding="utf-8")
     _executer(atelier, "atelier_connecteur_renouveler", {"nom": "tel"}, personne=True)
     assert sondes == ["tel", "tel"]
+
+
+# ── Après la relecture ──────────────────────────────────────────────────
+
+
+def test_reserver_retire_le_connecteur_des_projets_qui_l_avaient(atelier: Any, sondes: list[str]) -> None:
+    from mcp_gateway.atelier.mcp_sync import lier_le_projet, sync_summary, write_project_binding
+
+    settings = atelier.app.state.settings
+    _poser(atelier, "tel", TEL)
+    herite, choisi = (settings.projects_dir / n for n in ("herite", "choisi"))
+    for p in (herite, choisi):
+        p.mkdir(parents=True)
+        lier_le_projet(settings, p)
+    write_project_binding(settings, choisi, ["tel"])
+    # Une déclaration propre au projet, avec un jeton que quelqu'un y a écrit en clair.
+    fichier = choisi / ".mcp.json"
+    lu = json.loads(fichier.read_text(encoding="utf-8"))
+    lu["mcpServers"]["tel"] = {**TEL, "headersHelper": "x"}
+    fichier.write_text(json.dumps(lu), encoding="utf-8")
+    sync_summary(settings)
+    assert all("tel" in json.loads((p / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"] for p in (herite, choisi))
+
+    _executer(atelier, "atelier_connecteur_modifier", {"nom": "tel", "reserve_assistant": True}, personne=True)
+    for p in (herite, choisi):
+        ecrit = (p / ".mcp.json").read_text(encoding="utf-8")
+        assert "tel" not in json.loads(ecrit)["mcpServers"] and "jeton-tel" not in ecrit
+    # Rouvert, le choix du projet revaut.
+    _executer(atelier, "atelier_connecteur_modifier", {"nom": "tel", "reserve_assistant": False}, personne=True)
+    assert "tel" in json.loads(fichier.read_text(encoding="utf-8"))["mcpServers"]
+
+
+def test_un_serveur_local_ne_se_reserve_pas(atelier: Any, sondes: list[str]) -> None:
+    # La passerelle ne lance pas les serveurs locaux : réservé, il ne servirait plus à personne.
+    refus = _executer(atelier, "atelier_connecteur_ajouter", {"nom": "loc", "commande": "npx", "reserve_assistant": True})
+    assert refus.statut == "refus" and "serveur local" in refus.charge["erreur"]
+    _poser(atelier, "loc", {"command": "npx", "args": ["x"]})
+    refus = _executer(atelier, "atelier_connecteur_modifier", {"nom": "loc", "reserve_assistant": True}, personne=True)
+    assert refus.statut == "refus" and "serveur local" in refus.charge["erreur"]
+
+
+def test_l_echange_de_fichiers_par_projet_n_atteint_pas_un_connecteur_reserve(atelier: Any) -> None:
+    # `atelier_app_deposer` parle au service avec le jeton de l'entrée, sans passer par le pool.
+    from mcp_gateway.atelier.apps.service import ServiceApps
+
+    cle = {"projets": {"amont": "http://tel.invalid"}, "vues": []}
+    _poser(atelier, "tel", R.avec_reserve({**TEL, "atelier": cle}, True))
+    _poser(atelier, "ouvert", {"type": "http", "url": "http://ouvert.invalid/mcp", "atelier": cle})
+    pool = ServiceApps(atelier.app.state.settings).bureaux.pool()
+    assert "projets" not in pool["tel"]["atelier"] and "vues" in pool["tel"]["atelier"]
+    assert "projets" in pool["ouvert"]["atelier"]
+
+
+def test_un_jeton_change_reconnecte_au_prochain_appel(banc) -> None:
+    # Le jeton se change aussi depuis « Réglages > Secrets », qui ne sonde rien.
+    pool, tel, *_ = banc
+    connexions: list[str | None] = []
+
+    async def connecter(key: str, url: str, transport: str, spec: Any = None, *, auth_header: str | None = None, extra_headers: Any = None) -> str:
+        connexions.append(auth_header)
+        pool._clients[key] = tel
+        return "connected"
+
+    pool._connect_spec = connecter  # type: ignore[method-assign]
+    asyncio.run(pool.probe_registry_server("tel"))
+    _appeler(pool, "a")
+    assert connexions == ["Bearer jeton-tel-0123456789"]
+    IntegratedMcpStore(pool.db).upsert("tel", {**TEL, "headers": {"Authorization": "Bearer jeton-neuf-0123456789"}})
+    _appeler(pool, "a")
+    _appeler(pool, "a")
+    assert connexions == ["Bearer jeton-tel-0123456789", "Bearer jeton-neuf-0123456789"]
+
+
+def test_une_sonde_ne_recopie_pas_le_secret_au_journal(atelier: Any) -> None:
+    from mcp_gateway.atelier.commandes.creations import ServicesCreations
+
+    async def bavarde(_: str) -> dict[str, Any]:
+        return {"sonde": "error: 401 pour Bearer jeton-un-0123456789", "online": False, "error": "jeton-un-0123456789 refusé"}
+
+    atelier.app.state.creations = ServicesCreations(sonder=bavarde)
+    dossier = atelier.app.state.settings.secrets_dir
+    dossier.mkdir(parents=True, exist_ok=True)
+    (dossier / "tel").write_text("jeton-un-0123456789", encoding="utf-8")
+    _poser(atelier, "tel", R.avec_reserve({"type": "http", "url": "http://tel.invalid/mcp"}, True))
+    accord = {"nom": "tel", "champ": "headers.Authorization", "secret": "tel", "schema": "Bearer"}
+    fait = _executer(atelier, "atelier_connecteur_accorder", accord, personne=True)
+    assert fait.statut == "fait" and "refusé" in fait.charge["sonde"]["error"]
+    assert "jeton-un" not in json.dumps(fait.charge, ensure_ascii=False)
+    assert "jeton-un" not in json.dumps(atelier.app.state.commandes.journal.lire(limite=5), ensure_ascii=False)

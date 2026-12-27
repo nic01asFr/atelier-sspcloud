@@ -742,7 +742,7 @@ un agent code, un client distant, l'interface ou une composition reprise sans As
 connecteur, tenu en mémoire : la main reste 120 s après la dernière action, sauf pour `device_status` qui ne la prend pas.
 L'Assistant qui revient après un autre est arrêté une fois, avant d'agir, pour relire l'état. L'Assistant peut demander la
 réservation en ajoutant un connecteur ; la lever ou réserver un connecteur existant revient à la personne (fiche,
-« Réglages »). *Limite* : c'est une règle entre agents du même propriétaire, pas une frontière ; la clé de la porte reste
+« Réglages »). Seul un service distant se réserve. *Limite* : c'est une règle entre agents du même propriétaire, pas une frontière ; la clé de la porte reste
 lisible dans le pod.
 
 **L'Assistant** : `atelier_connecteur_ajouter` (engageante, aucun secret en argument),
