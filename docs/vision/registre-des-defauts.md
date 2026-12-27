@@ -197,6 +197,13 @@ Gravité : **C** critique · **G** grave · **M** moyen · **m** mineur.
   « Oui » reste un accord (il confirme côté serveur). Hors champ, faute de pouvoir y observer la
   personne : un client distant (claude.ai a sa propre confirmation), la clé du propriétaire et une
   conversation ouverte hors de l'Atelier.
+  **Resserré le 27/12 (demandé par la personne) : la réponse doit être un « oui » clair.** N'importe quel
+  message suffisait : « attends » laissait partir l'agent. Le message est jugé à son arrivée par une liste
+  fermée (`accord_ecrit.py`), sans modèle et sans garder le texte. Son dernier message l'emporte. Plusieurs
+  aperçus en attente : « oui les deux », « oui tous », ou le bouton de chacun ; un aperçu corrigé remplace
+  l'ancien. Limite connue : un « oui » qui répond à une autre question de l'agent, posée pendant qu'un seul
+  aperçu attend, vaut accord. Hors champ : le jeton d'engagement des compositions
+  (`compositions/service.py`), qui a son propre chemin.
 - **D-03 (G) — Le texte du refus de permission laisse croire que la personne a
   refusé.** Preuve : 20eaf5d2 (« Refusé par l'utilisateur » 42 s après l'appel,
   c'était une règle). Conséquence : une « préférence » fausse dans la mémoire
