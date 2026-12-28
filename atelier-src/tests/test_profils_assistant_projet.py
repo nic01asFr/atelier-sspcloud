@@ -222,6 +222,19 @@ def test_la_carte_d_ensemble_et_son_detail_mais_pas_celui_des_autres(porte: Port
         assert porte.appeler("atelier_carte", args, conv=lui)[1], args
 
 
+def test_la_carte_qu_il_demande_est_la_meme_pour_tous(porte: Porte, lui: str) -> None:  # noqa: F811
+    """Calculée sous ses droits, elle perdait « À valider », et l'écran la relisait telle quelle vingt secondes."""
+    app = porte.atelier.app
+    app.state.a_valider.deposer("gardien", "Couper le trigger t1", "sans budget", acteur="gardien:entretien", projet="demo")
+    app.state.carte.invalider("essai")
+    charge, erreur = porte.appeler("atelier_carte", {"forme": "projet"}, conv=lui)
+    assert not erreur
+    assert charge["sources"]["a_valider"]["etat"] == "ok"
+    assert [p["titre"] for p in charge["a_valider"]] == ["Couper le trigger t1"]
+    # Lire la file lui reste refusé : seule la carte la lit, pour elle-même.
+    assert porte.appeler("atelier_a_valider", {}, conv=lui)[1]
+
+
 def test_ce_qui_est_retire_n_est_pas_annonce(porte: Porte, lui: str) -> None:  # noqa: F811
     outils = {t["name"]: t["inputSchema"] for t in porte.rpc("tools/list", conv=lui)["result"]["tools"]}
     assert not {"mode", "autonome", "supervise"} & set(outils["atelier_lancer_agent"]["properties"])

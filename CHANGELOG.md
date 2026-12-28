@@ -13,13 +13,18 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
-- **Un Assistant par projet, côté serveur** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
+- **Un Assistant par projet** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
   puis votre « Oui »), et garde ses engagements envers vous dans une page de notes. Il ne lit ni les fichiers ni les
   conversations des autres projets, et n'écrit rien dans le sien. Il se sert du téléphone de l'Atelier à son tour, et
-  de la recherche web si elle est branchée. *Rien n'est encore visible à l'écran* : il s'ouvre pour l'instant par
-  `POST /v1/projects/<projet>/assistant`.
+  de la recherche web si elle est branchée. Il est la première ligne de son projet, « Assistant du projet », et un bouton
+  de sa fiche. *Essayé à l'écran avec un modèle factice ; avec un vrai modèle, par l'API seulement.*
+- **La vue Assistant montre aussi ceux des projets** : le général d'abord, puis les Assistants ouverts, et une recherche par
+  nom ou par sujet. Quand le général trouve le projet dont vous parlez, un bouton « Ouvrir » vous mène à son Assistant ;
+  rien ne bascule seul, et le général ne lui transmet pas encore ce qui vient d'être dit.
 - **Trouver le bon Assistant** : dites à l'Assistant général « celui qui s'occupe des panoramas », ou un nom mal écrit ; il
   retrouve le projet, et vous demande lequel si deux se ressemblent.
+- **Une conversation rangée, ouverte par son adresse, garde son nom et son interlocuteur** : l'Assistant s'y affichait comme
+  « Claude », avec des réglages qui ne sont pas les siens.
 - **Un agent lancé sans projet n'atteint plus un connecteur réservé** : il naît dans le dossier de l'Assistant et passait
   pour lui. Le téléphone est désormais aux seules sessions Assistant, pas aux agents qu'elles lancent.
 - **Une adresse de messagerie par conversation, même pour un nom de projet long** : au-delà de 32 caractères, wikichat

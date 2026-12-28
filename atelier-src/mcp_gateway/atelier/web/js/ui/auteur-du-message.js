@@ -4,7 +4,7 @@
  * La personne est à droite, dans une bulle : on la reconnaît. La réponse de l'agent, elle, est le texte
  * de la page, sans bulle : rien ne disait qui répondait, ni quel modèle. On pose donc, au début de chaque
  * prise de parole de l'agent, son nom : celui du modèle de la conversation (les fournisseurs tiers se
- * nomment eux aussi), ou « Assistant » dans l'Assistant. Une parole coupée par des appels d'outils n'est
+ * nomment eux aussi), ou « Assistant » (celui d'un projet : « Assistant » et son titre). Une parole coupée par des appels d'outils n'est
  * pas ré-étiquetée à chaque morceau.
  *
  * Fonctions pures.
@@ -16,12 +16,13 @@ import { descriptionDuModele } from "./choix-du-modele.js";
  * Le nom sous lequel l'agent répond.
  *
  * @param {object} p
- * @param {boolean} p.assistant — la conversation est celle de l'Assistant
+ * @param {boolean} p.assistant — la conversation est celle d'un Assistant
+ * @param {string} [p.nom] — son nom, pour celui d'un projet
  * @param {string} [p.modele] — le modèle choisi pour la conversation ; vide : celui du service
  * @param {{ default?: string, models?: { id?: string, label?: string }[] } | null} [p.catalogue]
  */
-export function nomDeLAuteur({ assistant, modele = "", catalogue = null }) {
-  if (assistant) return "Assistant";
+export function nomDeLAuteur({ assistant, nom = "", modele = "", catalogue = null }) {
+  if (assistant) return nom || "Assistant";
   const id = String(modele || catalogue?.default || "").trim();
   if (!id) return "Claude";
   const connu = (Array.isArray(catalogue?.models) ? catalogue.models : []).find((m) => m?.id === id);
