@@ -369,6 +369,24 @@ export function aUneCarte(sortie) {
 }
 
 /**
+ * Les blocs d'un tour, sans les cartes « Ouvrir » qui ne proposent que des Assistants déjà proposés
+ * plus haut : le modèle cherche parfois deux fois. Les autres cartes disent chacune un fait, elles restent.
+ *
+ * @param {object[]} blocs
+ */
+export function sansAssistantsRepetes(blocs) {
+  const proposes = new Set();
+  return blocs.filter((b) => {
+    const donnees = b?.type === "tool" ? lire(b.output) : null;
+    const projets = donnees?.carte ? [] : fichesAProposer(donnees).map((f) => f.projet);
+    if (!projets.length) return true;
+    const neuf = projets.some((p) => !proposes.has(p));
+    for (const p of projets) proposes.add(p);
+    return neuf;
+  });
+}
+
+/**
  * Les gestes des cartes : « Annuler » et « Oui », au nom de la personne.
  *
  * @param {object} ctx

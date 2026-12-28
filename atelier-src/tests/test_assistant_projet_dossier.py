@@ -199,6 +199,8 @@ def test_l_apercu_vient_de_l_atelier_pas_de_lui(settings: AtelierSettings, store
     AP.ouvrir(store, "demo")
     role = " ".join(_role(settings).split())
     assert "même quand elle demande seulement à voir ce qui serait lancé" in role
+    # Il annonçait l'aperçu « dans le panneau », où il n'y a rien.
+    assert "dans la conversation, pas dans le panneau" in role
     assert "ne dis « lu », « fait » ou « refusé » que d'un appel que tu viens de faire" in role
 
 

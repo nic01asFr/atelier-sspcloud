@@ -6,8 +6,8 @@
  * que ce qui lui est propre :
  *
  * - la colonne de gauche : « Nouvelle conversation », la recherche d'un
- *   Assistant de projet, les conversations du général puis les Assistants de
- *   projet ouverts, et le réglage « Ouvrir l'Atelier sur l'Assistant »
+ *   Assistant de projet, les Assistants de projet ouverts puis les
+ *   conversations du général, et le réglage « Ouvrir l'Atelier sur l'Assistant »
  *   (désactivé par défaut pendant la transition, décision A-3) ;
  * - les libellés du fil et du composeur quand c'est lui qui parle.
  *
@@ -185,7 +185,10 @@ ${S.sessionMetaLine(s)}`;
     return sortie;
   }
 
-  /** Le général, puis les Assistants de projet ouverts, et combien il en reste à ouvrir. */
+  /**
+   * Les Assistants de projet ouverts et combien il en reste à ouvrir, puis le général : ses
+   * conversations se comptent par dizaines, dessous personne ne les verrait.
+   */
   function listes() {
     const conversations = S.assistantSessions(state);
     const ouverts = S.assistantsDeProjet(state);
@@ -194,11 +197,9 @@ ${S.sessionMetaLine(s)}`;
     const reste = autres
       ? `${autres}${ouverts.length ? ` autre${pluriel}` : ""} projet${pluriel} sans Assistant ouvert : cherchez par nom ou par sujet.`
       : "";
-    const sortie = [
-      bloc(LIBELLES.general, conversations.map(ligne), conversations.length ? "" : LIBELLES.videSansConversation),
-    ];
-    if (ouverts.length || reste) sortie.push(bloc(LIBELLES.deProjet, ouverts.map((s) => ligneDuProjet(s.slug)), reste));
-    return sortie;
+    const general = bloc(LIBELLES.general, conversations.map(ligne), conversations.length ? "" : LIBELLES.videSansConversation);
+    if (!ouverts.length && !reste) return [general];
+    return [bloc(LIBELLES.deProjet, ouverts.map((s) => ligneDuProjet(s.slug)), reste), general];
   }
 
   function reglage() {

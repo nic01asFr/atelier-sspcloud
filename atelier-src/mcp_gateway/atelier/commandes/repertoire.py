@@ -161,6 +161,11 @@ def chercher(carte: dict[str, Any], recherche: str = "", *, ouverts: Iterable[st
             "plusieurs projets se valent : demande lequel à la personne, ne choisis pas. Sa réponse désigne une "
             "des fiches ci-dessus (un titre redit tel quel, c'est celui-là) : ne relance pas la recherche"
         )
+    else:
+        reponse["suite"] = (
+            "un bouton « Ouvrir » vers le premier est affiché à la personne au-dessus de ta réponse : dis en une phrase "
+            "son nom et ce bouton, c'est elle qui l'ouvre ; ne lui donne pas l'adresse, et ne relance pas la recherche"
+        )
     return reponse
 
 
@@ -184,7 +189,8 @@ def inscrire_le_repertoire(app: Any, catalogue: Catalogue) -> None:
             description=(
                 "Trouver à quel Assistant de projet s'adresser : par le nom du projet, même mal écrit ou mal "
                 "transcrit, ou par ce qu'il fait (« celui sur les panoramas »). Cinq fiches au plus : nom à dire, "
-                "résumé, thèmes, dernière activité, ce qui attend la personne, adresse wikichat exacte. Si "
+                "résumé, thèmes, dernière activité, ce qui attend la personne, adresse wikichat exacte (pour écrire à "
+                "cet Assistant, pas pour la personne). Si "
                 "`a_preciser` est vrai, demande lequel. Sans `recherche` : tous les projets, en bref."
             ),
             objet="carte",

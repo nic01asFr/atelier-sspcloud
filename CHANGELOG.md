@@ -17,9 +17,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   puis votre « Oui »), et garde ses engagements envers vous dans une page de notes. Il ne lit ni les fichiers ni les
   conversations des autres projets, et n'écrit rien dans le sien. Il se sert du téléphone de l'Atelier à son tour, et
   de la recherche web si elle est branchée. Il est la première ligne de son projet, « Assistant du projet », et un bouton
-  de sa fiche. *Essayé à l'écran avec un modèle factice ; avec un vrai modèle, par l'API seulement.*
-- **La vue Assistant montre aussi ceux des projets** : le général d'abord, puis les Assistants ouverts, et une recherche par
-  nom ou par sujet. Quand le général trouve le projet dont vous parlez, un bouton « Ouvrir » vous mène à son Assistant ;
+  de sa fiche. *Essayé à l'écran avec un vrai modèle (Qwen 4), sur un seul projet.*
+- **La vue Assistant montre aussi ceux des projets** : une recherche par nom ou par sujet, les Assistants ouverts, puis les
+  conversations du général. Quand le général trouve le projet dont vous parlez, un bouton « Ouvrir » vous mène à son Assistant ;
   rien ne bascule seul, et le général ne lui transmet pas encore ce qui vient d'être dit.
 - **Trouver le bon Assistant** : dites à l'Assistant général « celui qui s'occupe des panoramas », ou un nom mal écrit ; il
   retrouve le projet, et vous demande lequel si deux se ressemblent.
