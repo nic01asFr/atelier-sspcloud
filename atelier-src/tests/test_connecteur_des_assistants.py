@@ -762,3 +762,85 @@ def test_une_sonde_ne_recopie_pas_le_secret_au_journal(atelier: Any) -> None:
     assert fait.statut == "fait" and "refusé" in fait.charge["sonde"]["error"]
     assert "jeton-un" not in json.dumps(fait.charge, ensure_ascii=False)
     assert "jeton-un" not in json.dumps(atelier.app.state.commandes.journal.lire(limite=5), ensure_ascii=False)
+
+
+# ── L'Assistant d'un projet ─────────────────────────────────────────────
+
+
+@pytest.fixture()
+def porte_projet(banc, passerelle: McpGateway) -> McpGateway:
+    """La passerelle vue par l'Assistant d'un projet : le vrai catalogue de commandes, sans commande inscrite."""
+    from mcp_gateway.atelier.commandes.catalogue import Catalogue
+
+    pool, *_, journal = banc
+    IntegratedMcpStore(pool.db).upsert("webtools", {"type": "http", "url": "http://web.invalid/mcp"})
+    pool._clients["registry:webtools"] = Service()
+    passerelle.outils_locaux = Catalogue(journal=journal)
+    return passerelle
+
+
+PROJET = profils.PROFIL_ASSISTANT_PROJET
+
+
+def _listes(passerelle: McpGateway, profil: str) -> set[str]:
+    with comme("a", profil):
+        return {t["name"] for t in asyncio.run(passerelle.tools_list(None))}
+
+
+def test_l_assistant_d_un_projet_recoit_le_telephone_et_le_web_directement(porte_projet: McpGateway) -> None:
+    noms = _listes(porte_projet, PROJET)
+    assert {n.split("__")[0] for n in noms} == {"tel", "webtools"}
+    assert "tel__device_action" in noms
+
+
+def test_un_agent_code_n_y_gagne_rien(porte_projet: McpGateway, banc) -> None:
+    assert _listes(porte_projet, "code") == set()
+    with comme("a", "code"):
+        for nom in ("tel__device_action", "webtools__get_screen"):
+            assert asyncio.run(porte_projet.tools_call(nom, {}, None))["isError"]
+    assert banc[1].recus == [] and banc[0]._clients["registry:webtools"].recus == []
+
+
+def test_l_assistant_d_un_projet_appelle_ces_deux_la_et_aucun_autre(porte_projet: McpGateway, banc) -> None:
+    pool, tel, ouvert, *_ = banc
+    with comme("a", PROJET):
+        assert not asyncio.run(porte_projet.tools_call("tel__device_action", {"x": 1}, None))["isError"]
+        assert not asyncio.run(porte_projet.tools_call("webtools__get_screen", {}, None))["isError"]
+        for nom in ("ouvert__device_action", "inconnu__x", "gateway_call_tool", "tel"):
+            assert asyncio.run(porte_projet.tools_call(nom, {"name": "ouvert__device_action"}, None))["isError"], nom
+    assert (len(tel.recus), len(pool._clients["registry:webtools"].recus), ouvert.recus) == (1, 1, [])
+
+
+def test_un_connecteur_eteint_ou_absent_n_est_pas_liste(porte_projet: McpGateway, banc) -> None:
+    pool = banc[0]
+    IntegratedMcpStore(pool.db).set_enabled("webtools", False)
+    pool._clients.pop("registry:tel")
+    assert _listes(porte_projet, PROJET) == set()
+
+
+def test_les_deux_sortes_d_assistant_font_la_meme_queue(banc) -> None:
+    pool, tel, *_ = banc
+    au_travail = {"general", "projet"}
+    _suivre(pool, au_travail)
+    _appeler(pool, "general")
+    with pytest.raises(AppelRefuse, match="occupé"):
+        _appeler(pool, "projet", profil=PROJET)
+    au_travail.discard("general")
+    _appeler(pool, "projet", profil=PROJET)
+    assert len(tel.recus) == 2
+
+
+def test_un_agent_lance_sans_projet_n_a_pas_le_telephone(atelier: Any, banc) -> None:
+    # Il naît dans le dossier de l'Assistant, avec son profil : sa fiche dit qu'il a été lancé.
+    pool, tel, *_ = banc
+    store = atelier.app.state.store
+    lance, vrai = store.create(kind="assistant"), store.create(kind="assistant")
+    lance.lance_par = "wikichat:trigger:veille"
+    store.save(lance)
+    app = SimpleNamespace(state=SimpleNamespace(pool=pool, store=store))
+    R.brancher_la_garde(app)
+    with pytest.raises(AppelRefuse, match="réservé aux sessions Assistant"):
+        _appeler(pool, lance.session_id)
+    assert tel.recus == []
+    _appeler(pool, vrai.session_id)
+    assert len(tel.recus) == 1

@@ -98,7 +98,7 @@ class RelaisAuLanceur:
         lancement = self._lancement_de(demande.session_id)
         if lancement is None or not lancement.supervise:
             return
-        lanceur_id = lanceur_de(lancement)
+        lanceur_id = self._joindre(lanceur_de(lancement))
         if not lanceur_id or lanceur_id == lancement.conversation or self.store.get(lanceur_id) is None:
             return
         from mcp_gateway.atelier.perimetre_du_lanceur import hors_perimetre, resume_de_la_demande
@@ -146,7 +146,7 @@ class RelaisAuLanceur:
                 "cette conversation n'a pas été lancée en supervision par un agent : "
                 "pose ta question à la personne."
             )
-        lanceur_id = lanceur_de(lancement)
+        lanceur_id = self._joindre(lanceur_de(lancement))
         if not lanceur_id or self.store.get(lanceur_id) is None:
             raise Refus(
                 "ton lanceur n'est pas un agent que l'Atelier peut joindre (automate, gardien, personne) : "
@@ -183,7 +183,7 @@ class RelaisAuLanceur:
     def _fin(self, lancement: Any) -> None:
         if not lancement.supervise:
             return
-        lanceur_id = lanceur_de(lancement)
+        lanceur_id = self._joindre(lanceur_de(lancement))
         if not lanceur_id or self.store.get(lanceur_id) is None:
             return
         # Un lanceur qui travaille voit la fin par atelier_suivre / atelier_lancements :
@@ -228,6 +228,12 @@ class RelaisAuLanceur:
         lancement.relayees = courant.relayees
         return True
 
+    def _joindre(self, lanceur_id: str) -> str:
+        """Le lanceur, ou la conversation qui a pris sa suite (Assistant d'un projet)."""
+        from mcp_gateway.atelier.assistant_projet import a_joindre
+
+        return a_joindre(self.store, lanceur_id) if lanceur_id else ""
+
     def _occupe(self, session_id: str) -> bool:
         try:
             return bool(self.store.harness.tour_en_cours(session_id))
@@ -243,6 +249,7 @@ class RelaisAuLanceur:
     def _envoyer(self, lanceur_id: str, texte: str) -> None:
         """Livre le message : relance le lanceur s'il est inactif, sinon le met en file."""
         try:
+            lanceur_id = self._joindre(lanceur_id)  # rangé pendant l'attente, peut-être
             # peut_attendre : si le lanceur doit lui-même demander à la personne,
             # il dort et reprend, il n'est pas refusé d'office.
             self.store.send(lanceur_id, texte, peut_attendre=True, autonome=True)

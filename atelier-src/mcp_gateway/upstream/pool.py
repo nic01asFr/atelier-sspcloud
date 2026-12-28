@@ -338,6 +338,17 @@ class UpstreamPool:
         """Vrai si l'appelant ne peut pas joindre ce connecteur : on ne le lui montre pas non plus."""
         return self.garde is not None and self.garde.motif_de_refus(entree) is not None
 
+    def outils_des_connecteurs(self, admis: Callable[[Any], bool]) -> list[dict]:
+        """Les outils des connecteurs activés que `admis` retient et que l'appelant peut joindre."""
+        if not self.db:
+            return []
+        retenus = {
+            registry_pool_key(e.server_id): e.prefix
+            for e in list_registry_servers(self.db)
+            if admis(e) and is_registry_enabled(self.db, e.server_id) and not self.masque(e)
+        }
+        return self.prefixed_tools(list(retenus), retenus)
+
     def motif_de_refus(self, qualified: str) -> str | None:
         """Pourquoi l'appelant ne peut pas appeler cet outil ; `None` s'il le peut."""
         entree = self._entree_de(qualified) if self.garde is not None else None

@@ -11,6 +11,7 @@ from urllib.parse import quote
 from typing import Any, Literal
 
 from mcp_gateway.db import connect
+from mcp_gateway.atelier import assistant_projet
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
 from mcp_gateway.atelier.mcp_secrets import (
@@ -22,7 +23,7 @@ from mcp_gateway.atelier.mcp_secrets import (
 
 log = logging.getLogger("atelier.mcp_sync")
 
-WorkspaceKind = Literal["assistant", "code"]
+WorkspaceKind = Literal["assistant", "code", "assistant_projet"]
 
 # La passerelle de l'Atelier, telle qu'un projet la désigne.
 SERVICE_ATELIER = "atelier"
@@ -98,14 +99,14 @@ def pour_le_home(servers: dict[str, Any]) -> dict[str, Any]:
 # --- Profils (docs/vision/profils-acces.md) ---------------------------------
 #
 # Un profil par type d'acteur, identique sur toutes les surfaces : `code` pour
-# les agents d'un projet, `assistant` pour le dossier de l'Assistant. La
-# configuration d'un dossier est calculée par une seule fonction,
+# les agents d'un projet, `assistant` pour le dossier de l'Assistant,
+# `assistant_projet` pour celui de l'Assistant d'un projet. La configuration d'un dossier est calculée par une seule fonction,
 # `configuration_du_profil`, que lisent le fichier effectif d'un tour de
 # l'Atelier, le `.mcp.json` du dossier (VS Code, terminal) et
 # `enabledMcpjsonServers`.
 
-Profil = Literal["code", "assistant"]
-PROFILS: tuple[str, ...] = ("code", "assistant")
+Profil = Literal["code", "assistant", "assistant_projet"]
+PROFILS: tuple[str, ...] = ("code", "assistant", "assistant_projet")
 # L'en-tête par lequel le serveur `atelier` sait quel profil servir (contrat a,
 # équipe A). Le pont wikichat reçoit le sien par son environnement (contrat b).
 ENTETE_PROFIL = "X-Atelier-Profil"
@@ -118,8 +119,8 @@ SERVICE_ONYXIA = "Onyxia"
 
 
 def profil_du_type(kind: str) -> Profil:
-    """Le profil d'une conversation : `assistant` pour l'Assistant, `code` sinon."""
-    return "assistant" if kind == "assistant" else "code"
+    """Le profil d'une conversation : son type s'il est un profil, `code` sinon."""
+    return kind if kind in PROFILS else "code"  # type: ignore[return-value]
 
 
 def est_onyxia(nom: str) -> bool:
@@ -472,12 +473,14 @@ def slug_du_dossier(settings: AtelierSettings, cwd: Path, profil: str) -> str:
     """Le projet que wikichat et Onyxia associent à ce dossier.
 
     `assistant` pour le dossier de l'Assistant ; pour un projet, le nom de son
-    dossier sous `projects_dir` (ou celui du dossier lui-même s'il est ailleurs).
+    dossier sous `projects_dir` (ou celui du dossier lui-même s'il est ailleurs) ;
+    pour l'Assistant d'un projet, son dossier sous `assistants_dir`.
     """
     if profil == "assistant":
         return PROJET_ASSISTANT
+    racine = settings.assistants_dir if profil == "assistant_projet" else settings.projects_dir
     try:
-        relatif = Path(cwd).resolve().relative_to(settings.projects_dir.resolve())
+        relatif = Path(cwd).resolve().relative_to(racine.resolve())
         if relatif.parts:
             return relatif.parts[0]
     except (ValueError, OSError):
@@ -491,11 +494,12 @@ def declaration_wikichat_du_profil(
     """Le pont wikichat, avec le profil et le projet dans son environnement (contrat b).
 
     Le serveur wikichat filtre ses outils sur ces deux valeurs (équipe W) :
-    un agent code n'y voit que son projet.
+    un agent code n'y voit que son projet. L'Assistant d'un projet aussi : le
+    serveur wikichat ne connaît que `code` et `assistant`.
     """
     declaration = declaration_wikichat(settings)
     env = dict(declaration.get("env") or {})
-    env[ENV_WIKICHAT_PROFIL] = profil
+    env[ENV_WIKICHAT_PROFIL] = "assistant" if profil == "assistant" else "code"
     env[ENV_WIKICHAT_PROJET] = slug
     return {**declaration, "env": env}
 
@@ -511,7 +515,9 @@ def compute_binding_merged(
     - `code` : le pool, restreint au choix du projet s'il en a fait un ;
     - `assistant` : les seuls connecteurs choisis pour l'Assistant (les autres
       passent par les méta-outils de la passerelle) ;
-    - dans les deux cas : jamais un connecteur refusé en authentification à
+    - `assistant_projet` : `atelier` et wikichat, rien d'autre ni aucun choix ;
+      le téléphone et la recherche web lui viennent par `atelier` ;
+    - dans les deux premiers cas : jamais un connecteur refusé en authentification à
       la dernière sonde, jamais une porte déguisée vers `/mcp`, Onyxia tel que
       le dit `onyxia_pour_projet`, et le serveur `atelier` avec l'en-tête du
       profil.
@@ -524,6 +530,15 @@ def compute_binding_merged(
     pool_entier = _pool_enabled(settings)
     directes = adresses_directes_d_onyxia(pool_entier)
     pool = _sans_echecs_d_authentification(settings, pool_entier)
+    if profil == "assistant_projet":
+        return {
+            SERVICE_ATELIER: declaration_atelier(settings, profil, slug),
+            **{
+                nom: declaration_wikichat_du_profil(settings, profil, slug)
+                for nom, cfg in pool.items()
+                if est_wikichat(nom, cfg, settings)
+            },
+        }
     if profil == "code":
         merged = merge_session_mcp_servers(pool, _binding_du_dossier(cwd))
     else:
@@ -588,7 +603,7 @@ def configuration_du_profil(
     Jamais un secret en clair : chaque valeur du pool devient sa référence
     `${ATELIER_MCP_…}`, qu'on trouve dans `claude-env.sh`.
     """
-    kind: WorkspaceKind = "assistant" if profil == "assistant" else "code"
+    kind: WorkspaceKind = profil_du_type(profil)
     merged = compute_binding_merged(settings, kind=kind, cwd=cwd)
     pool = _pool_enabled(settings)
     herite = herite_du_pool(cwd) and profil == "code"
@@ -796,7 +811,7 @@ def declaration_atelier(
     entetes = {
         "Authorization": "Bearer ${ATELIER_MCP_KEY}",
         ENTETE_CONVERSATION: _CONVERSATION_PAR_REFERENCE,
-        ENTETE_PROFIL: "assistant" if profil == "assistant" else "code",
+        ENTETE_PROFIL: profil_du_type(profil),
     }
     if profil != "assistant" and slug:
         entetes[ENTETE_PROJET] = slug
@@ -1236,6 +1251,13 @@ def lier_tous_les_projets(settings: AtelierSettings) -> int:
             n += 1
         except OSError as exc:
             log.warning("liaison de l'Assistant (%s) impossible : %s", dossier, exc)
+    for slug, dossier in assistant_projet.conversations(settings):
+        try:
+            assistant_projet.preparer(settings, slug, dossier)
+            lier_le_projet(settings, dossier, kind=assistant_projet.KIND)
+            n += 1
+        except OSError as exc:
+            log.warning("liaison de l'Assistant de %s impossible : %s", slug, exc)
     return n
 
 

@@ -155,6 +155,23 @@ def test_la_reprise_garde_la_meme_conversation(reglages: AtelierSettings) -> Non
         assert len(client.app.state.store.list_sessions("alpha")) == 1
 
 
+def test_la_conversation_d_un_assistant_n_est_jamais_reprise_par_un_lancement(reglages: AtelierSettings) -> None:
+    """La marquer « lancée » lui ôterait pour toujours son profil et le téléphone."""
+    from mcp_gateway.atelier import assistant_projet
+
+    _projet(reglages, "alpha")
+    with _client(reglages) as client:
+        store = client.app.state.store
+        for rec, projet in (
+            (assistant_projet.ouvrir(store, "alpha"), "alpha"),
+            (store.create(kind="assistant"), reglages.assistant_slug),
+        ):
+            r = _lancer(client, projet=projet, nom="Veilleur", conversation=rec.session_id)
+            if r.status_code == 202:
+                assert _fin(client, r.json()["lancement"]["id"])["conversation"] != rec.session_id
+            assert store.get(rec.session_id).lance_par == ""
+
+
 def test_un_agent_lance_n_obtient_pas_bypass_en_le_demandant(reglages: AtelierSettings) -> None:
     _projet(reglages, "alpha")
     _projet(reglages, "libre", mode="bypassPermissions")

@@ -58,7 +58,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from mcp_gateway.atelier.identite_wikichat import nom_refuse_pour_un_agent
-from mcp_gateway.atelier import projets_aide
+from mcp_gateway.atelier import assistant_projet, projets_aide
 from mcp_gateway.atelier.outils_d_agent import regles_du_tour
 from mcp_gateway.atelier.commandes.modele import (
     ENGAGEANTE,
@@ -115,7 +115,7 @@ def nom_pour_wikichat(brut: str) -> tuple[str, str]:
         note = f"nom « {nom} » transmis à wikichat sous la forme {court}"
         nom = court
     if nom_refuse_pour_un_agent(nom):
-        raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        raise Refus(f"nom d'agent invalide, générique ou réservé (« …-assistant » est l'adresse d'un Assistant de projet) : {nom!r}")
     return nom, note
 _ID = re.compile(r"^lc-[0-9]{8}-[0-9a-f]{8}$")
 DOSSIER_DES_COPIES = Path(".atelier") / "reparations"
@@ -608,11 +608,13 @@ class Lanceur:
         return Path(self.settings.projects_dir) / lancement.projet
 
     def dossier_a_lire(self, lancement: Lancement) -> Path | None:
-        """Le dossier de la conversation de l'Assistant qui a lancé ; `None` pour tout autre lanceur."""
+        """Le dossier de la conversation de l'Assistant, général ou du projet, qui a lancé ; `None` sinon."""
         from mcp_gateway.atelier.relais_au_lanceur import lanceur_de
 
         lanceur = lanceur_de(lancement)
         rec = self.store.get(lanceur) if lanceur else None
+        if rec is not None and rec.slug == lancement.projet and assistant_projet.est_du_projet(self.settings, rec):
+            return Path(rec.cwd)
         if rec is None or rec.kind != "assistant":
             return None
         # Jamais la racine de l'Assistant (sa mémoire, ses autres conversations) : son seul dossier.
@@ -968,6 +970,10 @@ class Lanceur:
                 elif rec.state == "archived":
                     rec = None
                     avertissements.append(f"conversation {reprise} rangée : une nouvelle est ouverte")
+                elif rec.kind in ("assistant", assistant_projet.KIND) and not rec.lance_par:
+                    # La marquer « lancée » lui ôterait pour toujours son profil et le téléphone.
+                    rec = None
+                    avertissements.append(f"conversation {reprise} de l'Assistant : une nouvelle est ouverte")
                 elif rec.state == "running" and self.store.harness.tour_en_cours(rec.session_id):
                     raise Refus(f"déjà en cours : la conversation {reprise} travaille")
             lancement = Lancement(

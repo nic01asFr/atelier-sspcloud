@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.compositions.entrees import EntreesInvalides
-from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier import __version__, assistant_projet, git_repos
 from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.commandes.modele import Refus
@@ -148,6 +148,11 @@ class CreateSessionBody(BaseModel):
     model: str | None = None
     title: str | None = None
     kind: str | None = None
+
+
+class OuvrirAssistantBody(BaseModel):
+    # Vrai : une conversation neuve, l'actuelle est rangée. Faux : reprendre l'actuelle.
+    neuve: bool = False
 
 
 class PatchSessionBody(BaseModel):
@@ -1669,6 +1674,28 @@ def build_app(
         _noter_personne("projet", "projet_profils", slug, "fait", profils=profils)
         return {"slug": slug, "profils": profils}
 
+    @router.get("/projects/{slug}/assistant")
+    def lire_l_assistant_du_projet(slug: str, _owner: str = Depends(require_owner)) -> dict[str, Any]:
+        rec = assistant_projet.active(store, slug)
+        if rec is None:
+            raise HTTPException(404, "l'Assistant de ce projet n'est pas ouvert")
+        return rec.to_dict()
+
+    @router.post("/projects/{slug}/assistant")
+    def ouvrir_l_assistant_du_projet(
+        slug: str,
+        body: OuvrirAssistantBody | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """L'Assistant du projet : sa conversation en cours, ou une neuve."""
+        try:
+            rec = assistant_projet.ouvrir(store, slug, neuve=body.neuve if body else False)
+        except assistant_projet.ProjetInconnu as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:  # il répond encore, ou le projet est rangé
+            raise HTTPException(409, str(exc)) from exc
+        return rec.to_dict()
+
     @router.delete("/projects/{slug}")
     def delete_project(
         slug: str,
@@ -2011,6 +2038,8 @@ def build_app(
             rec = store.patch_mcp_overlay(session_id, body.overlay)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         upstream = getattr(request.app.state, "upstream_status", {}) or {}
         return store.get_mcp_state(rec, upstream)
 

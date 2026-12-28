@@ -12,8 +12,10 @@ réserver un connecteur à ses sessions Assistant, toutes, et à elles seules.
   aucun `.mcp.json`, et son jeton dans aucun `claude-env.sh`, que tous les
   agents du pod lisent. On ne l'atteint que par la passerelle.
 - **La garde** se pose sur `UpstreamPool.call`, le seul passage vers un
-  connecteur : compositions et routes comprises. Elle demande le profil
-  `assistant` et une conversation nommée ; tout le reste est refusé.
+  connecteur : compositions et routes comprises. Elle demande le profil d'un
+  Assistant (le général ou celui d'un projet), une conversation nommée, et que
+  personne ne l'ait lancée ; tout le reste est refusé. Un agent lancé sans
+  projet naît dans le dossier de l'Assistant : il n'en est pas un pour autant.
 - **Le tour** : un Assistant garde la main tant qu'il répond, et au plus
   `DUREE_DU_TOUR_S` après sa dernière action. Dès que sa réponse est finie, un
   autre peut la prendre. Une session que l'Atelier ne voit pas travailler (VS
@@ -175,17 +177,26 @@ def _occupe_en_face(reponse: Any) -> bool:
 class GardeDesAssistants:
     """Ce que `UpstreamPool` consulte avant de joindre un connecteur."""
 
-    def __init__(self, *, tour: TourDeRole | None = None, journal: Callable[[], Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        tour: TourDeRole | None = None,
+        journal: Callable[[], Any] | None = None,
+        lancee: Callable[[str], bool] = lambda _: False,
+    ) -> None:
         self.tour = tour or TourDeRole()
+        self._lancee = lancee
         self._journal = journal or (lambda: None)
 
-    @staticmethod
-    def _assistant() -> str:
+    def _assistant(self) -> str:
         """La conversation de l'Assistant qui appelle ; vide si ce n'en est pas un."""
-        from mcp_gateway.atelier.commandes.profils import PROFIL_ASSISTANT, profil_courant
+        from mcp_gateway.atelier.commandes.profils import PROFIL_ASSISTANT, PROFIL_ASSISTANT_PROJET, profil_courant
         from mcp_gateway.atelier.outils_conversation import CONVERSATION_APPELANTE
 
-        return CONVERSATION_APPELANTE.get() if profil_courant() == PROFIL_ASSISTANT else ""
+        if profil_courant() not in (PROFIL_ASSISTANT, PROFIL_ASSISTANT_PROJET):
+            return ""
+        conversation = CONVERSATION_APPELANTE.get()
+        return "" if self._lancee(conversation) else conversation
 
     def motif_de_refus(self, entree: Any) -> str | None:
         if not est_reserve(entree.config) or self._assistant():
@@ -247,6 +258,14 @@ def brancher_la_garde(app: Any) -> None:
         sessions = getattr(app.state, "store", None)
         return sessions is not None and sessions.occupee(conversation)
 
+    def lancee(conversation: str) -> bool:
+        from mcp_gateway.atelier.commandes.profils import fiche_de_la_conversation
+
+        fiche = fiche_de_la_conversation(getattr(app.state, "store", None), conversation)
+        return bool(getattr(fiche, "lance_par", ""))
+
     app.state.pool.garde = GardeDesAssistants(
-        tour=TourDeRole(au_travail=au_travail), journal=lambda: getattr(app.state, "journal_unique", None)
+        tour=TourDeRole(au_travail=au_travail),
+        journal=lambda: getattr(app.state, "journal_unique", None),
+        lancee=lancee,
     )
