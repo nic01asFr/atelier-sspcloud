@@ -739,7 +739,7 @@ connecteur en échec d'authentification n'est pas distribué. Il ne peut rien aj
 **Un connecteur réservé aux sessions Assistant** (`reserve_assistant`, un téléphone par exemple) n'est distribué à aucun
 projet : ni `.mcp.json`, ni `claude-env.sh`. Seule une conversation de l'Assistant le voit et l'appelle, par la passerelle ;
 un agent code, un client distant, l'interface ou une composition reprise sans Assistant sont refusés. Un tour par
-connecteur, tenu en mémoire : la main reste 120 s après la dernière action, sauf pour `device_status` qui ne la prend pas.
+connecteur, tenu en mémoire : la main reste tant que l'Assistant répond et au plus 120 s après sa dernière action (une session hors de l'interface n'a que la durée), sauf pour `device_status` qui ne la prend pas.
 L'Assistant qui revient après un autre est arrêté une fois, avant d'agir, pour relire l'état. L'Assistant peut demander la
 réservation en ajoutant un connecteur ; la lever ou réserver un connecteur existant revient à la personne (fiche,
 « Réglages »). Seul un service distant se réserve. *Limite* : c'est une règle entre agents du même propriétaire, pas une frontière ; la clé de la porte reste

@@ -14,8 +14,10 @@ réserver un connecteur à ses sessions Assistant, toutes, et à elles seules.
 - **La garde** se pose sur `UpstreamPool.call`, le seul passage vers un
   connecteur : compositions et routes comprises. Elle demande le profil
   `assistant` et une conversation nommée ; tout le reste est refusé.
-- **Le tour** : un Assistant garde la main `DUREE_DU_TOUR_S` après sa dernière
-  action. Celui qui revient après un autre est arrêté une fois, avant d'agir :
+- **Le tour** : un Assistant garde la main tant qu'il répond, et au plus
+  `DUREE_DU_TOUR_S` après sa dernière action. Dès que sa réponse est finie, un
+  autre peut la prendre. Une session que l'Atelier ne voit pas travailler (VS
+  Code, terminal) n'a que la durée. Celui qui revient après un autre est arrêté une fois, avant d'agir :
   ce qu'il savait de l'écran n'est plus vrai.
 
 Limite : la conversation est un en-tête, pas une preuve, et la clé de la porte
@@ -90,9 +92,12 @@ class _Main:
     `jusqu_a` ne suit que les gestes **finis** ; pendant un geste, c'est
     `en_cours` qui tient la main. Un geste que le service a refusé ne laisse
     donc aucune trace : ni durée, ni « dernier à avoir agi ».
+    `suivie` : l'Atelier voyait cette session travailler quand elle a pris la
+    main ; elle seule peut la rendre en finissant de répondre.
     """
 
     par: str = ""
+    suivie: bool = False
     jusqu_a: float = 0.0
     en_cours: int = 0
     dernier: str = ""
@@ -102,22 +107,37 @@ class _Main:
 class TourDeRole:
     """Une main par connecteur. En mémoire : un redémarrage la rend, ce qui convient."""
 
-    def __init__(self, *, horloge: Callable[[], float] = time.monotonic, duree_s: float = DUREE_DU_TOUR_S) -> None:
+    def __init__(
+        self,
+        *,
+        horloge: Callable[[], float] = time.monotonic,
+        duree_s: float = DUREE_DU_TOUR_S,
+        au_travail: Callable[[str], bool] = lambda _: False,
+    ) -> None:
         self._horloge = horloge
         self._duree = duree_s
+        self.au_travail = au_travail
         self._mains: dict[str, _Main] = {}
+
+    def _reste(self, main: _Main) -> float:
+        """Combien de temps la main est encore tenue ; zéro ou moins si elle est libre."""
+        if main.en_cours:  # pendant un geste, sa durée pleine reste à courir après lui
+            return self._duree
+        if main.suivie and not self.au_travail(main.par):
+            return 0.0
+        return main.jusqu_a - self._horloge()
 
     def prendre(self, connecteur: str, conversation: str) -> None:
         """Donne la main pour un geste, ou refuse en disant quand revenir."""
         main = self._mains.setdefault(connecteur, _Main())
-        # Pendant un geste, sa durée pleine reste à courir après lui.
-        reste = self._duree if main.en_cours else main.jusqu_a - self._horloge()
+        reste = self._reste(main)
         if main.par != conversation and reste > 0:
             raise AppelRefuse(
-                f"« {connecteur} » est occupé par un autre Assistant. Rien n'a été fait : réessaie dans {math.ceil(reste)} s, "
-                "ou dis à la personne qu'il est pris."
+                f"« {connecteur} » est occupé par un autre Assistant. Rien n'a été fait. N'insiste pas et ne lance pas "
+                "d'attente : dis à la personne qu'il est pris, et termine ta réponse. Il se libère dès que l'autre a fini, "
+                f"ou dans {math.ceil(reste)} s s'il n'agit plus."
             )
-        main.par = conversation
+        main.par, main.suivie = conversation, self.au_travail(conversation)
         if conversation in main.a_prevenir:
             main.a_prevenir.discard(conversation)
             main.jusqu_a = self._horloge() + self._duree
@@ -221,5 +241,12 @@ class GardeDesAssistants:
 
 
 def brancher_la_garde(app: Any) -> None:
-    """Pose la garde sur le pool de l'Atelier. Le journal se lit au moment d'écrire : il peut être posé après."""
-    app.state.pool.garde = GardeDesAssistants(journal=lambda: getattr(app.state, "journal_unique", None))
+    """Pose la garde sur le pool de l'Atelier. Le journal et les sessions se lisent à l'usage : ils peuvent être posés après."""
+
+    def au_travail(conversation: str) -> bool:
+        sessions = getattr(app.state, "store", None)
+        return sessions is not None and sessions.occupee(conversation)
+
+    app.state.pool.garde = GardeDesAssistants(
+        tour=TourDeRole(au_travail=au_travail), journal=lambda: getattr(app.state, "journal_unique", None)
+    )

@@ -116,7 +116,7 @@ function construireQuiSEnSert({ entry, actions, doc }) {
       "p",
       "agent-note",
       reserve
-        ? "Réservé aux sessions Assistant, chacune leur tour : la main se libère deux minutes après la dernière action. Aucun projet ne le reçoit, son secret reste dans la passerelle."
+        ? "Réservé aux sessions Assistant, chacune leur tour : la main se libère dès qu'une session a fini de répondre, ou après deux minutes sans action. Aucun projet ne le reçoit, son secret reste dans la passerelle."
         : "Les agents des projets qui l'ont choisi ou qui héritent du pool, et l'Assistant.",
     ),
   );
