@@ -115,7 +115,7 @@ def nom_pour_wikichat(brut: str) -> tuple[str, str]:
         note = f"nom « {nom} » transmis à wikichat sous la forme {court}"
         nom = court
     if nom_refuse_pour_un_agent(nom):
-        raise Refus(f"nom d'agent invalide ou générique : {nom!r}")
+        raise Refus(f"nom d'agent invalide, générique ou réservé (« …-assistant » est l'adresse d'un Assistant de projet) : {nom!r}")
     return nom, note
 _ID = re.compile(r"^lc-[0-9]{8}-[0-9a-f]{8}$")
 DOSSIER_DES_COPIES = Path(".atelier") / "reparations"
