@@ -1,6 +1,6 @@
 """Les profils d'accès de la porte `atelier` : qui reçoit quels outils.
 
-Contrat : `docs/vision/profils-acces.md`. Deux profils :
+Contrat : `docs/vision/profils-acces.md`. Trois profils :
 
 - `code` : un agent code. Il ne reçoit que les outils de **son** projet : ses
   créations (`atelier_artefact*`), `atelier_montrer` et
@@ -8,13 +8,18 @@ Contrat : `docs/vision/profils-acces.md`. Deux profils :
   compositions, ni commandes globales, ni « À valider », ni journal, ni suivi
   d'une autre conversation. Le projet vient de la conversation, jamais d'un
   argument : un `projet` différent est refusé, un `projet` absent est rempli ;
+- `assistant_projet` : l'Assistant d'un projet (`assistant_projet.py`). Restreint
+  comme `code`, avec de quoi piloter les agents de **son** projet : chaque
+  outil de plus a son cadre (`CADRES`), qui vérifie que l'objet désigné
+  (projet, conversation, demande) est du projet ;
 - `assistant` : tout l'Atelier, plus les méta-outils de la passerelle.
 
 **Le profil se déduit de la conversation, côté serveur** (`profil_effectif`) :
 la porte `/mcp` et `/v1/commandes` lisent `X-Atelier-Conversation`, trouvent
 sa fiche, et c'est elle qui décide : une conversation de l'Assistant
 (`kind = assistant`, ou un dossier sous celui de l'Assistant) donne
-`assistant`, toute autre donne `code`. Pour une conversation connue,
+`assistant`, celle de l'Assistant d'un projet (type et dossier) donne
+`assistant_projet`, toute autre donne `code`. Pour une conversation connue,
 l'en-tête `X-Atelier-Profil` (posé par la déclaration, équipe S) ne peut que
 **restreindre**. Pour une conversation inconnue (VS Code, terminal), l'en-tête
 décide, `code` par défaut ; `assistant` exige en plus l'absence de
@@ -39,6 +44,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import dataclasses
 import logging
 import re
 import threading
@@ -49,7 +55,10 @@ log = logging.getLogger("atelier.profils")
 ENTETE_PROFIL = "X-Atelier-Profil"
 PROFIL_CODE = "code"
 PROFIL_ASSISTANT = "assistant"
-PROFILS = (PROFIL_CODE, PROFIL_ASSISTANT)
+PROFIL_ASSISTANT_PROJET = "assistant_projet"
+PROFILS = (PROFIL_CODE, PROFIL_ASSISTANT, PROFIL_ASSISTANT_PROJET)
+# Ceux qui bornent les outils : une liste fermée, et le projet de la conversation.
+PROFILS_RESTREINTS = frozenset({PROFIL_CODE, PROFIL_ASSISTANT_PROJET})
 
 # Le profil annoncé par l'appel en cours ; vide quand l'appel n'en annonce
 # aucun (compatibilité : le comportement d'avant les profils).
@@ -94,6 +103,23 @@ OUTILS_DU_PROFIL_CODE = frozenset(
     + tuple(OUTILS_SANS_PROJET)
 )
 
+# L'Assistant d'un projet : ce qu'a un agent code, moins ce qui écrit dans le
+# projet ou n'a de sens que pour un agent lancé, plus de quoi piloter les agents
+# de son projet. Un outil de plus demande une entrée dans `CADRES`.
+OUTILS_DE_L_ASSISTANT_DE_PROJET = (
+    OUTILS_DU_PROFIL_CODE - {"atelier_artefact_creer", "atelier_demander_au_lanceur"}
+) | {
+    "atelier_carte",
+    "atelier_lancer_agent",
+    "atelier_lancements",
+    "atelier_conversations",
+    "atelier_transcript",
+    "atelier_suivre",
+    "atelier_envoyer",
+    "atelier_interrompre",
+    "atelier_decider",
+}
+
 # Les commandes de conversation d'avant la délégation (lot D) : l'Assistant
 # délègue par `atelier_lancer_agent` et suit par `atelier_lancements`. Elles ne
 # sont plus **déclarées** à l'Assistant (environ 2 000 unités de schémas par
@@ -128,13 +154,23 @@ INSTRUCTIONS_CODE = (
     "Pour voir ou faire agir un autre projet, écris à ses agents par wikichat."
 )
 
+INSTRUCTIONS_ASSISTANT_PROJET = (
+    "Serveur de l'Atelier, profil de l'Assistant d'un projet : ton projet seulement, pris par défaut. "
+    "atelier_carte pour l'état (l'ensemble de l'Atelier, ou le détail de ton projet) ; atelier_lancements, "
+    "atelier_conversations, atelier_suivre et atelier_transcript pour suivre ses agents ; atelier_envoyer pour "
+    "leur écrire ; atelier_decider pour répondre à leurs demandes ; atelier_interrompre pour en arrêter un. "
+    "atelier_lancer_agent rend d'abord un aperçu : rien ne part sans un « oui » clair de la personne. "
+    "atelier_montrer ouvre une création dans le panneau ; atelier_rappel et atelier_fiche retrouvent les échanges passés. "
+    "Un réglage de l'Atelier, un connecteur, un nouveau projet ou un autre projet : renvoie la personne à l'Assistant général."
+)
+
 
 class HorsProfil(Exception):
     """L'appel sort du profil annoncé ; le message dit pourquoi à l'agent."""
 
 
 def lire_profil(valeur: str | None) -> str:
-    """Le profil d'un en-tête : `code`, `assistant`, ou vide s'il n'y en a pas.
+    """Le profil d'un en-tête (un nom de `PROFILS`), ou vide s'il n'y en a pas.
 
     Une valeur présente mais inconnue vaut `code` : se tromper doit
     restreindre, pas ouvrir.
@@ -199,7 +235,8 @@ def profil_effectif(
     """Le profil de l'appel, décidé par le serveur.
 
     - Conversation connue : sa fiche décide (`assistant` pour une conversation
-      de l'Assistant, `code` sinon) ; l'en-tête ne peut que restreindre.
+      de l'Assistant, `assistant_projet` pour celle de l'Assistant d'un projet,
+      `code` sinon) ; l'en-tête ne peut que restreindre.
     - Conversation inconnue (VS Code, terminal, lancement hors de l'app) :
       l'en-tête de profil, `code` par défaut. `assistant` n'est retenu que
       sans `X-Atelier-Projet` et avec un `X-Atelier-Dossier` sous le dossier
@@ -211,7 +248,8 @@ def profil_effectif(
     annonce = lire_profil(entete)
     c = (conversation or "").strip()
     if not c:
-        return PROFIL_CODE if annonce == PROFIL_CODE else ""
+        # Un profil restreint annoncé sans conversation : le plus restreint, jamais « tout ».
+        return PROFIL_CODE if annonce in PROFILS_RESTREINTS else ""
     fiche = fiche_de_la_conversation(store, c)
     if fiche is None:
         if annonce != PROFIL_ASSISTANT:
@@ -224,8 +262,15 @@ def profil_effectif(
             c[:60],
         )
         return PROFIL_CODE
-    deduit = PROFIL_ASSISTANT if _est_de_l_assistant(store, fiche) else PROFIL_CODE
-    if annonce == PROFIL_CODE:
+    from mcp_gateway.atelier.assistant_projet import est_du_projet
+
+    if _est_de_l_assistant(store, fiche):
+        deduit = PROFIL_ASSISTANT
+    elif est_du_projet(store.settings, fiche):
+        deduit = PROFIL_ASSISTANT_PROJET
+    else:
+        deduit = PROFIL_CODE
+    if annonce in PROFILS_RESTREINTS and annonce != deduit:
         return PROFIL_CODE
     if annonce == PROFIL_ASSISTANT and deduit != PROFIL_ASSISTANT:
         log.warning(
@@ -240,18 +285,39 @@ def profil_courant() -> str:
 
 
 def est_restreint(profil: str | None = None) -> bool:
-    """Vrai si le profil borne les outils (aujourd'hui : `code`)."""
-    return (profil if profil is not None else profil_courant()) == PROFIL_CODE
+    """Vrai si le profil borne les outils : une liste fermée, et le projet de la conversation."""
+    return (profil if profil is not None else profil_courant()) in PROFILS_RESTREINTS
+
+
+def outils_du_profil(profil: str | None = None) -> frozenset[str]:
+    """La liste fermée d'un profil restreint."""
+    profil = profil if profil is not None else profil_courant()
+    return OUTILS_DE_L_ASSISTANT_DE_PROJET if profil == PROFIL_ASSISTANT_PROJET else OUTILS_DU_PROFIL_CODE
 
 
 def outil_permis(nom: str, profil: str | None = None) -> bool:
     """Ce nom est-il permis au profil ? Sans profil ou en `assistant` : tout."""
     if not est_restreint(profil):
         return True
-    return nom in OUTILS_DU_PROFIL_CODE
+    return nom in outils_du_profil(profil)
 
 
-def message_hors_profil(nom: str) -> str:
+def instructions_du_profil(profil: str | None = None) -> str:
+    """Les consignes du serveur pour un profil restreint ; vide pour les autres."""
+    profil = profil if profil is not None else profil_courant()
+    if not est_restreint(profil):
+        return ""
+    return INSTRUCTIONS_ASSISTANT_PROJET if profil == PROFIL_ASSISTANT_PROJET else INSTRUCTIONS_CODE
+
+
+def message_hors_profil(nom: str, profil: str | None = None) -> str:
+    profil = profil if profil is not None else profil_courant()
+    if profil == PROFIL_ASSISTANT_PROJET:
+        return (
+            f"{nom} n'est pas un outil d'un Assistant de projet. Pour écrire du code ou des fichiers : "
+            "confie le travail à un agent (atelier_lancer_agent). Pour un réglage, un connecteur ou un autre "
+            "projet : renvoie la personne à l'Assistant général."
+        )
     return (
         f"{nom} n'est pas un outil du profil code. Ici : tes créations "
         "(atelier_artefact_*), atelier_montrer, atelier_navigateur_ouvrir, atelier_rappel, "
@@ -265,11 +331,12 @@ def message_hors_profil(nom: str) -> str:
 # ── Les définitions, telles que le profil les annonce ─────────────────────
 
 
-def _adapter_au_profil_code(definition: dict[str, Any]) -> dict[str, Any]:
+def _adapter_au_profil_restreint(definition: dict[str, Any], profil: str) -> dict[str, Any]:
     """Le projet et l'auteur viennent de la conversation : le schéma le dit.
 
     `projet` reste accepté (une consigne écrite avant les profils le passe),
     mais n'est plus requis ; `auteur` disparaît, le serveur ne l'écoute plus.
+    Ce que le cadre de l'outil retire (`CADRES`) disparaît aussi.
     """
     d = copy.deepcopy(definition)
     schema = d.get("inputSchema")
@@ -278,6 +345,9 @@ def _adapter_au_profil_code(definition: dict[str, Any]) -> dict[str, Any]:
     proprietes = schema.get("properties")
     if isinstance(proprietes, dict):
         proprietes.pop("auteur", None)
+        if profil == PROFIL_ASSISTANT_PROJET and (cadre := CADRES.get(str(definition.get("name") or ""))):
+            for argument in cadre.retires:
+                proprietes.pop(argument, None)
         if "projet" in proprietes:
             proprietes["projet"] = {
                 "type": "string",
@@ -312,7 +382,8 @@ def definitions_du_profil(
         if profil == PROFIL_ASSISTANT and not pour_la_recherche:
             return [d for d in liste if str(d.get("name") or "") not in HORS_LISTE_ASSISTANT]
         return liste
-    return [_adapter_au_profil_code(d) for d in liste if str(d.get("name") or "") in OUTILS_DU_PROFIL_CODE]
+    permis = outils_du_profil(profil)
+    return [_adapter_au_profil_restreint(d, profil) for d in liste if str(d.get("name") or "") in permis]
 
 
 # ── La conversation et son projet ─────────────────────────────────────────
@@ -377,8 +448,8 @@ def projet_de_la_conversation(store: Any, conversation: str | None, projet_annon
 
     Une conversation connue : le projet de sa fiche, l'en-tête `X-Atelier-Projet`
     ignoré (et un désaccord journalisé). Une conversation inconnue (VS Code, terminal) :
-    le projet annoncé, s'il existe. Réservé au profil `code` : seul
-    `cadrer_les_arguments` l'appelle, en profil restreint.
+    le projet annoncé, s'il existe. Seul `cadrer_les_arguments` l'appelle, en
+    profil restreint.
     """
     c = (conversation or "").strip()
     if not c:
@@ -411,6 +482,89 @@ def projet_de_la_conversation(store: Any, conversation: str | None, projet_annon
     return slug
 
 
+# ── Ce que l'Assistant d'un projet peut désigner ──────────────────────────
+#
+# Un agent code ne nomme que son projet. Lui nomme aussi des conversations et
+# des demandes : chacune est vérifiée avant l'appel. Un objet d'un autre projet
+# reçoit le refus d'un objet qui n'existe pas : le message n'apprend rien.
+
+
+@dataclasses.dataclass(frozen=True)
+class Cadre:
+    """Ce qu'un outil de plus exige : quoi vérifier, quoi imposer, quoi retirer."""
+
+    objet: str = "projet"  # projet, conversation, demande ou carte
+    retires: tuple[str, ...] = ()
+    imposes: tuple[tuple[str, Any], ...] = ()
+    pas_la_sienne: bool = False
+
+
+CADRES: dict[str, Cadre] = {
+    "atelier_carte": Cadre("carte"),
+    # Supervisé, toujours : il répond de ses agents. Le mode est celui du projet.
+    "atelier_lancer_agent": Cadre(retires=("mode", "autonome", "supervise"), imposes=(("supervise", True),)),
+    "atelier_lancements": Cadre(),
+    "atelier_conversations": Cadre(),
+    "atelier_transcript": Cadre("conversation"),
+    "atelier_suivre": Cadre("conversation"),
+    "atelier_interrompre": Cadre("conversation"),
+    "atelier_envoyer": Cadre("conversation", retires=("mode", "peut_attendre"), pas_la_sienne=True),
+    # Une règle retenue pour toujours reste le geste de la personne.
+    "atelier_decider": Cadre("demande", retires=("portee",), pas_la_sienne=True),
+}
+
+
+def _conversation_du_projet(store: Any, identifiant: Any, slug: str) -> Any | None:
+    """La fiche désignée (en entier ou par ses premiers caractères), si elle est du projet."""
+    brut = conversation_valide(identifiant if isinstance(identifiant, str) else "")
+    fiche = fiche_de_la_conversation(store, store.resoudre(brut)) if brut else None
+    return fiche if fiche is not None and str(getattr(fiche, "slug", "") or "") == slug else None
+
+
+def _conversation_de_la_demande(store: Any, identifiant: Any) -> str:
+    """La conversation qui a posé cette demande d'autorisation, vivante ou gardée sur disque."""
+    brut = conversation_valide(identifiant if isinstance(identifiant, str) else "")
+    if not brut:
+        return ""
+    registre = store.harness.decisions
+    demande = registre.demande(brut) or registre.demande_tracee(brut)
+    return str(getattr(demande, "session_id", "") or "")
+
+
+def _cadrer_pour_l_assistant_de_projet(
+    nom: str, cadres: dict[str, Any], *, store: Any, conversation: str | None, slug: str
+) -> dict[str, Any]:
+    """Les arguments d'un outil de `CADRES`, une fois son objet vérifié."""
+    cadre = CADRES[nom]
+    for argument in cadre.retires:
+        cadres.pop(argument, None)
+    cadres.update(cadre.imposes)
+    if cadre.objet == "projet":
+        return cadres
+    if cadre.objet == "carte":
+        forme = cadres.get("forme")
+        if forme not in (None, "", "synthetique", "projet"):
+            raise HorsProfil("atelier_carte : la vue d'ensemble (synthetique) ou le détail de ton projet (projet), pas le graphe entier")
+        return cadres
+    if cadre.objet == "demande":
+        designee: Any = _conversation_de_la_demande(store, cadres.get("demande"))
+    else:
+        designee = cadres.get("conversation")
+    fiche = _conversation_du_projet(store, designee, slug)
+    moi = fiche_de_la_conversation(store, conversation)
+    a_moi = fiche is not None and moi is not None and fiche.session_id == moi.session_id
+    if cadre.objet == "demande":
+        if fiche is None or a_moi:
+            raise HorsProfil("demande introuvable dans ton projet : atelier_lancements montre celles qui t'attendent")
+        return cadres
+    if fiche is None:
+        raise HorsProfil("conversation introuvable dans ton projet : atelier_conversations les liste")
+    if a_moi and cadre.pas_la_sienne:
+        raise HorsProfil(f"{nom} : c'est ta propre conversation ; réponds simplement à la personne")
+    cadres["conversation"] = fiche.session_id
+    return cadres
+
+
 def cadrer_les_arguments(
     nom: str,
     arguments: dict[str, Any],
@@ -422,15 +576,16 @@ def cadrer_les_arguments(
 ) -> dict[str, Any]:
     """Les arguments tels que le profil les permet ; `HorsProfil` sinon.
 
-    Hors profil `code`, rien ne change. En `code` : le nom doit être permis,
+    Hors profil restreint, rien ne change. Sinon : le nom doit être permis,
     et `projet` est celui de la conversation (rempli s'il manque, refusé s'il
     diffère ; vide pour un outil de `OUTILS_SANS_PROJET` si on ne le sait pas). `auteur` est retiré : c'est la conversation qui agit.
+    Pour l'Assistant d'un projet, chaque outil de plus passe aussi par son cadre (`CADRES`).
     """
     profil = profil if profil is not None else profil_courant()
     if not est_restreint(profil):
         return arguments
-    if nom not in OUTILS_DU_PROFIL_CODE:
-        raise HorsProfil(message_hors_profil(nom))
+    if not outil_permis(nom, profil):
+        raise HorsProfil(message_hors_profil(nom, profil))
     try:
         slug = projet_de_la_conversation(
             store, conversation, projet_annonce if projet_annonce is not None else PROJET_ANNONCE.get()
@@ -446,12 +601,20 @@ def cadrer_les_arguments(
             f"projet refusé : {demande}. Ta conversation n'a pas de projet connu : rappelle sans `projet`."
         )
     if demande and demande != slug:
-        raise HorsProfil(
-            f"projet refusé : {demande}. Ta conversation appartient au projet {slug} et "
-            "n'agit que sur lui ; pour un autre projet, écris à ses agents par wikichat."
+        suite = (
+            "pour un autre projet, renvoie la personne à l'Assistant général."
+            if profil == PROFIL_ASSISTANT_PROJET
+            else "pour un autre projet, écris à ses agents par wikichat."
         )
-    cadres["projet"] = slug
+        raise HorsProfil(f"projet refusé : {demande}. Ta conversation appartient au projet {slug} et n'agit que sur lui ; {suite}")
     cadres.pop("auteur", None)
+    cadre = CADRES.get(nom) if profil == PROFIL_ASSISTANT_PROJET else None
+    if cadre is None or cadre.objet == "projet" or (cadre.objet == "carte" and (demande or cadres.get("forme") == "projet")):
+        cadres["projet"] = slug
+    else:
+        cadres.pop("projet", None)
+    if cadre is not None:
+        cadres = _cadrer_pour_l_assistant_de_projet(nom, cadres, store=store, conversation=conversation, slug=slug)
     return cadres
 
 
@@ -497,6 +660,12 @@ def noter_un_appel_sans_profil(conversation: str, methode: str, *, profil: str =
 
 
 __all__ = [
+    "CADRES",
+    "INSTRUCTIONS_ASSISTANT_PROJET",
+    "OUTILS_DE_L_ASSISTANT_DE_PROJET",
+    "PROFIL_ASSISTANT_PROJET",
+    "instructions_du_profil",
+    "outils_du_profil",
     "ENTETE_PROFIL",
     "HorsProfil",
     "INSTRUCTIONS_CODE",

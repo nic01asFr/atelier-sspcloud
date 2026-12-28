@@ -309,7 +309,7 @@ class Catalogue:
 
     @staticmethod
     def instructions_du_profil() -> str:
-        return profils.INSTRUCTIONS_CODE if profils.est_restreint() else ""
+        return profils.instructions_du_profil()
 
     def definitions(self) -> list[dict[str, Any]]:
         """Les outils MCP, filtrés et mis en forme pour le profil de l'appel."""
