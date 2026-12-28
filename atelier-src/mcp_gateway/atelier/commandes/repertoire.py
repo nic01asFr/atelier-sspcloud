@@ -157,7 +157,10 @@ def chercher(carte: dict[str, Any], recherche: str = "", *, ouverts: Iterable[st
         reponse["suite"] = "aucun projet ne ressemble : dis-le, ou rappelle sans `recherche` pour les lister tous"
     elif len(retenus) > 1 and retenus[0][0] - retenus[1][0] < ECART:
         reponse["a_preciser"] = True
-        reponse["suite"] = "plusieurs projets se valent : demande lequel à la personne, ne choisis pas"
+        reponse["suite"] = (
+            "plusieurs projets se valent : demande lequel à la personne, ne choisis pas. Sa réponse désigne une "
+            "des fiches ci-dessus (un titre redit tel quel, c'est celui-là) : ne relance pas la recherche"
+        )
     return reponse
 
 

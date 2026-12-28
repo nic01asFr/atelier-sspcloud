@@ -1797,6 +1797,23 @@ class SessionStore:
         with self._verrou_des_tours:
             return session_id in self._reservees
 
+    def ranger_si_libre(self, session_id: str) -> bool:
+        """Range la conversation et lui retire son nom wikichat ; faux, sans rien écrire, si un tour la tient.
+
+        Sous le verrou des tours : un message arrivé ensuite la trouve rangée,
+        et ne réécrit pas une fiche lue avant.
+        """
+        with self._verrou_des_tours:
+            rec = self.get(session_id)
+            if rec is None:
+                return True
+            if session_id in self._reservees or rec.state == "running":
+                return False
+            rec.nom_wikichat = ""
+            rec.state = "archived"
+            self.save(rec)
+            return True
+
     def attendre_la_fin_du_tour(self, session_id: str, delai_s: float) -> bool:
         """Vrai dès que la conversation ne joue plus de tour ; faux si `delai_s` passe avant."""
         limite = time.monotonic() + delai_s

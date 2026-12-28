@@ -98,6 +98,12 @@ def test_le_courrier_de_l_assistant_n_est_pas_celui_d_un_agent_du_projet(slug):
     assert len({_cle_de_wikichat(n) for n in [*agents, ident.adresse_de_l_assistant(slug)]}) == 3
 
 
+@pytest.mark.parametrize("nom", ["demo-assistant.", "demo-assistant:", "demo-_assistant", "demo-@assistant", "demo-assis_tant", "x" * 22 + "-assistant-bis"])
+def test_un_signe_que_wikichat_retire_n_ouvre_pas_ce_courrier(nom):
+    assert _cle_de_wikichat(nom).endswith("-assistant")
+    assert ident.nom_refuse_pour_un_agent(nom)
+
+
 def test_un_agent_lance_ne_prend_pas_l_adresse_d_un_assistant():
     assert ident.nom_refuse_pour_un_agent("Reconstitution-Assistant ")
     assert not ident.nom_refuse_pour_un_agent("assistant-de-saisie")

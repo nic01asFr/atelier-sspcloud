@@ -970,6 +970,10 @@ class Lanceur:
                 elif rec.state == "archived":
                     rec = None
                     avertissements.append(f"conversation {reprise} rangée : une nouvelle est ouverte")
+                elif rec.kind in ("assistant", assistant_projet.KIND) and not rec.lance_par:
+                    # La marquer « lancée » lui ôterait pour toujours son profil et le téléphone.
+                    rec = None
+                    avertissements.append(f"conversation {reprise} de l'Assistant : une nouvelle est ouverte")
                 elif rec.state == "running" and self.store.harness.tour_en_cours(rec.session_id):
                     raise Refus(f"déjà en cours : la conversation {reprise} travaille")
             lancement = Lancement(

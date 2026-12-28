@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -49,7 +52,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AtelierSettings
 
 @pytest.fixture()
 def store(settings: AtelierSettings) -> SessionStore:
-    return SessionStore(settings, FakeHarness(settings))
+    return SessionStore(settings, FakeHarness())
 
 
 def _json(chemin: Path) -> dict[str, Any]:
@@ -266,3 +269,46 @@ def test_la_verification_des_surfaces_le_connait(settings: AtelierSettings, stor
     mode, _ = mode_resolu(settings, trouve[0].chemin, "verif-demo-assistant")
     assert ecarts(["Read", "mcp__atelier__atelier_carte"]) == []
     assert ecarts(["Read", "mcp__atelier__gateway_call_tool"]) and ecarts(["Bash"])
+
+
+def _regle_des_transcrits(dossier: Path, suite: str = "") -> str:
+    ou = dossier_transcripts_claude(dossier)
+    return f"Read(//{ou.parent.resolve().as_posix().lstrip('/')}/{ou.name}{suite}/**)"
+
+
+def test_les_conversations_d_ailleurs_sont_fermees_pas_les_siennes(settings: AtelierSettings, store: SessionStore) -> None:
+    autre, rec = AP.ouvrir(store, "autre"), AP.ouvrir(store, "demo")
+    deny = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]["deny"]
+    # Le général et ses conversations, celles d'un autre Assistant, les agents sur branche d'un autre projet.
+    assert _regle_des_transcrits(settings.assistant_root, "*") in deny
+    assert _regle_des_transcrits(settings.assistants_dir / "autre" / "sessions", "-*") in deny
+    assert _regle_des_transcrits(settings.projects_dir / "autre") in deny
+    assert _regle_des_transcrits(settings.projects_dir / "autre" / ".atelier", "-*") in deny
+    motifs = [r.split("/.claude/projects/")[1][:-4] for r in deny if "/.claude/projects/" in r]
+    couvert = lambda d: any(fnmatchcase(dossier_transcripts_claude(Path(d)).name, m) for m in motifs)  # noqa: E731
+    assert couvert(autre.cwd) and couvert(settings.assistant_root / "sessions" / "abc")
+    # Le CLI range les sorties longues de sa propre conversation à côté de son transcript.
+    assert not couvert(rec.cwd) and not couvert(settings.projects_dir / "demo")
+
+
+def test_un_projet_au_nom_voisin_ne_ferme_pas_le_sien(settings: AtelierSettings, store: SessionStore) -> None:
+    ProjectStore(settings).create("demo-2", kind="code")
+    rec = AP.ouvrir(store, "demo-2")
+    AP.ouvrir(store, "demo")
+    AP.preparer(settings, "demo-2", rec.cwd)
+    permissions = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]
+    motifs = [r.split("/.claude/projects/")[1][:-4] for r in permissions["deny"] if "/.claude/projects/" in r]
+    for sien in (Path(rec.cwd), settings.projects_dir / "demo-2"):
+        assert not [m for m in motifs if fnmatchcase(dossier_transcripts_claude(sien).name, m)]
+    assert _regle("Read", settings.projects_dir / "demo") in permissions["deny"]
+
+
+def test_un_raccourci_vers_son_projet_ne_le_lui_ferme_pas(settings: AtelierSettings, store: SessionStore) -> None:
+    raccourci, cible = settings.projects_dir / "raccourci", settings.projects_dir / "demo"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(raccourci), str(cible)], check=True, capture_output=True)
+    else:
+        raccourci.symlink_to(cible, target_is_directory=True)
+    rec = AP.ouvrir(store, "demo")
+    permissions = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]
+    assert not set(permissions["allow"]) & set(permissions["deny"])

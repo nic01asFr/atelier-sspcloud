@@ -505,8 +505,9 @@ CADRES: dict[str, Cadre] = {
     "atelier_carte": Cadre("carte"),
     # De tous les projets, il ne lit que le nom et le résumé.
     "atelier_assistants": Cadre("repertoire"),
-    # Supervisé, toujours : il répond de ses agents. Le mode est celui du projet.
-    "atelier_lancer_agent": Cadre(retires=("mode", "autonome", "supervise"), imposes=(("supervise", True),)),
+    # Supervisé, toujours : il répond de ses agents. Le mode et les droits sont ceux du projet :
+    # l'aperçu que la personne accepte ne les montrerait pas.
+    "atelier_lancer_agent": Cadre(retires=("mode", "autonome", "supervise", "profils"), imposes=(("supervise", True),)),
     "atelier_lancements": Cadre(),
     "atelier_conversations": Cadre(),
     "atelier_transcript": Cadre("conversation"),

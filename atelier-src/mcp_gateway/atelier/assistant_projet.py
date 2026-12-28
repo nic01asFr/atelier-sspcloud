@@ -114,6 +114,20 @@ def active(store: Any, slug: str) -> Any | None:
     return next((r for r in _porteuses(store, slug) if r.state != "archived"), None)
 
 
+def a_joindre(store: Any, session_id: str) -> str:
+    """À qui remettre ce qui était adressé à cette conversation.
+
+    Rangée parce que la personne en a ouvert une neuve, celle d'un Assistant de
+    projet passe la main à l'active : c'est à l'Assistant qu'on écrit. Toute
+    autre conversation est rendue telle quelle.
+    """
+    rec = store.get(session_id)
+    if getattr(rec, "state", "") != "archived" or not est_du_projet(store.settings, rec):
+        return session_id
+    suivante = active(store, rec.slug)
+    return suivante.session_id if suivante is not None else session_id
+
+
 def ouverts(store: Any) -> set[str]:
     """Les projets dont l'Assistant a une conversation active, lus en une passe."""
     return {
@@ -138,13 +152,14 @@ def ouvrir(store: Any, slug: str, *, neuve: bool = False) -> Any:
             if actuelle.title != nom and actuelle.title.startswith(f"{PREFIXE_DU_NOM} "):
                 actuelle = store.patch(actuelle.session_id, title=nom)
             return actuelle
+        occupe = f"« {actuelle.title if actuelle else nom} » répond encore : attendez la fin, ou arrêtez-le"
         if actuelle is not None and (actuelle.state == "running" or store.occupee(actuelle.session_id)):
-            raise Occupe(f"« {actuelle.title} » répond encore : attendez la fin, ou arrêtez-le")
+            raise Occupe(occupe)
         rec = store.create(slug=slug, kind=KIND, title=nom)
-        for ancienne in _porteuses(store, slug):
-            ancienne.nom_wikichat = ""
-            ancienne.state = "archived"
-            store.save(ancienne)
+        # Un message a pu arriver entre-temps : rangée sous le verrou des tours, ou gardée.
+        if not all(store.ranger_si_libre(ancienne.session_id) for ancienne in _porteuses(store, slug)):
+            store.delete(rec.session_id)
+            raise Occupe(occupe)
         rec.nom_wikichat = adresse_de_l_assistant(slug)
         # Un nom posé : ni le premier message ni le CLI ne le remplacent.
         rec.title_source = "user"
@@ -259,6 +274,14 @@ def _regle(outil: str, chemin: Path, suite: str = "/**") -> str:
     return f"{outil}(//{chemin.resolve().as_posix().lstrip('/')}{suite})"
 
 
+def _regle_des_transcrits(cwd: Path, suite: str = "") -> str:
+    """Les conversations que le CLI garde pour ce dossier (`~/.claude/projects/<dossier encodé>`)."""
+    from mcp_gateway.atelier.vscode_handoff import dossier_transcripts_claude
+
+    ou = dossier_transcripts_claude(cwd)
+    return _regle("Read", ou.parent, f"/{ou.name}{suite}/**")
+
+
 def _sous_dossiers(racine: Path) -> list[Path]:
     try:
         return [d for d in sorted(racine.iterdir()) if d.is_dir() and not d.name.startswith(".")]
@@ -277,21 +300,27 @@ def reglages(settings: Any, slug: str) -> dict[str, Any]:
     qu'au suivant ; hors `bypass`, le lire demande l'accord de la personne.
     """
     from mcp_gateway.atelier.assistant import NATIFS_REFUSES
-    from mcp_gateway.atelier.vscode_handoff import dossier_transcripts_claude
 
     travail = Path(settings.work_dir)
     projets, assistants = Path(settings.projects_dir), Path(settings.assistants_dir)
     projet, ici = projets / slug, dossier(settings, slug)
-    autres = [d for d in _sous_dossiers(projets) if d.name != slug]
+    # Un raccourci vers son projet n'en est pas un autre : le refus l'emporterait sur l'accès.
+    autres = [d for d in _sous_dossiers(projets) if d.name != slug and d.resolve() != projet.resolve()]
+    confreres = [d for d in _sous_dossiers(assistants) if d.name != slug]
     fermes = [
         *autres,
-        *[d for d in _sous_dossiers(assistants) if d.name != slug],
+        *confreres,
         Path(settings.assistant_root),
         *[travail / nom for nom in DOSSIERS_FERMES],
     ]
     lecture = [
         *[_regle("Read", d) for d in fermes],
-        *[_regle("Read", dossier_transcripts_claude(d)) for d in autres],
+        # Les conversations d'ailleurs, telles que le CLI les garde. Pas tout le
+        # dossier : il y range aussi les sorties longues de la sienne.
+        *[_regle_des_transcrits(d) for d in autres],
+        *[_regle_des_transcrits(d / ".atelier", "-*") for d in autres],
+        *[_regle_des_transcrits(d / "sessions", "-*") for d in confreres],
+        _regle_des_transcrits(Path(settings.assistant_root), "*"),
         "Read(~/.claude.json)",
         "Read(~/.claude/.credentials.json)",
         _regle("Read", travail / ".claude" / ".credentials.json", ""),
@@ -369,6 +398,7 @@ __all__ = [
     "KIND",
     "Occupe",
     "ProjetInconnu",
+    "a_joindre",
     "active",
     "adresse_connue",
     "conversations",

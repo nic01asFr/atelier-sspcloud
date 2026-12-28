@@ -47,7 +47,7 @@ rogne : un oubli le laisse au plus fermé.
 
 | Brique | Accès | Encadrement |
 |---|---|---|
-| Outils natifs | lire son projet et son dossier ; écrire `notes.md` | ni Bash, ni sous-agents, ni WebSearch ; lecture des autres projets, des autres Assistants, des secrets et de l'état de l'Atelier refusée dans tous les modes (`assistant_projet.reglages`) |
+| Outils natifs | lire son projet et son dossier ; écrire `notes.md` | ni Bash, ni sous-agents, ni WebSearch ; lecture des autres projets, des autres Assistants, de leurs conversations, des secrets et de l'état de l'Atelier refusée dans tous les modes (`assistant_projet.reglages`) |
 | Atelier | une liste fermée (`OUTILS_DE_L_ASSISTANT_DE_PROJET`) : la carte, le répertoire des Assistants, lancer, suivre, écrire, interrompre et décider pour les agents de son projet, montrer, retrouver | le projet vient de la fiche ; une conversation ou une demande d'un autre projet reçoit le refus d'un objet inexistant ; un lancement est toujours un aperçu, et toujours supervisé |
 | Connecteurs | ceux réservés aux Assistants (chacun son tour) et `assistant_projet_connecteurs` (la recherche web) | déclarés un par un par le serveur `atelier` ; tout autre est refusé ; pas de méta-outils |
 | wikichat | comme un agent code de son projet | son adresse, `<projet>-assistant`, est réservée : un agent lancé ne peut pas la prendre |

@@ -86,6 +86,8 @@ def test_deux_candidats_se_disent() -> None:
     reponse = chercher(_carte(), "atelier local")
     assert {f["projet"] for f in reponse["fiches"][:2]} == {"atelier-local", "atelier-local-2"}
     assert reponse["a_preciser"] is True
+    # Elle répond « Atelier local » : chercher encore rendrait la même question.
+    assert "ne relance pas la recherche" in reponse["suite"]
     reponse = chercher(_carte(), "atelier local 2")
     assert (reponse["fiches"][0]["projet"], reponse["a_preciser"]) == ("atelier-local-2", False)
 

@@ -303,9 +303,9 @@ range la précédente.
 - *Ce qu'il fait* : suivre les agents du projet, leur écrire, répondre à leurs demandes, en lancer un (aperçu, puis « Oui »,
   toujours supervisé), montrer une création, se servir du téléphone à son tour.
 - *Ce qu'il lit* : son projet et son dossier. Ses réglages refusent, dans tous les modes, les autres projets, les autres
-  Assistants, les secrets et l'état de l'Atelier. *Ce qu'il écrit* : `notes.md`, rien dans le projet.
+  Assistants, leurs conversations, les secrets et l'état de l'Atelier. *Ce qu'il écrit* : `notes.md`, rien dans le projet.
 - *Son courrier* : une adresse wikichat fixe par projet, donnée aux agents du projet dans leur contexte dès qu'il a été
-  ouvert une fois. Elle suit l'Assistant quand on ouvre une conversation neuve.
+  ouvert une fois. Elle suit l'Assistant quand on ouvre une conversation neuve, comme les demandes et la fin des agents qu'il a lancés.
 - *Limites* : un projet créé pendant un de ses tours ne lui est fermé qu'au suivant (en « bypass » seulement ; sinon le lire
   demande l'accord). Ses échanges entrent dans la mémoire du projet : les agents du projet les retrouvent par
   `atelier_rappel`. Il ne consulte pas encore l'Assistant d'un autre projet.

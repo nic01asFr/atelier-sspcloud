@@ -210,7 +210,7 @@ def test_lancer_montre_un_apercu_supervise_et_ne_lance_rien(porte: Porte, lui: s
         {"message": "Refais le toit.", "supervise": False, "mode": "acceptEdits", "autonome": True}, conv=lui)
     assert not erreur and charge["confirmation_requise"] is True
     assert len(_store(porte).list_sessions(include_archived=True)) == avant
-    cadres = _cadrer(porte, lui, "atelier_lancer_agent", {"message": "x", "supervise": False, "mode": "plan", "autonome": True})
+    cadres = _cadrer(porte, lui, "atelier_lancer_agent", {"message": "x", "supervise": False, "mode": "plan", "autonome": True, "profils": ["large"]})
     assert cadres == {"message": "x", "projet": "demo", "supervise": True}
 
 

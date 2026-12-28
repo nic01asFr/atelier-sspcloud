@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from mcp_gateway.atelier import assistant_projet as AP
 from mcp_gateway.atelier.config import AtelierSettings
+from mcp_gateway.atelier.decisions import Demande
 from mcp_gateway.atelier.harness import FakeHarness
+from mcp_gateway.atelier.lancements import Lancement
 from mcp_gateway.atelier.projects import ProjectStore
+from mcp_gateway.atelier.relais_au_lanceur import RelaisAuLanceur
 from mcp_gateway.atelier.sessions import SessionStore
 
 
@@ -31,7 +35,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AtelierSettings
 
 @pytest.fixture()
 def store(settings: AtelierSettings) -> SessionStore:
-    return SessionStore(settings, FakeHarness(settings))
+    return SessionStore(settings, FakeHarness())
 
 
 def test_il_nait_dans_son_dossier_a_cote_de_celui_du_general(settings: AtelierSettings, store: SessionStore) -> None:
@@ -153,3 +157,65 @@ def test_ses_connecteurs_ne_se_choisissent_pas(store: SessionStore) -> None:
         store.patch_mcp_overlay(rec.session_id, {"blender": True})
     apres = (Path(rec.cwd) / ".mcp.json").read_text(encoding="utf-8") if (Path(rec.cwd) / ".mcp.json").is_file() else ""
     assert avant == apres
+
+
+# ── Quand on en ouvre une neuve pendant que ses agents travaillent ───────
+
+
+def _relais(store: SessionStore, lanceur: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, list[str]]:
+    """Le relais au lanceur, branché sur le vrai magasin ; rend aussi à qui chaque message est parti."""
+    enfant = store.create(slug="demo", kind="code")
+    lancement = Lancement(
+        id="lc-1", origine=f"conversation:{lanceur}", acteur="", projet="demo", nom="verif",
+        conversation=enfant.session_id, supervise=True, lanceur=lanceur,
+    )
+    lancements = SimpleNamespace(
+        tous=lambda: [lancement], lire=lambda _i: lancement, _ecrire=lambda _l: None, dossier_a_lire=lambda _l: None
+    )
+    partis: list[str] = []
+    monkeypatch.setattr(store, "send", lambda sid, _texte, **_k: partis.append(sid))
+    relais = RelaisAuLanceur(
+        store=store, lanceur=lancements, projets=Path(store.settings.projects_dir),
+        attendre=lambda _s: None, en_fil=lambda travail: travail(),
+    )
+    return relais, lancement, partis
+
+
+def test_les_nouvelles_de_ses_agents_suivent_l_assistant(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    ancienne = AP.ouvrir(store, "demo").session_id
+    relais, lancement, partis = _relais(store, ancienne, monkeypatch)
+    neuve = AP.ouvrir(store, "demo", neuve=True).session_id
+    lancement.etat = "fini"
+    relais.fin(lancement)
+    ecrire = {"file_path": str(Path(store.settings.projects_dir) / "demo" / "a.txt"), "content": "x"}
+    relais.demande("attendue", Demande(request_id="r1", session_id=lancement.conversation, outil="Write", arguments=ecrire))
+    relais.demander(lancement.conversation, "Quelle couleur ?")
+    assert partis == [neuve] * 3
+
+
+def test_celles_du_general_restent_a_sa_conversation(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    AP.ouvrir(store, "demo")
+    general = store.create(kind="assistant").session_id
+    relais, lancement, partis = _relais(store, general, monkeypatch)
+    store.patch(general, archived=True)
+    lancement.etat = "fini"
+    relais.fin(lancement)
+    assert partis == [general]
+
+
+def test_un_message_arrive_pendant_l_ouverture_ne_fait_pas_deux_porteuses(
+    store: SessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ancienne = AP.ouvrir(store, "demo").session_id
+    creer = store.create
+
+    def creer_puis_un_message(**k: Any) -> Any:
+        rec = creer(**k)
+        store._reservees.add(ancienne)  # un tour vient de se réserver
+        return rec
+
+    monkeypatch.setattr(store, "create", creer_puis_un_message)
+    with pytest.raises(AP.Occupe):
+        AP.ouvrir(store, "demo", neuve=True)
+    assert [r.session_id for r in store.list_sessions("demo", include_archived=True)] == [ancienne]
+    assert AP.active(store, "demo").session_id == ancienne

@@ -22,6 +22,7 @@ SUFFIXE_ASSISTANT = "-assistant"
 # wikichat ne garde que 32 caractères, `[a-z0-9-]`, de chaque nom dans la clé d'un
 # message direct (`dmChannelKey`) : au-delà, deux noms qui commencent pareil
 # partagent leur courrier. 22 laissent la place du plus long suffixe.
+_CLE_MAX = 32
 _SLUG_MAX = 22
 _SLUG_SANS_PERTE = re.compile(rf"[a-z0-9-]{{1,{_SLUG_MAX}}}")
 
@@ -44,10 +45,15 @@ def est_generique(nom: str | None) -> bool:
     return n.lower() in noms_generiques()
 
 
+def _cle_du_courrier(nom: str) -> str:
+    """Ce que wikichat garde d'un nom (`dmChannelKey`) : deux noms de même clé partagent leur courrier."""
+    return re.sub(r"[^a-z0-9-]", "", nom.lower())[:_CLE_MAX]
+
+
 def nom_refuse_pour_un_agent(nom: str) -> bool:
     """Un nom qui ne désigne personne, ou qui prendrait le courrier d'un Assistant de projet."""
     propre = (nom or "").strip().lower()
-    return est_generique(nom) or propre == NOM_DU_POSTE or propre.endswith(SUFFIXE_ASSISTANT)
+    return est_generique(nom) or propre == NOM_DU_POSTE or _cle_du_courrier(propre).endswith(SUFFIXE_ASSISTANT)
 
 
 def slug_court(slug: str) -> str:
