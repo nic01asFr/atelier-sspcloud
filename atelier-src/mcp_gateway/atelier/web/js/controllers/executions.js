@@ -89,7 +89,7 @@ export function createExecutionsActions(ctx) {
       S.setError(state, "");
       await fn();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       // Le message du serveur est déjà une phrase pour la personne : on ne le reformule pas.
       state.error = err.message || String(err);
     }
@@ -244,7 +244,7 @@ export function createExecutionsActions(ctx) {
       await api.reprendreExecution(state.token, run.id, valeurs);
     } catch (err) {
       S.setPauseEnvoi(state, run.id, false);
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setPauseErreur(state, run.id, err.message || String(err));
       return redessiner();
     }
@@ -334,7 +334,7 @@ export function createExecutionsActions(ctx) {
         try {
           await api.libererLeDetenteur(state.token, run.id);
         } catch (err) {
-          if (err.status === 401) return logout("Clé invalide");
+          if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
           throw err;
         }
         await relire();

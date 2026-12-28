@@ -23,7 +23,7 @@ export function createAutomatesActions(ctx) {
   const confirmer = ctx.confirmer || ((msg) => globalThis.confirm?.(msg) ?? true);
 
   function erreur(err) {
-    if (err?.status === 401) return ctx.logout?.("Clé invalide");
+    if (err?.status === 401) return ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
     S.setError(state, err?.message || String(err));
     render();
   }

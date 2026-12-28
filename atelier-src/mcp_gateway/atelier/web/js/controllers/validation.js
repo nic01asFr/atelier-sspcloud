@@ -38,7 +38,7 @@ export function createValidationActions(ctx) {
 
   function nonAutorise(err) {
     if (err?.status === 401) {
-      ctx.logout?.("Clé invalide");
+      ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
       return true;
     }
     return false;
