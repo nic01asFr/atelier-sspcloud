@@ -74,7 +74,7 @@ Chacun lit l'autre par API, aucun ne recopie les données de l'autre.
 | Vue | Ce qu'on y fait |
 |---|---|
 | Code | les conversations, rangées par projet ; le fil, le composeur, le mode, le panneau |
-| Assistant | les conversations de l'Assistant, puis les Assistants de projet et leur recherche ; même fil et même panneau que Code |
+| Assistant | la recherche et la liste des Assistants de projet, puis les conversations de l'Assistant ; même fil et même panneau que Code |
 | Connecteurs | le pool de connecteurs, leurs outils, les compositions, l'accord d'un secret |
 | Agents | agents planifiés, gardiens, tâches automatiques, agents lancés en cours et récents |
 | À valider | la file unique de ce qui attend l'accord de la personne (badge du nombre en attente) |
@@ -299,7 +299,7 @@ le sien, nommé « Assistant » suivi du titre du projet. Une seule conversation
 range la précédente.
 
 - *À l'écran* : la première ligne du projet, « Assistant du projet », et un bouton de sa fiche ; le menu « … » en commence
-  une neuve. La vue Assistant liste ceux qui sont ouverts, sous le général, et cherche les autres par nom ou par sujet.
+  une neuve. La vue Assistant liste ceux qui sont ouverts, au-dessus du général, et cherche les autres par nom ou par sujet.
   Quand le général a trouvé un projet, une carte offre « Ouvrir » (un bouton par projet s'il hésite). Le bouton Connecteurs
   et « Ouvrir dans VS Code » n'y sont pas : ses outils sont fixés, et ses limites n'ont pas été vérifiées dans VS Code.
 - *Ouvrir par l'API* : `POST /v1/projects/<projet>/assistant` (`{"neuve": true}` pour une neuve ; 409 s'il répond encore ou si le
@@ -314,7 +314,7 @@ range la précédente.
 - *Limites* : un projet créé pendant un de ses tours ne lui est fermé qu'au suivant (en « bypass » seulement ; sinon le lire
   demande l'accord). Ses échanges entrent dans la mémoire du projet : les agents du projet les retrouvent par
   `atelier_rappel`. Il ne consulte pas encore l'Assistant d'un autre projet. Passer du général à lui ne transmet rien de
-  ce qui vient d'être dit. Son écran a été essayé avec un modèle factice.
+  ce qui vient d'être dit. Son écran a été essayé avec Qwen 4 seulement, sur un projet.
 
 **Ce que ça ne fait pas.** Il n'écrit pas dans les projets (seulement dans son dossier `notes/`),
 n'active pas d'agent, n'accorde pas de secret, ne publie pas. Il n'a pas de voix aujourd'hui

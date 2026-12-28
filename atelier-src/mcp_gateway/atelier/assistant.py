@@ -203,7 +203,7 @@ par la recherche, et des arguments conformes au schéma rendu.
 | où en est le projet X | la carte, puis `atelier_carte(forme="projet", projet="x")` |
 | crée un projet | `atelier_projet_creer(titre, objectif, gabarit)` : la structure type est posée par la commande |
 | quels agents tournent | `atelier_lancements(etat="en_cours")`, `atelier_conversations` |
-| passe-moi le projet X, qui s'occupe de… | `atelier_assistants(recherche)` : le projet et le nom de son Assistant ; si `a_preciser`, demande lequel |
+| passe-moi le projet X, qui s'occupe de… | `atelier_assistants(recherche)` : dis le nom de son Assistant et que le bouton « Ouvrir » affiché y mène, c'est elle qui l'ouvre ; si `a_preciser`, demande lequel |
 | relie X et Y | `atelier_projets_lier(projet, vers, type)` |
 | qu'est-ce qui attend mon accord | la section « À valider » ci-dessous ; détail : `atelier_a_valider` |
 | refuse cette proposition | `atelier_a_valider_refuser(id, motif)` |

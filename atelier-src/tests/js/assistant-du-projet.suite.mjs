@@ -2,7 +2,7 @@
 //
 //   - il est la première ligne de son projet, ouvert ou non, et ne se montre pas deux fois ;
 //   - il s'ouvre dans l'espace d'où on le demande, sans perdre la liste qu'on regardait ;
-//   - la vue Assistant montre le général d'abord, puis ceux des projets, et cherche dans le répertoire ;
+//   - la vue Assistant montre ceux des projets sous la recherche, puis le général, et cherche dans le répertoire ;
 //   - le général qui trouve un projet offre un bouton pour ouvrir son Assistant ; rien ne bascule seul.
 
 import { berceau, cliquer, ecouter, saisir, texte } from "./dom-minimal.mjs";
@@ -15,6 +15,7 @@ const { createAssistantView } = await import(`${JS}views/assistant.js`);
 const { createAssistantDuProjet } = await import(`${JS}controllers/assistant-du-projet.js`);
 const { construireDepartDeLAssistant } = await import(`${JS}ui/assistant-du-projet.js`);
 const { carteDAction, aUneCarte } = await import(`${JS}views/assistant-cartes.js`);
+const { appendMessageBody } = await import(`${JS}ui/message-render.js`);
 const { nomDeLAuteur } = await import(`${JS}ui/auteur-du-message.js`);
 const { construireFiche } = await import(`${JS}ui/fiche-projet.js`);
 
@@ -196,12 +197,12 @@ function colonne() {
   });
   vue.render();
   const t = texte(col);
-  verifier(t.indexOf("Point du lundi") < t.indexOf("Atlas"), "le général d'abord");
+  verifier(t.indexOf("Atlas") < t.indexOf("Point du lundi"), "sous la recherche, avant les conversations du général : elles sont nombreuses");
   nePorte(t, "Assistant Atlas", "sous « Assistants de projet », le titre suffit : la colonne est étroite");
-  porte(col.querySelectorAll(".session-btn")[1].getAttribute("aria-label"), "Assistant Atlas", "le nom entier est dit au lecteur d'écran");
-  porte(t, "Assistants de projet", "puis ceux des projets, sous leur titre");
+  porte(col.querySelectorAll(".session-btn")[0].getAttribute("aria-label"), "Assistant Atlas", "le nom entier est dit au lecteur d'écran");
+  porte(t, "Assistants de projet", "ils ont leur titre");
   porte(t, "1 autre projet", "et combien n'en ont pas encore");
-  cliquer(col.querySelectorAll(".session-btn")[1]);
+  cliquer(col.querySelectorAll(".session-btn")[0]);
   egal(appels, [["assistant", "a"]], "un clic ouvre celui du projet");
 
   const champ = col.querySelector("#assistant-recherche");
@@ -259,6 +260,28 @@ function colonne() {
   nePorte(texte(carteDAction({ fiches: [{ ...fiche("a", "Atlas"), resume: "sans résumé" }], total: 1, a_preciser: false })), "sans résumé", "un résumé absent ne s'affiche pas");
   verifier(!aUneCarte({ fiches: [], total: 2, a_preciser: false }), "rien trouvé : pas de carte");
   verifier(!aUneCarte({ fiches: [{ projet: "a", titre: "Atlas", assistant: "ouvert" }], total: 1, a_preciser: false }), "la liste de tous les projets n'en est pas une");
+}
+
+// ── Il cherche deux fois : un Assistant ne se propose qu'une fois ──────
+{
+  const fiche = (projet, nom) => ({ projet, titre: nom, nom: `Assistant ${nom}`, resume: "", adresse: `${projet}-assistant`, assistant: "a_ouvrir" });
+  const cherche = (id, a_preciser, ...fiches) => ({
+    type: "tool", id, name: "mcp__atelier__atelier_assistants", input: {}, status: "done",
+    output: JSON.stringify({ fiches, total: 9, a_preciser }),
+  });
+  const cartes = (...blocks) => {
+    const fil = berceau();
+    appendMessageBody(fil, { role: "assistant", text: "", blocks: [...blocks, { type: "text", text: "Le voici." }] });
+    return fil.querySelectorAll("button").filter((b) => texte(b) === "Ouvrir").map((b) => b.getAttribute("aria-label"));
+  };
+  const [atlas, bati] = [fiche("a", "Atlas"), fiche("b", "Bati")];
+  egal(cartes(cherche("t1", false, atlas), cherche("t2", false, atlas)), ["Ouvrir Assistant Atlas"], "la même réponse deux fois : une carte");
+  egal(cartes(cherche("t1", true, atlas, bati), cherche("t2", false, bati)), ["Ouvrir Assistant Atlas", "Ouvrir Assistant Bati"], "déjà parmi les choix : pas de seconde carte");
+  egal(cartes(cherche("t1", false, atlas), cherche("t2", false, bati)), ["Ouvrir Assistant Atlas", "Ouvrir Assistant Bati"], "deux Assistants demandés : deux cartes");
+  const faite = (id) => ({ type: "tool", id, name: "x", input: {}, status: "done", output: JSON.stringify({ carte: { titre: "Projet créé" } }) });
+  const fil = berceau();
+  appendMessageBody(fil, { role: "assistant", text: "", blocks: [faite("t1"), faite("t2"), { type: "text", text: "Fini." }] });
+  egal(fil.querySelector(".tour-visibles").querySelectorAll(".msg-carte").length, 2, "deux actions pareilles restent deux actions : chacune a sa carte");
 }
 
 // ── Qui parle, et par quoi commencer ───────────────────────────────────
