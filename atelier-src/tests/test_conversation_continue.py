@@ -8,6 +8,7 @@ ce qu'on écrivait pendant ce temps entrait dans une file que plus rien ne lisai
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -23,6 +24,7 @@ from mcp_gateway.atelier import harness as module
 from mcp_gateway.atelier.api import DiffusionDesTours
 from mcp_gateway.atelier.events import AtelierEvent
 from mcp_gateway.atelier.harness import ClaudeHarness, FakeHarness, TurnResult
+from mcp_gateway.atelier.outils_conversation import OutilsAtelier
 from mcp_gateway.atelier.sessions import SessionStore
 
 FAUX = Path(__file__).with_name("faux_claude.py")
@@ -372,3 +374,67 @@ def test_le_curseur_reprend_un_paragraphe_a_son_premier_mot() -> None:
     curseur, ouvert = diffusion.etat("s")
     assert ouvert is not None and ouvert.tool_id == "m1"
     assert "".join(e.text for e in _vider(diffusion.souscrire("s", curseur))) == "La façade"
+
+
+# --- Par le connecteur --------------------------------------------------------
+
+
+def _connecteur(fil: Fil):
+    outils = OutilsAtelier(store=fil.store, projects=None, harness=fil.harnais)
+
+    def appeler(nom: str, **arguments) -> dict:
+        reponse = asyncio.run(outils.appeler(nom, {"conversation": fil.sid, **arguments}))
+        assert reponse is not None and not reponse.get("isError"), reponse
+        return json.loads(reponse["content"][0]["text"])
+
+    return appeler
+
+
+def _suivre_jusqu_a_la_fin(appeler, curseur: int) -> tuple[dict, list[dict]]:
+    blocs: list[dict] = []
+    for _ in range(60):
+        vu = appeler("atelier_suivre", curseur=curseur, attendre_s=1)
+        curseur = vu["curseur"]
+        blocs += vu["blocs"]
+        if vu.get("fini"):
+            return vu, blocs
+    raise AssertionError(f"jamais fini : {blocs}")
+
+
+def test_le_connecteur_dit_que_le_message_rejoint_le_tour_et_garde_sa_vue(fil: Fil) -> None:
+    """Relevé le 26 décembre : « Tour lancé » pour un message en file, et la vue du tour perdue."""
+    appeler = _connecteur(fil)
+    assert appeler("atelier_envoyer", message="outil 1.5")["etat"] == "parti"
+    _en_plein_travail(fil)
+    rendu = appeler("atelier_envoyer", message="précision")
+    assert rendu["etat"] == "en_file"
+    assert rendu["message_id"]
+    assert not appeler("atelier_suivre").get("fini"), "le tour travaille encore"
+    vu, blocs = _suivre_jusqu_a_la_fin(appeler, rendu["curseur"])
+    assert "mis_en_file" not in vu
+    assert [b["texte"] for b in blocs if b.get("cause") == "message_suivant"] == ["précision"]
+    assert "echo:outil 1.5 + précision" in vu["texte"]
+
+
+def test_un_tour_lance_ailleurs_ne_laisse_pas_croire_que_l_ancien_vient_de_finir(fil: Fil) -> None:
+    appeler = _connecteur(fil)
+    appeler("atelier_envoyer", message="premier")
+    _suivre_jusqu_a_la_fin(appeler, 0)
+    assert fil.libre()
+    fil.store.envoyer(fil.sid, "outil 1.5")
+    _en_plein_travail(fil)
+    rendu = appeler("atelier_envoyer", message="précision")
+    assert (rendu["etat"], rendu["curseur"]) == ("en_file", 0)
+    vu = appeler("atelier_suivre")
+    assert "fini" not in vu and vu["etat"] == "running", vu
+    assert fil.libre()
+    assert "echo:outil 1.5 + précision" in fil.textes()
+
+
+def test_le_connecteur_ne_repete_pas_le_tour_a_la_fin(fil: Fil) -> None:
+    outils = OutilsAtelier(store=fil.store, projects=None, harness=fil.harnais)
+    asyncio.run(outils.appeler("atelier_envoyer", {"conversation": fil.sid, "message": "outil 0.2"}))
+    suivi = outils._suivis[fil.sid]
+    assert _attendre(lambda: suivi.fini)
+    assert [b["outil"] for b in suivi.blocs if b["genre"] == "outil_debut"] == ["Bash"], suivi.blocs
+    assert len([b for b in suivi.blocs if b["genre"] == "fin"]) == 1, suivi.blocs

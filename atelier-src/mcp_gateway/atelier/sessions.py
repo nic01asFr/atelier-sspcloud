@@ -1674,6 +1674,21 @@ class SessionStore:
         threading.Thread(target=travail, name=f"tour-{session_id[:8]}", daemon=True).start()
         return ""
 
+    def joindre(self, session_id: str, message: str, *, autonome: bool = False) -> str:
+        """Glisse le message dans le tour en cours, et rend son identifiant.
+
+        Vide, et rien n'est fait, si aucun tour ne travaille : c'est à
+        l'appelant d'en ouvrir un (`send`).
+        """
+        if self.get(session_id) is None:
+            raise KeyError(session_id)
+        with self._verrou_des_tours:
+            if session_id not in self._reservees:
+                return ""
+            identifiant = self.harness.messages.deposer(session_id, message, autonome=autonome)
+        self._mettre_en_file(session_id, message, identifiant)
+        return identifiant
+
     def _prendre_ou_deposer(
         self, session_id: str, message: str, attachment_ids: list[str] | None, autonome: bool
     ) -> TurnResult | None:

@@ -13,6 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Le connecteur dit la vérité d'un message envoyé en plein travail** : il annonçait « Tour lancé » alors que le message
+  avait rejoint le tour en cours, puis perdait la vue de ce tour. Il répond maintenant « en file », garde la vue, et
+  montre le moment où l'agent lit le message. La fin d'un tour n'y est plus répétée.
 - **L'écran de connexion au design system maison** : une carte, la marque, l'étiquette du champ, et où trouver la clé. Une
   clé refusée se dit en clair et le curseur revient dans le champ. Un Atelier qui redémarre dit qu'il ne répond pas, au
   lieu d'accuser la clé, et une session expirée dit qu'elle a expiré.

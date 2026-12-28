@@ -579,5 +579,5 @@ def test_un_message_mis_en_file_le_dit() -> None:
             break
         time.sleep(0.05)
     assert vu.get("mis_en_file") is True
-    assert "attend derrière" in vu.get("note", "")
+    assert "l'a rejoint" in vu.get("note", "")
     assert any(b.get("cause") == "message_en_file" for b in vu["blocs"]), vu["blocs"]
