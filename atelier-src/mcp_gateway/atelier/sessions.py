@@ -737,6 +737,8 @@ class SessionStore:
             from mcp_gateway.atelier.assistant import preparer_la_session
 
             preparer_la_session(self.settings, cwd)
+        elif resolved_kind == assistant_projet.KIND:
+            assistant_projet.preparer(self.settings, slug, cwd)
         overlay_path = str(cwd) if resolved_kind == "assistant" else ""
         tdir = self.settings.transcripts_dir / slug
         tdir.mkdir(parents=True, exist_ok=True)
@@ -1869,7 +1871,8 @@ class SessionStore:
         """Rapatrie en arrière-plan ce que les applications de bureau ont pour le projet du tour."""
         synchro = getattr(self, "synchro_des_apps", None)
         slug = str(getattr(rec, "slug", "") or "")
-        if synchro is None or not slug:
+        if synchro is None or not slug or getattr(rec, "kind", "") == assistant_projet.KIND:
+            # L'Assistant du projet n'écrit pas dans le projet, même par ricochet.
             return
         try:
             masque = getattr(self.settings, "masque_par_l_assistant", None)

@@ -58,7 +58,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from mcp_gateway.atelier.identite_wikichat import nom_refuse_pour_un_agent
-from mcp_gateway.atelier import projets_aide
+from mcp_gateway.atelier import assistant_projet, projets_aide
 from mcp_gateway.atelier.outils_d_agent import regles_du_tour
 from mcp_gateway.atelier.commandes.modele import (
     ENGAGEANTE,
@@ -608,11 +608,13 @@ class Lanceur:
         return Path(self.settings.projects_dir) / lancement.projet
 
     def dossier_a_lire(self, lancement: Lancement) -> Path | None:
-        """Le dossier de la conversation de l'Assistant qui a lancé ; `None` pour tout autre lanceur."""
+        """Le dossier de la conversation de l'Assistant, général ou du projet, qui a lancé ; `None` sinon."""
         from mcp_gateway.atelier.relais_au_lanceur import lanceur_de
 
         lanceur = lanceur_de(lancement)
         rec = self.store.get(lanceur) if lanceur else None
+        if rec is not None and rec.slug == lancement.projet and assistant_projet.est_du_projet(self.settings, rec):
+            return Path(rec.cwd)
         if rec is None or rec.kind != "assistant":
             return None
         # Jamais la racine de l'Assistant (sa mémoire, ses autres conversations) : son seul dossier.

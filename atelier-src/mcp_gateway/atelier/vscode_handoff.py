@@ -745,9 +745,9 @@ def prepare_vscode_handoff(
     # Les connecteurs du dossier : son `.mcp.json`, écrit et approuvé comme
     # avant un tour de l'Atelier. Plus de `disabledMcpServers` : c'était la
     # dernière conversation ouverte qui décidait pour toutes.
-    from mcp_gateway.atelier.mcp_sync import lier_le_projet
+    from mcp_gateway.atelier.mcp_sync import PROFILS, lier_le_projet
 
-    lier_le_projet(settings, dossier, kind="assistant" if kind == "assistant" else "code")
+    lier_le_projet(settings, dossier, kind=kind if kind in PROFILS else "code")  # type: ignore[arg-type]
     write_user_code_server_settings(settings)
     ensure_claude_onboarding(settings, slug_v)
     write_resume_sidecar(settings, slug_v, session_id, dossier)

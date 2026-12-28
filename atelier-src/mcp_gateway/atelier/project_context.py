@@ -22,6 +22,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from mcp_gateway.atelier import assistant_projet
+
 log = logging.getLogger("atelier.project_context")
 
 DEBUT = "<!-- atelier:contexte -->"
@@ -179,6 +181,7 @@ def bloc_contexte(
     pool_a_onyxia: bool = True,
     systeme: bool = False,
     connecteurs: list[str] | None = None,
+    adresse_assistant: str = "",
 ) -> str:
     """Le contexte de l'Atelier pour ce dossier, tel qu'il doit apparaître.
 
@@ -244,6 +247,16 @@ def bloc_contexte(
         " `contact_agent(target=…, message=…)` ou `send_message(channel=\"@<agent>\")`"
         " leur écrit. Tu ne lances pas d'agent et tu ne crées pas de tâche automatique :"
         " demande-le à la personne.",
+        *(
+            [
+                "",
+                f"L'Assistant de ton projet : `{adresse_assistant}`. Il parle à la personne et suit les agents"
+                f" du projet : écris-lui (`send_message(channel=\"@{adresse_assistant}\")`) ce qu'elle doit savoir ou"
+                " trancher. Sa réponse n'est pas l'accord de la personne.",
+            ]
+            if adresse_assistant
+            else []
+        ),
         "",
         "### Montrer ce que tu produis",
         "",
@@ -404,6 +417,7 @@ def contexte_attendu(settings: Any, cwd: Path, slug: str) -> tuple[Path, str] | 
         pool_a_onyxia=pool_a_onyxia,
         systeme=systeme,
         connecteurs=connecteurs,
+        adresse_assistant="" if assistant else assistant_projet.adresse_connue(settings, slug),
     )
     return dossier, bloc
 
@@ -429,6 +443,8 @@ def ecrire_contexte(cwd: Path, slug: str, settings: Any = None) -> bool:
         from mcp_gateway.atelier.assistant import preparer_le_tour
 
         return preparer_le_tour(settings, cwd)
+    if assistant_projet.projet_du_dossier(settings, cwd) == slug:
+        return assistant_projet.preparer(settings, slug, cwd)
     attendu = contexte_attendu(settings, cwd, slug)
     if attendu is None:
         log.warning("contexte de %s non écrit : %s n'est pas le dossier du projet", slug, cwd)
