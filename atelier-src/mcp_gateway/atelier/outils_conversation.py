@@ -89,6 +89,11 @@ BLOCS_RETENUS = 400
 # qui suit. Sans ce repos, un `suivre` revient au premier bloc venu et rapporte
 # un mot ; avec, il rapporte un paragraphe et un appel d'outil.
 REPOS_S = 0.4
+NOTE_EN_FILE = (
+    "Un tour travaillait déjà : votre message l'a rejoint. L'agent le lit entre deux "
+    "outils, ou à la fin de sa réponse ; une commande longue le fait attendre d'autant. "
+    "Le bloc `message_suivant` d'atelier_suivre dit qu'il est lu."
+)
 
 
 @dataclass
@@ -97,7 +102,7 @@ class _Suivi:
 
     blocs: list[dict[str, Any]] = field(default_factory=list)
     fini: bool = False
-    # Le message n'a pas lancé un tour : il attend derrière celui qui
+    # Le message n'a pas lancé un tour : il a rejoint celui qui
     # travaille. Dire « fini » sans le dire ferait croire à un tour vide.
     en_file: bool = False
     texte: str = ""
@@ -266,8 +271,9 @@ class OutilsAtelier:
                     "Envoie un tour dans une conversation et REND LA MAIN AUSSITÔT : "
                     "un tour peut durer des dizaines de minutes. Le travail commence, "
                     "il ne se termine pas dans cet appel. Utilisez ensuite atelier_suivre "
-                    "avec le curseur rendu. Si un tour travaille déjà, le message est mis "
-                    "en file et partira à sa suite."
+                    "avec le curseur rendu. Si un tour travaille déjà, `etat` vaut `en_file` : "
+                    "le message rejoint ce tour, l'agent le lit entre deux outils (pas pendant "
+                    "une commande longue), et `mode` ne s'applique pas."
                 ),
                 "inputSchema": {
                     "type": "object",
@@ -654,11 +660,24 @@ class OutilsAtelier:
         # Lu ici : le tour part dans un fil, où ce contexte n'existe plus.
         autonome = bool(DELEGUE_DE_LA_PERSONNE.get())
 
+        identifiant_du_message = self._joindre_le_tour(identifiant, message, autonome)
+        if identifiant_du_message:
+            return {
+                "conversation": identifiant,
+                "etat": "en_file",
+                "message_id": identifiant_du_message,
+                "curseur": self._curseur_du_tour_en_cours(identifiant),
+                "note": NOTE_EN_FILE,
+                "suite": "atelier_suivre pour voir ce que produit ce tour",
+            }
+
         suivi = _Suivi()
         with self._verrou:
             self._suivis[identifiant] = suivi
+        recus: list[AtelierEvent] = []
 
         def au_fil(ev: AtelierEvent) -> None:
+            recus.append(ev)
             if not suivre_ce_bloc(ev):
                 return
             if len(suivi.blocs) < BLOCS_RETENUS:
@@ -691,7 +710,10 @@ class OutilsAtelier:
                 # `envoyer` disait « parti » et `suivre` « fini », sans un
                 # bloc : l'appelant en concluait que le tour n'avait rien
                 # produit, alors que son message attendait son tour.
+                deja_recus = {id(ev) for ev in recus}
                 for ev in resultat.events or []:
+                    if id(ev) in deja_recus:
+                        continue
                     if ev.cause == "message_en_file":
                         suivi.en_file = True
                     if suivre_ce_bloc(ev) and len(suivi.blocs) < BLOCS_RETENUS:
@@ -714,6 +736,26 @@ class OutilsAtelier:
             "peut_attendre": peut_attendre,
             "suite": "atelier_suivre pour voir ce qu'il produit",
         }
+
+    def _joindre_le_tour(self, identifiant: str, message: str, autonome: bool) -> str:
+        """L'identifiant du message s'il a rejoint un tour en cours ; vide s'il faut en ouvrir un."""
+        joindre = getattr(self.store, "joindre", None)
+        return joindre(identifiant, message, autonome=autonome) if callable(joindre) else ""
+
+    def _curseur_du_tour_en_cours(self, identifiant: str) -> int:
+        """Où reprendre la lecture du tour que le message vient de rejoindre.
+
+        Un tour lancé ailleurs (l'interface) n'a pas de fenêtre ici : on lâche
+        celle du tour d'avant, dont le « fini » passerait pour celui d'aujourd'hui.
+        """
+        with self._verrou:
+            suivi = self._suivis.get(identifiant)
+            if suivi is None:
+                return 0
+            if suivi.fini:
+                del self._suivis[identifiant]
+                return 0
+            return len(suivi.blocs)
 
     def _mode_du_tour(self, rec: Any, demande: Any) -> str:
         """Le mode du tour : demandé, sinon celui de la conversation, sinon du service.
@@ -790,10 +832,7 @@ class OutilsAtelier:
             )
         if suivi is not None and suivi.en_file:
             sortie["mis_en_file"] = True
-            sortie["note"] = (
-                "Un tour travaillait déjà : votre message attend derrière lui et "
-                "partira à sa suite. Ce qui se joue en ce moment n'est pas le vôtre."
-            )
+            sortie["note"] = NOTE_EN_FILE
         if suivi is not None and suivi.fini:
             sortie["fini"] = True
             if suivi.texte:
