@@ -26,17 +26,26 @@
   <link rel="stylesheet" href="/css/variantes.css?v=20261220-coque" />
 </head>
 <body>
-  <div id="login" class="screen login hidden" aria-live="polite">
-    <div class="login-panel">
-      <p class="brand">Atelier</p>
-      <p class="tagline">Compte perso — clé owner du pod</p>
-      <form id="login-form">
-        <label class="sr-only" for="owner-key">Clé owner</label>
-        <input id="owner-key" name="key" type="password" autocomplete="off" placeholder="Clé propriétaire" required />
-        <button type="submit">Entrer</button>
+  <!-- La page de connexion du design system : une carte, la marque, une seule chose à saisir. -->
+  <div id="login" class="screen login hidden">
+    <main class="login-carte">
+      <div class="login-service">
+        <span class="marque" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <p>Atelier<small id="login-adresse"></small></p>
+      </div>
+      <h1>Ouvrir l’Atelier</h1>
+      <div id="login-message" class="login-message" role="alert" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>
+        <p id="login-error"></p>
+      </div>
+      <form id="login-form" novalidate>
+        <label for="owner-key">Clé du propriétaire</label>
+        <p id="login-aide" class="login-petit">Elle figure dans les notes d’installation du service. Depuis un terminal du pod : <code>cat ~/work/.secrets/atelier_owner_key</code></p>
+        <input id="owner-key" name="key" type="password" autocomplete="off" required aria-describedby="login-aide" />
+        <button type="submit" id="login-entrer">Entrer</button>
       </form>
-      <p id="login-error" class="error" hidden></p>
-    </div>
+      <p class="login-petit">La session reste ouverte sept jours sur cet appareil. La clé, elle, n’y est pas gardée.</p>
+    </main>
   </div>
 
   <div id="hub" class="screen hub hidden">

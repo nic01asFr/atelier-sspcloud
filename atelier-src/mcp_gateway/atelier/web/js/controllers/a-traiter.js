@@ -37,7 +37,7 @@ export function createATraiterActions(ctx) {
 
   const nonAutorise = (err) => {
     if (err?.status === 401) {
-      ctx.logout?.("Clé invalide");
+      ctx.logout?.("Session expirée : saisissez à nouveau la clé.");
       return true;
     }
     return false;

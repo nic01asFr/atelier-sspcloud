@@ -144,7 +144,7 @@ const panneau = (m, i) => tous(carte(m.corps, i)).find((n) => n.classList.contai
   boutonExact(panneau(m, 0), "Essayer cette étape").click();
   boutonExact(panneau(m, 0), "Lancer l’essai").click();
   await attendre();
-  egal(m.deconnexions, ["Clé invalide"], "une session refusée est remontée");
+  egal(m.deconnexions, ["Session expirée : saisissez à nouveau la clé."], "une session refusée est remontée");
 }
 
 bilan("compositeur-essai-ecran");

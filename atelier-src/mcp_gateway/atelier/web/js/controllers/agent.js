@@ -35,7 +35,7 @@ export function createAgentActions(ctx) {
     try {
       await fn();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
       render();
     }
@@ -490,7 +490,7 @@ export function createAgentActions(ctx) {
       S.setShellMode(state, "agent", "detail");
       render();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setAgentCreateBusy(state, false);
       S.setAgentCreateError(state, err.message || String(err));
       renderAgent();

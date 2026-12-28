@@ -61,7 +61,7 @@ export function createProfilsOutils(ctx) {
     try {
       await relire();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       page().indisponible = err.message || String(err);
     }
     // La table par defaut se lit avec les profils : meme page, memes outils.
@@ -84,7 +84,7 @@ export function createProfilsOutils(ctx) {
     } catch (err) {
       page().travail = "";
       if (err.status === 401) {
-        logout("Clé invalide");
+        logout("Session expirée : saisissez à nouveau la clé.");
         return false;
       }
       page().erreur = err.message || String(err);

@@ -72,8 +72,6 @@
   --bandeau-texte: var(--kit-alerte);
 
   /* Fonds */
-  --fond-login-1: var(--kit-accent-fond); /* dégradés de l'écran de connexion */
-  --fond-login-2: var(--kit-info-fond);
   --fond-degrade-fil: color-mix(in srgb, var(--kit-fond) 96%, var(--kit-texte));
   --cadre-app-fond: #ffffff; /* fond d'une création ouverte dans le panneau */
   --masque-opaque: #000000; /* partie opaque d'un masque (seul l'alpha compte) */

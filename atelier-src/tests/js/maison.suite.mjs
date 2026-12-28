@@ -125,6 +125,8 @@ const IGNORES = new Set([
   ".variante-table thead",
   ".plan-case", // un indicateur d'état, pas une cible
   ".marque i", // un carré de la marque, décoratif (aria-hidden), pas une cible
+  ".login-service .marque i", // la même marque, en plus grand, sur l'écran de connexion
+  ".login-message svg", // l'icône d'un message, décorative (aria-hidden)
   ".session-bar .shell-back span:not(.icone)", // le libellé du retour, masqué à l'œil sur téléphone, gardé pour le lecteur d'écran
 ]);
 const sousLaCible = [];
