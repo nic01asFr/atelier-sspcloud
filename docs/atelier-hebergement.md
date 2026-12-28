@@ -70,8 +70,9 @@ La même déclaration `artefact.json` sert aux deux ; seul l'endroit change.
 
 Passer de l'un à l'autre est une action de l'interface (« Héberger à part ») :
 l'Atelier produit la release (image générique Python/Node + code de la version
-+ volume), la déploie avec ses droits Kubernetes, et garde l'artefact dans son
-panneau. C'est aussi la réponse honnête à la limite actuelle : **dans le pod de
++ volume), un service à part la déploie, et l'artefact reste dans son
+panneau. (Corrigé le 28/12 : l'Atelier n'a **pas** de droits Kubernetes et ne doit
+pas en avoir, ses agents en hériteraient ; voir [`vision/diffusion.md`](vision/diffusion.md).) C'est aussi la réponse honnête à la limite actuelle : **dans le pod de
 l'Atelier, une application peut lire les fichiers du pod** ; tout ce qui doit
 être isolé, partagé ou public va en service dédié.
 
@@ -195,8 +196,7 @@ Reste, et se dit :
 
 Existe : artefacts page et service, superviseur, relais HTTP/WS/SSE, hôte des
 applications, outils `atelier_artefact_*`, secrets par référence, routines
-wikichat, compositions et outils de la passerelle, droits Kubernetes du
-namespace, première application complète (lecteur Grist).
+wikichat, compositions et outils de la passerelle, première application complète (lecteur Grist).
 
 Manque, par lots :
 

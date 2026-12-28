@@ -573,6 +573,11 @@ grisé.
 **Doc** : [`atelier-applications.md`](atelier-applications.md),
 [`atelier-hebergement.md`](atelier-hebergement.md).
 
+### 7.1 bis Partager une création avec d'autres
+
+**Pas branché.** La porte des partages est écrite et testée (`mcp_gateway/diffusion/porte.py`), rien ne l'installe encore :
+aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
+
 ### 7.2 Panneau
 
 **En service.**
