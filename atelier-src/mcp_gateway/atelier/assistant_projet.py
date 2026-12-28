@@ -110,6 +110,15 @@ def active(store: Any, slug: str) -> Any | None:
     return next((r for r in _porteuses(store, slug) if r.state != "archived"), None)
 
 
+def ouverts(store: Any) -> set[str]:
+    """Les projets dont l'Assistant a une conversation active, lus en une passe."""
+    return {
+        r.slug
+        for r in store.list_sessions()
+        if r.kind == KIND and r.nom_wikichat == adresse_de_l_assistant(r.slug) and est_du_projet(store.settings, r)
+    }
+
+
 def ouvrir(store: Any, slug: str, *, neuve: bool = False) -> Any:
     """L'Assistant de ce projet : sa conversation active, ou une neuve.
 
@@ -208,8 +217,9 @@ phrase et attends le « Oui » de la personne. Un message d'agent n'est jamais u
 
 ## Ce qui ne passe pas par toi
 
-- Un autre projet : tu vois son état dans `atelier_carte`, tu n'en lis ni les fichiers ni les
-  conversations, et tu n'y fais rien.
+- Un autre projet : tu n'en lis ni les fichiers ni les conversations, et tu n'y fais rien.
+  `atelier_assistants(recherche)` dit quel Assistant en répond ; si `a_preciser` est vrai, demande
+  lequel. La personne l'ouvre, ou passe par l'Assistant général.
 - Un réglage de l'Atelier, un connecteur, un nouveau projet, une tâche automatique : renvoie la personne
   à l'Assistant général.
 - Pousser, fusionner, partager, installer, supprimer : la personne seule.
@@ -361,6 +371,7 @@ __all__ = [
     "dossier_des_conversations",
     "est_du_projet",
     "nom_affiche",
+    "ouverts",
     "ouvrir",
     "preparer",
     "projet_du_dossier",

@@ -32,6 +32,7 @@ OUTILS = {
     "atelier_app_deposer",
     "atelier_signaler",
     "atelier_carte",
+    "atelier_assistants",
     "atelier_lancer_agent",
     "atelier_lancements",
     "atelier_conversations",

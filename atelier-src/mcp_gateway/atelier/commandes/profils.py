@@ -110,6 +110,7 @@ OUTILS_DE_L_ASSISTANT_DE_PROJET = (
     OUTILS_DU_PROFIL_CODE - {"atelier_artefact_creer", "atelier_demander_au_lanceur"}
 ) | {
     "atelier_carte",
+    "atelier_assistants",
     "atelier_lancer_agent",
     "atelier_lancements",
     "atelier_conversations",
@@ -161,7 +162,8 @@ INSTRUCTIONS_ASSISTANT_PROJET = (
     "leur écrire ; atelier_decider pour répondre à leurs demandes ; atelier_interrompre pour en arrêter un. "
     "atelier_lancer_agent rend d'abord un aperçu : rien ne part sans un « oui » clair de la personne. "
     "atelier_montrer ouvre une création dans le panneau ; atelier_rappel et atelier_fiche retrouvent les échanges passés. "
-    "Un réglage de l'Atelier, un connecteur, un nouveau projet ou un autre projet : renvoie la personne à l'Assistant général."
+    "Un réglage de l'Atelier, un connecteur, un nouveau projet : renvoie la personne à l'Assistant général. "
+    "Un autre projet : atelier_assistants dit quel Assistant en répond."
 )
 
 
@@ -493,7 +495,7 @@ def projet_de_la_conversation(store: Any, conversation: str | None, projet_annon
 class Cadre:
     """Ce qu'un outil de plus exige : quoi vérifier, quoi imposer, quoi retirer."""
 
-    objet: str = "projet"  # projet, conversation, demande ou carte
+    objet: str = "projet"  # projet, conversation, demande, carte ou repertoire
     retires: tuple[str, ...] = ()
     imposes: tuple[tuple[str, Any], ...] = ()
     pas_la_sienne: bool = False
@@ -501,6 +503,8 @@ class Cadre:
 
 CADRES: dict[str, Cadre] = {
     "atelier_carte": Cadre("carte"),
+    # De tous les projets, il ne lit que le nom et le résumé.
+    "atelier_assistants": Cadre("repertoire"),
     # Supervisé, toujours : il répond de ses agents. Le mode est celui du projet.
     "atelier_lancer_agent": Cadre(retires=("mode", "autonome", "supervise"), imposes=(("supervise", True),)),
     "atelier_lancements": Cadre(),
@@ -539,7 +543,7 @@ def _cadrer_pour_l_assistant_de_projet(
     for argument in cadre.retires:
         cadres.pop(argument, None)
     cadres.update(cadre.imposes)
-    if cadre.objet == "projet":
+    if cadre.objet in ("projet", "repertoire"):
         return cadres
     if cadre.objet == "carte":
         forme = cadres.get("forme")

@@ -174,6 +174,7 @@ def enregistrer(app: Any) -> Catalogue:
     from mcp_gateway.atelier.commandes.creations import inscrire_les_creations
     from mcp_gateway.atelier.commandes.carte import inscrire_la_carte
     from mcp_gateway.atelier.commandes.rappel import inscrire_la_memoire
+    from mcp_gateway.atelier.commandes.repertoire import inscrire_le_repertoire
     from mcp_gateway.atelier.commandes.proposer_changement import inscrire_proposer_changement
     from mcp_gateway.atelier.commandes.suivi_atelier import inscrire_le_suivi
     from mcp_gateway.atelier.commandes.signalements import inscrire_les_signalements
@@ -191,6 +192,7 @@ def enregistrer(app: Any) -> Catalogue:
     inscrire_l_appel_de_modele(app, catalogue)
     inscrire_les_creations(app, catalogue)
     inscrire_la_carte(app, catalogue)
+    inscrire_le_repertoire(app, catalogue)
     inscrire_la_memoire(app, catalogue)
     inscrire_proposer_changement(app, catalogue)
     inscrire_le_suivi(app, catalogue)
