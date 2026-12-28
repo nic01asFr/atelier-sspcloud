@@ -312,3 +312,20 @@ def test_un_raccourci_vers_son_projet_ne_le_lui_ferme_pas(settings: AtelierSetti
     rec = AP.ouvrir(store, "demo")
     permissions = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]
     assert not set(permissions["allow"]) & set(permissions["deny"])
+
+
+def test_les_cles_rangees_dans_son_projet_lui_sont_fermees(settings: AtelierSettings, store: SessionStore) -> None:
+    rec = AP.ouvrir(store, "demo")
+    permissions = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]
+    projet = settings.projects_dir / "demo"
+    for nom in (".env", ".env.*", "*.pem", "*.key", "*_token", "*_secret", "credentials*", "id_rsa*", ".secrets/**"):
+        assert _regle("Read", projet, f"/**/{nom}") in permissions["deny"], nom
+
+
+def test_il_n_ecrit_ni_consigne_ni_reglage(settings: AtelierSettings, store: SessionStore) -> None:
+    """En `bypassPermissions`, un `CLAUDE.md` posé plus haut parlerait à tous les Assistants."""
+    rec = AP.ouvrir(store, "demo")
+    deny = _json(Path(rec.cwd) / ".claude" / "settings.json")["permissions"]["deny"]
+    for outil in ("Edit", "Write"):
+        for nom in ("CLAUDE*.md", ".claude/**", ".mcp.json"):
+            assert _regle(outil, settings.work_dir, f"/**/{nom}") in deny, (outil, nom)

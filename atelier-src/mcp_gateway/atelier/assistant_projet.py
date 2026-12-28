@@ -191,6 +191,12 @@ DOSSIERS_FERMES = (
 )
 
 
+# Ce qui porte un secret dans un projet : les noms que `git_repos` ne laisse pas partir.
+CLES_DU_PROJET = (".env", ".env.*", "*.pem", "*.key", "*_token", "*_secret", "credentials*", "id_rsa*", ".secrets/**")
+# Ce que Claude Code lit comme une consigne ou un réglage, où que ce soit au-dessus d'une conversation.
+CONSIGNES_ET_REGLAGES = ("CLAUDE*.md", ".claude/**", ".mcp.json")
+
+
 def _sans_consigne(titre: str) -> str:
     """Un titre sur une ligne, sans ce que Claude Code lirait comme un import ou une mise en forme."""
     return " ".join("".join(" " if c in "@`<>#*" else c for c in titre).split())[:120]
@@ -315,6 +321,7 @@ def reglages(settings: Any, slug: str) -> dict[str, Any]:
     ]
     lecture = [
         *[_regle("Read", d) for d in fermes],
+        *[_regle("Read", projet, f"/**/{nom}") for nom in CLES_DU_PROJET],
         # Les conversations d'ailleurs, telles que le CLI les garde. Pas tout le
         # dossier : il y range aussi les sorties longues de la sienne.
         *[_regle_des_transcrits(d) for d in autres],
@@ -330,7 +337,7 @@ def reglages(settings: Any, slug: str) -> dict[str, Any]:
         for outil in ("Edit", "Write")
         for regle in (
             *[_regle(outil, d) for d in (projet, *fermes, ici / "sessions")],
-            _regle(outil, ici / "CLAUDE.md", ""),
+            *[_regle(outil, travail, f"/**/{nom}") for nom in CONSIGNES_ET_REGLAGES],
             f"{outil}(~/.claude/**)",
             f"{outil}(~/.claude.json)",
         )
