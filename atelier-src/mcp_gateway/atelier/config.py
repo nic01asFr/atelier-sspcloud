@@ -83,6 +83,9 @@ def _default_work() -> Path:
     return Path(os.environ.get("ATELIER_WORK", os.environ.get("HOME", "/home/onyxia") + "/work"))
 
 
+CONNECTEURS_D_UN_ASSISTANT_DE_PROJET = ("webtools",)
+
+
 class AtelierSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ATELIER_", extra="ignore")
 
@@ -189,6 +192,8 @@ class AtelierSettings(BaseSettings):
     effort: str = ""
     default_model: str = ""  # vide = laisser le CLI / settings décider
     default_slug: str = "default"
+    # Les connecteurs que l'Assistant d'un projet reçoit en plus de ceux réservés aux Assistants.
+    assistant_projet_connecteurs: tuple[str, ...] = CONNECTEURS_D_UN_ASSISTANT_DE_PROJET
     # Repo mémoire user (assistant Wikichat) — slug canonique
     assistant_slug: str = "wikichat-memory"
     anthropic_base_url: str = "https://llm.lab.sspcloud.fr/api"

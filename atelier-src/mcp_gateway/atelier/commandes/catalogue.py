@@ -303,6 +303,21 @@ class Catalogue:
     def restreint(self) -> bool:
         return profils.est_restreint()
 
+    def connecteur_admis(self, entree: Any) -> bool:
+        """Les connecteurs que l'Assistant d'un projet reçoit directement ; aucun autre profil restreint n'en a ici.
+
+        Ceux réservés aux Assistants (leur garde décide ensuite), et ceux du
+        réglage `assistant_projet_connecteurs`.
+        """
+        if profils.profil_courant() != profils.PROFIL_ASSISTANT_PROJET:
+            return False
+        from mcp_gateway.atelier.config import CONNECTEURS_D_UN_ASSISTANT_DE_PROJET
+        from mcp_gateway.atelier.reserve_assistant import est_reserve
+
+        reglages = getattr(getattr(self.outils, "store", None), "settings", None)
+        choisis = getattr(reglages, "assistant_projet_connecteurs", CONNECTEURS_D_UN_ASSISTANT_DE_PROJET)
+        return est_reserve(entree.config) or str(entree.prefix).lower() in {c.lower() for c in choisis}
+
     @staticmethod
     def message_hors_profil(nom: str) -> str:
         return profils.message_hors_profil(nom)
