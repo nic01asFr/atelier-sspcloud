@@ -16,6 +16,11 @@
   à un connecteur un secret **désigné par son nom** : un fichier du dossier des
   secrets, lu par le serveur. Aucune valeur ne passe jamais par un argument.
 
+Un connecteur peut être **réservé aux sessions Assistant**
+(`reserve_assistant`, voir `atelier/reserve_assistant.py`) : aucun projet ne le
+reçoit. Un modèle peut le demander en l'ajoutant ; lever la réservation, ou
+réserver un connecteur existant, revient à la personne.
+
 Un connecteur ajouté par commande ne porte aucun secret : un en-tête ou une
 variable qui s'annonce comme tel, une référence `${…}` ou une adresse qui
 porte un jeton sont refusés, avec le chemin à suivre.
@@ -44,6 +49,7 @@ from mcp_gateway.atelier.commandes.modele import (
     Effet,
     Refus,
 )
+from mcp_gateway.atelier.reserve_assistant import avec_reserve, est_reserve
 
 log = logging.getLogger("atelier.commandes")
 
@@ -64,6 +70,9 @@ _CHAMP_SECRET = re.compile(r"^(headers|env)\.([A-Za-z0-9_.-]{1,64})$")
 # La clé de l'Atelier dans une entrée du pool : ses vues relayées (`apps/bureaux.py`,
 # équipe B). Posée par la personne seule, jamais rendue à un modèle.
 CLE_ATELIER = "atelier"
+
+# L'argument qui réserve un connecteur aux sessions Assistant.
+RESERVER = "reserve_assistant"
 
 
 def sans_cle_atelier(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -342,20 +351,39 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         finally:
             conn.close()
 
+    def reservable(nom: str, cfg: dict[str, Any]) -> None:
+        if "url" not in cfg:
+            raise Refus(
+                f"{nom} est un serveur local, que chaque agent lance pour lui : réservé, il ne servirait plus à personne. "
+                "Seul un service distant se réserve aux sessions Assistant."
+            )
+
+    def projets_du_connecteur(args: dict[str, Any], *, reserve: bool) -> list[str]:
+        projets = liste_de_noms(args, "projets") or []
+        if reserve and projets:
+            raise Refus(f"{RESERVER} : aucun projet ne reçoit un connecteur réservé aux sessions Assistant ; retirez projets")
+        for slug in projets:
+            projet_existant(slug)
+        return projets
+
     def apercu_ajouter(ctx: Contexte, args: dict[str, Any]) -> dict[str, Any]:
         nom = nom_valide(args)
         if booleen(args, "reprendre"):
             reprise_possible(nom, args)
             return {"connecteur": nom, "effet": "remis en service tel qu'il était avant son retrait"}
         cfg = declaration(ctx, args)
-        projets = liste_de_noms(args, "projets") or []
-        for slug in projets:
-            projet_existant(slug)
+        reserve = booleen(args, RESERVER)
+        if reserve:
+            reservable(nom, cfg)
+        projets = projets_du_connecteur(args, reserve=reserve)
         return {
             "connecteur": nom,
             "declaration": sans_cle_atelier(cfg),
             "effet": (
-                "ajouté au pool : tout projet qui hérite du pool le reçoit"
+                "ajouté au pool, réservé aux sessions Assistant : elles s'en servent chacune leur tour, "
+                "aucun projet ni agent ne le reçoit"
+                if reserve
+                else "ajouté au pool : tout projet qui hérite du pool le reçoit"
                 + (f", et il est choisi pour {', '.join(projets)}" if projets else "")
             ),
             "secrets": "aucun ; s'il en faut un, la personne l'accorde par son nom",
@@ -366,7 +394,10 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         if booleen(args, "reprendre"):
             return await reprendre(ctx, nom, args)
         cfg = declaration(ctx, args)
-        projets = liste_de_noms(args, "projets") or []
+        reserve = booleen(args, RESERVER)
+        if reserve:
+            reservable(nom, cfg)
+        projets = projets_du_connecteur(args, reserve=reserve)
         chemins = [projet_existant(slug) for slug in projets]
         conn = ouvrir()
         try:
@@ -376,7 +407,10 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
 
             IntegratedMcpStore(conn).upsert(
                 nom,
-                {**cfg, "enabled": True, "_metadata": {"name": nom, _MARQUE: {"ajoute_par": ctx.acteur, "le": maintenant()}}},
+                avec_reserve(
+                    {**cfg, "enabled": True, "_metadata": {"name": nom, _MARQUE: {"ajoute_par": ctx.acteur, "le": maintenant()}}},
+                    reserve,
+                ),
             )
         except ValueError as exc:
             raise Refus(f"déclaration refusée : {exc}") from None
@@ -393,12 +427,13 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
             objet_id=nom,
             titre="Connecteur ajouté",
             resume=f"{nom} est dans le pool"
+            + (", réservé aux sessions Assistant" if reserve else "")
             + (f", choisi pour {', '.join(projets)}" if projets else "")
             + (" ; ses vues attendent la personne dans « À valider »" if proposition else ""),
             voir="/?vue=connecteurs",
             preuve={"pool": {"present": True, "actif": True}, "sonde": sonde, "synchro": synchro, "projets": choisis},
             avant=None,
-            apres={"connecteur": nom, "declaration": sans_cle_atelier(cfg), "projets": projets},
+            apres={"connecteur": nom, "declaration": sans_cle_atelier(cfg), "projets": projets, RESERVER: reserve},
             inverse_arguments={"nom": nom},
         )
 
@@ -460,6 +495,10 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                     "env": {"type": "object", "description": "Variables non secrètes."},
                     "projets": {"type": "array", "items": {"type": "string"}},
                     "reprendre": {"type": "boolean", "description": "Remet en service un connecteur retiré."},
+                    RESERVER: {
+                        "type": "boolean",
+                        "description": "Réservé aux sessions Assistant, une à la fois ; aucun projet ne le reçoit. Seule la personne le rouvre.",
+                    },
                     "atelier": {
                         "type": "object",
                         "description": "Vues relayées (bureaux) : la personne seule ; refusé à un modèle.",
@@ -597,6 +636,13 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
             except Exception as exc:  # noqa: BLE001
                 raise Refus(f"catalogue des connecteurs illisible : {exc}") from None
             voulus = [n for n in (noms or []) if n != "atelier"]
+            conn = ouvrir()
+            try:
+                fermes = [n for n in voulus if (e := entree(conn, n)) is not None and est_reserve(e.config)]
+            finally:
+                conn.close()
+            if fermes:
+                raise Refus(f"{', '.join(fermes)} : réservé aux sessions Assistant, aucun projet ne le reçoit")
             inconnus = [n for n in voulus if n not in connus]
             if inconnus:
                 raise Refus(
@@ -662,16 +708,19 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
 
         Réservée à la personne : changer l'adresse d'un connecteur qui porte un secret l'enverrait à un autre hôte.
         """
+        from mcp_gateway.atelier.mcp_secrets import secrets_en_clair
         from mcp_gateway.registry import update_registry_server_config
 
         nom = nom_valide(args)
-        autres = set(args) - {"nom", "url", "transport", CLE_ATELIER}
+        autres = set(args) - {"nom", "url", "transport", CLE_ATELIER, RESERVER}
         if autres:
-            raise Refus(f"modifier : seulement l'adresse (url), le transport et la clé atelier ; pas {sorted(autres)}")
+            raise Refus(f"modifier : seulement l'adresse (url), le transport, la clé atelier et {RESERVER} ; pas {sorted(autres)}")
         change_adresse = bool(texte(args, "url", maximum=500) or texte(args, "transport", maximum=10))
         change_atelier = CLE_ATELIER in args
-        if not change_adresse and not change_atelier:
-            raise Refus("modifier : donnez l'adresse (url), le transport ou la clé atelier à changer")
+        change_reserve = RESERVER in args
+        reserve = booleen(args, RESERVER)
+        if not change_adresse and not change_atelier and not change_reserve:
+            raise Refus(f"modifier : donnez l'adresse (url), le transport, la clé atelier ou {RESERVER} à changer")
         nouvelle_cle = cle_atelier_valide(nom, args.get(CLE_ATELIER)) if change_atelier else None
         conn = ouvrir()
         try:
@@ -700,30 +749,48 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                     nouveau.pop(CLE_ATELIER, None)
                 else:
                     nouveau[CLE_ATELIER] = nouvelle_cle
+            if change_reserve and reserve != est_reserve(cfg):
+                if reserve:
+                    reservable(nom, cfg)
+                avant[RESERVER], apres[RESERVER] = not reserve, reserve
+                nouveau = avec_reserve(nouveau, reserve)
             if not apres:
                 raise Refus(f"{nom} a déjà cette déclaration : rien à modifier")
             update_registry_server_config(conn, nom, nouveau)
             accords = ((cfg.get("_metadata") or {}).get(_MARQUE) or {}).get("accords") or {}
         finally:
             conn.close()
+        avertissements = []
+        # Un secret accordé, ou saisi à la main dans la fiche : les deux ont été distribués.
+        if RESERVER in apres and (accords or secrets_en_clair(cfg)):
+            avertissements.append(
+                f"Avant d'être réservé, {nom} a été distribué : des agents ont pu lire son secret. Changez-le, puis renouvelez-le ici."
+                if reserve
+                else f"{nom} n'est plus réservé : les agents des projets qui héritent du pool peuvent lire son secret."
+            )
         if "url" not in apres:
             synchro = synchroniser()
+            faits = []
+            if RESERVER in apres:
+                faits.append("réservé aux sessions Assistant" if reserve else "ouvert aux agents des projets")
+            if CLE_ATELIER in apres:
+                faits.append("déclaration de l'Atelier mise à jour (vues, projets)")
             return Effet(
-                charge={"connecteur": nom, "avant": avant, "apres": apres},
+                charge={"connecteur": nom, "avant": avant, "apres": apres, **({"avertissement": " ".join(avertissements)} if avertissements else {})},
                 objet_id=nom,
                 titre="Connecteur modifié",
-                resume=f"{nom} : déclaration de l'Atelier mise à jour (vues, projets)",
+                resume=f"{nom} : " + ", ".join(faits),
                 voir="/?vue=connecteurs",
                 preuve={"synchro": synchro},
                 avant=avant,
                 apres=apres,
             )
         hote_change = urlsplit(avant["url"]).netloc != urlsplit(apres["url"]).netloc
-        avertissement = (
-            f"L'hôte change : les secrets accordés à {nom} ({', '.join(sorted(accords))}) seront envoyés à {urlsplit(apres['url']).netloc}."
-            if accords and hote_change
-            else ""
-        )
+        if accords and hote_change:
+            avertissements.append(
+                f"L'hôte change : les secrets accordés à {nom} ({', '.join(sorted(accords))}) seront envoyés à {urlsplit(apres['url']).netloc}."
+            )
+        avertissement = " ".join(avertissements)
         synchro = synchroniser()
         sonde = await sonder(nom)
         return Effet(
@@ -802,7 +869,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
 
     app.state.renouveler_les_secrets = renouveler  # appelé aussi quand la personne renouvelle son jeton GitHub (Réglages)
 
-    def renouveler_commande(ctx: Contexte, args: dict[str, Any]) -> Effet:
+    async def renouveler_commande(ctx: Contexte, args: dict[str, Any]) -> Effet:
         nom = texte(args, "nom", maximum=64) or None
         if nom:
             conn = ouvrir()
@@ -815,6 +882,9 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         if not rendu:
             raise Refus(f"{nom} n'a reçu aucun secret : rien à renouveler." if nom else "Aucun connecteur n'a reçu de secret : rien à renouveler.")
         faits = sorted({r["connecteur"] for r in rendu if r["etat"] == "renouvele"})
+        # La passerelle garde les en-têtes de sa dernière connexion : on la reconnecte avec la nouvelle valeur.
+        for connecteur in faits:
+            await sonder(connecteur)
         illisibles = [r for r in rendu if r["etat"] == "illisible"]
         resume = (
             f"{len(faits)} connecteur(s) renouvelé(s) : {', '.join(faits)}" if faits else "Les secrets accordés n'ont pas changé : rien à renouveler"
@@ -834,7 +904,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
 
     # ── Accorder un secret (la personne seule) ──────────────────────────
 
-    def accorder(ctx: Contexte, args: dict[str, Any]) -> Effet:
+    async def accorder(ctx: Contexte, args: dict[str, Any]) -> Effet:
         from mcp_gateway.atelier.apps.secrets import SecretIllisible, lire_secret, reference_valide
         from mcp_gateway.registry import update_registry_server_config
 
@@ -878,13 +948,17 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
         finally:
             conn.close()
         synchro = synchroniser()
+        # Sans cela la passerelle garderait sa connexion d'avant, sans le secret : un
+        # connecteur réservé, qu'on n'atteint que par elle, resterait refusé.
+        # Un service bavard peut répéter le jeton dans son refus : il n'entre ni dans la réponse ni au journal.
+        sonde = {c: v.replace(valeur, "[secret]") if isinstance(v, str) else v for c, v in (await sonder(nom)).items()}
         return Effet(
-            charge={"connecteur": nom, "champ": champ, "secret": reference},
+            charge={"connecteur": nom, "champ": champ, "secret": reference, "sonde": sonde},
             objet_id=nom,
             titre="Secret accordé",
             resume=f"{nom} reçoit le secret « {reference} » dans {champ} ; les projets n'en voient qu'une référence",
             voir="/?vue=connecteurs",
-            preuve={"champ": champ, "secret": reference, "synchro": synchro},
+            preuve={"champ": champ, "secret": reference, "synchro": synchro, "sonde": sonde},
             avant=None,
             apres={"champ": champ, "secret": reference},
         )
@@ -952,6 +1026,7 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                 "jamais par un modèle : changer l'adresse d'un connecteur qui porte un secret l'enverrait à un autre hôte",
                 "l'adresse et le transport d'un service distant, et la clé atelier ; les secrets restent à « Accorder un secret »",
                 "la clé atelier est validée comme l'Atelier la lira (vues, projets) ; null la retire",
+                f"{RESERVER} : le réserve aux sessions Assistant, ou le rouvre aux agents des projets",
                 "l'ancienne et la nouvelle adresse sont au journal ; un changement d'hôte avec secret accordé est signalé",
                 "de la clé atelier, le journal ne garde que des comptes, jamais une adresse interne",
             ],
@@ -966,6 +1041,10 @@ def inscrire_les_connecteurs(app: Any, catalogue: Catalogue) -> None:
                     "atelier": {
                         "type": ["object", "null"],
                         "description": "La clé atelier entière (vues, projets) ; null la retire.",
+                    },
+                    RESERVER: {
+                        "type": "boolean",
+                        "description": "Vrai : réservé aux sessions Assistant, une à la fois. Faux : ouvert aux agents des projets.",
                     },
                 },
                 "required": ["nom"],

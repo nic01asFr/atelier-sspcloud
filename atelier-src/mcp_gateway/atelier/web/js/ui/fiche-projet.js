@@ -13,6 +13,7 @@
 
 import { LIBELLES_D_ETAT } from "../views/applications.js";
 import { resumeDeLAgent } from "./agents-du-projet.js";
+import { NOM_DE_LA_LIGNE } from "./assistant-du-projet.js";
 import { icone } from "./icones.js";
 
 /** Les modes de permission, comme le compositeur les nomme. */
@@ -258,7 +259,7 @@ function sectionDesCreations(doc, creations) {
  * @param {{ mode?: string, effectif?: string, source?: string } | null} p.mode
  * @param {{ connecteurs: object[], heriteDuPool: boolean } | null} p.connecteurs
  * @param {{ nom: string, titre?: string, etat?: string, mode?: string, ouvrir?: string }[] | null} p.creations
- * @param {{ nouvelle: () => void, services: () => void, choisirProfil?: (id: string) => void }} p.actions
+ * @param {{ nouvelle: () => void, ouvrirAssistant?: () => void, services: () => void, choisirProfil?: (id: string) => void }} p.actions
  * @param {{ disponibles: { id: string, label?: string }[], choisis: string[], erreur?: string } | null} [p.profils]
  * @param {{ gabarit?: string, depot: [string, string][] | null, structure: [string, string][] | null, bureaux: { titre: string, connecteur: string, marques: string[] }[] | null, liens: { projet: string, mot: string }[] | null, alertes?: number, aValider?: number } | null} [p.details]
  *   ce que la carte, le dépôt et le catalogue disent du projet ; `null` d'une lecture = « Non lu », et sans `details` seules la configuration et les créations se montrent
@@ -301,7 +302,15 @@ export function construireFiche({ projet, mode, connecteurs, creations, actions,
   const nouvelle = el(doc, "button", "primary fiche-nouvelle", "Nouvelle conversation");
   nouvelle.type = "button";
   nouvelle.addEventListener("click", () => actions.nouvelle());
-  tete.appendChild(nouvelle);
+  const gestes = el(doc, "div", "fiche-gestes");
+  if (actions.ouvrirAssistant && !projet.archived) {
+    const assistant = el(doc, "button", "ghost fiche-assistant", NOM_DE_LA_LIGNE);
+    assistant.type = "button";
+    assistant.addEventListener("click", () => actions.ouvrirAssistant());
+    gestes.appendChild(assistant);
+  }
+  gestes.appendChild(nouvelle);
+  tete.appendChild(gestes);
   racine.appendChild(tete);
 
   // ── Ce que le projet a produit, en tête ──

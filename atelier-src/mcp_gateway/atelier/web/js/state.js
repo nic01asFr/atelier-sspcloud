@@ -64,8 +64,12 @@ export function createState() {
     espace: "projets",
     slug: "",
     sessionId: null,
+    // Le répertoire des Assistants : ce qu'on y cherche, et ce qu'il a répondu (`null` : rien de cherché).
+    repertoire: { texte: "", enCours: false, fiches: null, erreur: "", avertissement: "" },
     projects: [],
     sessions: [],
+    /** La fiche lue à l'ouverture : elle complète la liste quand la conversation est rangée. */
+    sessionLue: null,
     expandedSlugs: new Set(loadExpandedSlugs()),
     messages: [],
     // La conversation dont le fil est en cours de lecture : le fil montre un
@@ -347,8 +351,70 @@ export function isCodeSession(session, state) {
 
 export function codeSessions(state) {
   return state.sessions.filter(
-    (s) => isCodeSession(s, state) && (state.montrerArchives || s.state !== "archived")
+    (s) =>
+      isCodeSession(s, state) &&
+      (state.montrerArchives || s.state !== "archived") &&
+      // L'Assistant du projet a sa propre ligne ; ses conversations rangées se retrouvent avec les autres.
+      !(estDUnAssistantDeProjet(s) && s.state !== "archived")
   );
+}
+
+// ── L'Assistant d'un projet (`assistant_projet.py`) ─────────────────────────
+
+export function estDUnAssistantDeProjet(session) {
+  return session?.kind === "assistant_projet";
+}
+
+/** Les Assistants de projet ouverts : une conversation active par projet, au plus. */
+export function assistantsDeProjet(state) {
+  return (state.sessions || []).filter((s) => estDUnAssistantDeProjet(s) && s.state !== "archived");
+}
+
+/** La conversation active de l'Assistant de ce projet, ou `null` s'il n'est pas ouvert. */
+export function assistantDuProjet(state, slug) {
+  return assistantsDeProjet(state).find((s) => s.slug === slug) || null;
+}
+
+/** « Assistant Reconstitution » : le nom qui se lit et se dit, d'après le titre du projet. */
+export function nomDeLAssistantDuProjet(state, slug) {
+  const projet = (state.projects || []).find((p) => p.slug === slug);
+  return `Assistant ${projet?.title || slug}`;
+}
+
+const sansAccents = (texte) =>
+  String(texte || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+
+/** Les projets non rangés dont le nom contient ce texte, sans tenir compte des accents ; cinq au plus. */
+export function projetsParLeNom(state, texte) {
+  const cherche = sansAccents(texte).trim();
+  if (!cherche) return [];
+  return codeProjects(state)
+    .filter((p) => !p.archived && sansAccents(p.title || p.slug).includes(cherche))
+    .slice(0, 5);
+}
+
+/** Sa conversation, si c'est elle qu'on regarde. */
+export function assistantDeProjetOuvert(state) {
+  if (state.view !== "code" || !state.sessionId) return null;
+  const s = (state.sessions || []).find((x) => x.session_id === state.sessionId);
+  return estDUnAssistantDeProjet(s) ? s : null;
+}
+
+/** C'est un Assistant qui parle dans le fil affiché : le général, ou celui d'un projet. */
+export function parleALAssistant(state) {
+  return estAssistant(state) || !!assistantDeProjetOuvert(state);
+}
+
+/**
+ * La vue où montrer cette conversation. Celle d'un Assistant de projet s'ouvre là d'où on la demande :
+ * son projet, ou la vue Assistant. Changer de colonne au passage ferait perdre la liste qu'on lisait.
+ */
+export function espaceDeLaConversation(state, session) {
+  if (estDUnAssistantDeProjet(session)) return estAssistant(state) ? "assistant" : "code";
+  return isCodeSession(session, state) ? "code" : "assistant";
 }
 
 /** Montrer, ou non, ce qui a été rangé — projets comme conversations. */
@@ -360,8 +426,22 @@ export function setProjects(state, projects) {
   state.projects = projects || [];
 }
 
+/**
+ * La liste du service, plus la conversation ouverte si elle n'y est pas : rangée, elle n'est pas rendue, et
+ * l'écran ne saurait plus à qui il parle. Les colonnes l'écartent d'elles-mêmes, parce qu'elle est dite rangée.
+ */
 export function setSessions(state, sessions) {
-  state.sessions = accorderLaFiche(state, sessions || []);
+  const liste = sessions || [];
+  const lue = state.sessionLue;
+  const manque = lue && lue.session_id === state.sessionId && !liste.some((s) => s.session_id === lue.session_id);
+  state.sessions = accorderLaFiche(state, manque ? [...liste, { ...lue, state: "archived" }] : liste);
+}
+
+/** La fiche de la conversation qu'on vient d'ouvrir, telle que le service l'a rendue. */
+export function garderLaConversationLue(state, rec) {
+  state.sessionLue = rec || null;
+  const connue = (state.sessions || []).some((s) => s.session_id === rec?.session_id);
+  if (rec && !connue) state.sessions = accorderLaFiche(state, [...(state.sessions || []), rec]);
 }
 
 export function setMcpServers(state, servers) {

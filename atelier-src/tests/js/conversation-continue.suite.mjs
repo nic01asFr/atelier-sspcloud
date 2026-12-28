@@ -366,4 +366,21 @@ const forme = (state) =>
   egal(flux.blocs, [], "la réponse précédente n’est pas reprise par erreur");
 }
 
+// ── Une conversation rangée, ouverte par son adresse ───────────────────────
+
+{
+  const { state, actions } = ecran();
+  const rangee = { session_id: "R", slug: "p", kind: "assistant_projet", state: "archived" };
+  service["GET /R"] = () => rangee;
+  await actions.selectSession("R");
+  await repos();
+  verifier(!!S.assistantDeProjetOuvert(state), "la liste ne la donne pas, l’écran sait quand même que c’est un Assistant");
+  egal(S.sessionsForSlug(state, "p").map((s) => s.session_id), ["A", "B"], "et elle reste absente de la colonne");
+  await actions.selectSession("A");
+  await repos();
+  egal(state.sessions.map((s) => s.session_id), ["A", "B"], "une fois quittée, elle n’est plus gardée");
+  S.setSessions(state, [{ session_id: "B", slug: "p", kind: "code", state: "idle" }]);
+  egal(S.sessionsForSlug(state, "p").map((s) => s.session_id), ["B"], "rangée depuis un autre écran, la conversation ouverte quitte la colonne");
+}
+
 bilan("conversation-continue");

@@ -131,6 +131,18 @@ def test_la_consigne_forte_et_le_mode_d_emploi_des_meta_outils(reglages: Atelier
     assert "« refusé »" in consignes and "en attente de votre" in consignes
 
 
+def test_passer_un_assistant_c_est_montrer_son_bouton() -> None:
+    ligne = next(x for x in A.texte_des_outils().splitlines() if "atelier_assistants" in x)
+    assert "« Ouvrir »" in ligne and "si `a_preciser`, demande lequel" in ligne
+
+
+def test_la_consigne_demande_un_oui_clair() -> None:
+    """La même règle que le serveur (`accord_ecrit.py`) : sinon l'Assistant repasse un jeton refusé."""
+    confier = A.texte_des_outils()
+    assert "un « oui » clair" in confier and "une carte à la fois" in confier and "« oui les deux »" in confier
+    assert "l'aperçu de celui-là seul" in confier
+
+
 def test_chaque_commande_citee_existe_et_est_permise_a_l_assistant(reglages: AtelierSettings) -> None:
     """Le mode d'emploi ne cite pas une commande que le serveur refuserait à l'Assistant."""
     with _client(reglages) as client:

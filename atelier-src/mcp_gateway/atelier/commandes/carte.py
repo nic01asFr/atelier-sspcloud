@@ -51,6 +51,7 @@ ACTEUR_INTERNE = "atelier:carte"
 
 def sources_de_l_atelier(app: Any, catalogue: Catalogue) -> Sources:
     """Les lecteurs de la carte, branchés sur ce que l'Atelier tient déjà."""
+    from mcp_gateway.atelier.commandes.profils import PROFIL_APPELANT
     from mcp_gateway.atelier.wikichat_pilote_proxy import wikichat_http_origin
 
     settings = app.state.settings
@@ -58,9 +59,15 @@ def sources_de_l_atelier(app: Any, catalogue: Catalogue) -> Sources:
 
     async def a_valider() -> Any:
         # La file et le pilote de wikichat, lus par la commande qui les lit déjà.
-        reponse = await catalogue.executer(
-            "atelier_a_valider", {"statut": "en_attente"}, Contexte(acteur=ACTEUR_INTERNE, origine=ORIGINE_CLE)
-        )
+        # C'est l'Atelier qui lit, pas l'agent qui a demandé la carte : calculée sous un
+        # profil restreint, elle perdrait la file, et resterait ainsi en cache pour l'écran.
+        jeton = PROFIL_APPELANT.set("")
+        try:
+            reponse = await catalogue.executer(
+                "atelier_a_valider", {"statut": "en_attente"}, Contexte(acteur=ACTEUR_INTERNE, origine=ORIGINE_CLE)
+            )
+        finally:
+            PROFIL_APPELANT.reset(jeton)
         if reponse.statut != FAIT:
             raise ValueError(f"atelier_a_valider : {reponse.statut}")
         return reponse.charge

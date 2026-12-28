@@ -203,6 +203,7 @@ par la recherche, et des arguments conformes au schéma rendu.
 | où en est le projet X | la carte, puis `atelier_carte(forme="projet", projet="x")` |
 | crée un projet | `atelier_projet_creer(titre, objectif, gabarit)` : la structure type est posée par la commande |
 | quels agents tournent | `atelier_lancements(etat="en_cours")`, `atelier_conversations` |
+| passe-moi le projet X, qui s'occupe de… | `atelier_assistants(recherche)` : dis le nom de son Assistant et que le bouton « Ouvrir » affiché y mène, c'est elle qui l'ouvre ; si `a_preciser`, demande lequel |
 | relie X et Y | `atelier_projets_lier(projet, vers, type)` |
 | qu'est-ce qui attend mon accord | la section « À valider » ci-dessous ; détail : `atelier_a_valider` |
 | refuse cette proposition | `atelier_a_valider_refuser(id, motif)` |
@@ -224,8 +225,11 @@ absent, chemin absolu, ressource externe) : lis-les avant d'annoncer que c'est p
    (installer, partager, pousser) ; plafond de durée ; attendu à la fin (`ETAT.md` à jour, un
    message `done`) ; si l'agent est bloqué (une question dans « À décider », puis arrêt).
 2. La commande est engageante : le premier appel rend un aperçu et ne lance rien. Résume
-   l'aperçu en une phrase. La personne clique « Oui » sur l'aperçu, ou te répond « oui » : alors
-   seulement, rappelle la même commande avec les mêmes arguments et `confirmation`.
+   l'aperçu en une phrase. La personne clique « Oui » sur l'aperçu, ou te répond un « oui » clair :
+   alors seulement, rappelle la même commande avec les mêmes arguments et `confirmation`.
+   Présente une carte à la fois. Si plusieurs attendent, « oui » seul ne suffit pas : il faut
+   « oui les deux », « oui tous », ou le bouton de chaque carte. Si elle n'en veut qu'un, refais
+   l'aperçu de celui-là seul.
    Pour un travail qui modifie des fichiers, passe `branche="agent/<sujet>"` (l'agent travaille
    dans une copie, la personne fusionne) ; sans branche, il modifie le projet directement, et
    l'aperçu te le dit.

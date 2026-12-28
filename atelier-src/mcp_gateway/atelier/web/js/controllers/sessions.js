@@ -24,7 +24,7 @@ export function createSessionActions(ctx) {
   function placer(rec, sessionId) {
     // Une conversation de l'Assistant s'ouvre dans son fil, celle d'un
     // projet dans le sien : même écran, espace différent.
-    S.setView(state, S.isCodeSession(rec, state) ? "code" : "assistant");
+    S.setView(state, S.espaceDeLaConversation(state, rec));
     S.setSlug(state, rec.slug);
     S.ensureExpanded(state, rec.slug);
     S.setSessionId(state, sessionId);
@@ -60,6 +60,7 @@ export function createSessionActions(ctx) {
       ]);
       if (!aJour()) return;
       placer(rec, sessionId);
+      S.garderLaConversationLue(state, rec);
       S.poserLeFil(state, sessionId, fil);
       S.setChargementFil(state, null);
       writeQuery();

@@ -8478,6 +8478,20 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   color: var(--texte-1);
 }
 
+/* ── Connecteur réservé aux Assistants : sa pastille, entière, à côté de celle de l'état ── */
+.agent-card-meta:has(> .mcp-badge) {
+  flex-wrap: wrap;
+}
+
+.agent-card .agent-card-meta .mcp-badge {
+  max-width: 100%;
+  flex: none;
+}
+
+.agent-detail-head .mcp-badge + .mcp-badge {
+  margin-left: 0.35rem;
+}
+
 /* ── La fiche d'un connecteur : onglets Accès et Réglages ─────────────── */
 .fiche-acces-noms {
   display: flex;
@@ -8760,4 +8774,102 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   .agent-title {
     min-height: var(--cible);
   }
+}
+
+/* ── L'Assistant d'un projet ───────────────────────────────────────────────
+   En tête de son projet, dans la vue Assistant et dans la carte qui y mène : une
+   ligne de conversation comme les autres, reconnue à son icône. */
+.ligne-assistant-icone {
+  flex: none;
+  color: var(--accent);
+}
+
+/* L'icône est plus large qu'une pastille : ce qui est dessous s'aligne sur le nom. */
+.session-list .ligne-assistant .meta,
+.session-row .ligne-assistant-resume {
+  padding-left: calc(var(--t-m) + 0.4rem);
+}
+
+.ligne-assistant .status-dot {
+  margin-left: auto;
+}
+
+.liste-assistant {
+  margin-bottom: 0;
+}
+
+.session-row .ligne-assistant-resume {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--texte-2);
+  font-size: var(--t-s);
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Sans connecteur à choisir, l'emplacement du bouton se referme avec lui. */
+.composer-mcp-anchor:has(> #btn-composer-mcp[hidden]) {
+  display: none;
+}
+
+.assistant-recherche {
+  width: 100%;
+  min-height: var(--cible);
+  margin-bottom: var(--esp-2);
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--bordure-champ);
+  border-radius: var(--rayon-2);
+  background: var(--surface-2);
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--t-m);
+}
+
+/* La colonne coupe ce qui dépasse : l'anneau se pose à l'intérieur. */
+.assistant-recherche:focus-visible {
+  outline-offset: -2px;
+}
+
+.fiche-gestes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.fiche-assistant {
+  min-height: var(--cible);
+  padding: 0 var(--esp-4);
+  border: 1px solid var(--bordure-champ);
+  color: var(--texte-1);
+}
+
+.carte-assistant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2) var(--esp-3);
+}
+
+.carte-assistant + .carte-assistant {
+  margin-top: var(--esp-2);
+  padding-top: var(--esp-2);
+  border-top: 1px solid var(--line);
+}
+
+.msg-carte .carte-assistants-question {
+  margin: 0 0 var(--esp-2);
+  color: var(--texte-2);
+}
+
+.carte-assistant-texte {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.carte-assistant .btn-sm {
+  min-height: var(--cible);
 }

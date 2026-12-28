@@ -53,7 +53,7 @@ from mcp_gateway.tools_exposure import (
     resolve_exposed_tools,
     tools_to_mcp_format,
 )
-from mcp_gateway.upstream.pool import UpstreamPool
+from mcp_gateway.upstream.pool import AppelRefuse, UpstreamPool
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 
@@ -102,6 +102,11 @@ class _Appel:
 
 
 _OUTILS_DE_LA_PERSONNE = frozenset({"expose_public", "unexpose_public"})
+
+
+def _de_la_personne(nom: str) -> bool:
+    return nom.rsplit("__", 1)[-1] in _OUTILS_DE_LA_PERSONNE
+
 
 # Au-delà, une énumération par nature ou par service (sans requête) rend
 # l'inventaire sans schémas : leur poids annulerait l'intérêt de la découverte.
@@ -249,7 +254,20 @@ class McpGateway:
     # `atelier/commandes/profils.py`). La passerelle ne montre alors que les
     # outils locaux que ce profil permet, et refuse tout autre nom à l'appel :
     # ni méta-outils, ni compositions, ni pool. Sans cette annonce, rien ne
-    # change.
+    # change. Un profil restreint peut admettre quelques connecteurs
+    # (`connecteur_admis`) : leurs outils sont alors déclarés tels quels.
+
+    def _connecteur_admis(self, entree: Any) -> bool:
+        admis = getattr(self.outils_locaux, "connecteur_admis", None)
+        try:
+            return admis is not None and bool(admis(entree))
+        except Exception:  # noqa: BLE001
+            _log.exception("connecteurs du profil")
+            return False
+
+    def _outils_admis(self) -> list[dict]:
+        lister = getattr(self.pool, "outils_des_connecteurs", None)
+        return tools_to_mcp_format(lister(self._connecteur_admis)) if lister is not None else []
 
     def _restreint(self) -> bool:
         annonce = getattr(self.outils_locaux, "restreint", None)
@@ -270,7 +288,7 @@ class McpGateway:
     async def tools_list(self, session_id: str | None) -> list[dict]:
         if self._restreint():
             # Les définitions locales sont déjà celles du profil.
-            return self._definitions_locales()
+            return self._definitions_locales() + self._outils_admis()
         payload = self._resolve_exposed(session_id)
         tools = payload["tools"]
         if self._tool_exposure(session_id) == "discover":
@@ -293,7 +311,7 @@ class McpGateway:
         Une erreur métier (« No study zone set ») garde son message tel quel :
         y adjoindre un schéma noierait l'information utile.
         """
-        if not result.get("isError"):
+        if not result.get("isError") or self._refus_de_la_garde(target) is not None:
             return result
         text = " ".join(
             str(b.get("text") or "") for b in result.get("content", []) if isinstance(b, dict)
@@ -497,6 +515,8 @@ class McpGateway:
                 reponse = await self.outils_locaux.appeler(name, arguments)
                 if reponse is not None:
                     return reponse
+            if name in {str(t["name"]) for t in self._outils_admis()} and not _de_la_personne(name):
+                return await self._appeler_l_amont(name, arguments)
             return self._refus_du_profil(name)
 
         # Avant tout le reste : ces outils ne viennent ni du pool ni d'un
@@ -506,6 +526,12 @@ class McpGateway:
             reponse = await self.outils_locaux.appeler(name, arguments)
             if reponse is not None:
                 return reponse
+
+        # Un connecteur que la garde du pool ferme à cet appelant : on dit
+        # pourquoi, au lieu de « non exposé par le profil ».
+        motif = self._refus_de_la_garde(name)
+        if motif is not None:
+            return _texte(motif, erreur=True)
 
         profile, allowed = self._perimetre(internal=internal, session_id=session_id)
         # Un outil `service__nom` inconnu d'un service connu : la liste n'est lue
@@ -537,7 +563,7 @@ class McpGateway:
         if refus is not None:
             return refus
 
-        if not internal and name.rsplit("__", 1)[-1] in _OUTILS_DE_LA_PERSONNE:
+        if not internal and _de_la_personne(name):
             # Publier ou retirer une adresse publique est un geste de la
             # personne ; un modèle ne l'obtient pas par `gateway_call_tool`.
             return _texte(
@@ -545,14 +571,23 @@ class McpGateway:
                 erreur=True,
             )
 
+        return await self._appeler_l_amont(name, arguments)
+
+    async def _appeler_l_amont(self, name: str, arguments: dict[str, Any]) -> dict:
         try:
             result = await self.pool.call(name, arguments)
             content = result.get("content")
             if content:
                 return {"content": content, "isError": result.get("isError", False)}
             return _texte(json.dumps(result, ensure_ascii=False, default=str))
+        except AppelRefuse as refus_du_pool:
+            return _texte(str(refus_du_pool), erreur=True)
         except Exception as exc:
             return _texte(f"Upstream error: {exc}", erreur=True)
+
+    def _refus_de_la_garde(self, name: str) -> str | None:
+        demander = getattr(self.pool, "motif_de_refus", None)
+        return demander(name) if demander is not None else None
 
     def _active_profile_payload(self, session_id: str | None) -> dict[str, Any]:
         if not self.pool.db:

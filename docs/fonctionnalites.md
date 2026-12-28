@@ -63,7 +63,8 @@ Chacun lit l'autre par API, aucun ne recopie les données de l'autre.
 |---|---|---|
 | Personne | la propriétaire du pod | l'interface ; seule à accepter, activer, accorder, publier |
 | Assistant | les conversations de son dossier (`~/work/wikichat-memory`) | `assistant` |
-| Agent code | toute conversation d'un projet | `code` |
+| Assistant d'un projet | la conversation ouverte pour un projet, dans `~/work/assistants/<projet>` | `assistant_projet` |
+| Agent code | toute autre conversation d'un projet | `code` |
 | Agent lancé | un agent démarré par l'Atelier pour wikichat, un gardien ou l'Assistant | `code`, avec plafonds |
 | Gardien | contrôles en code, sans modèle, dans un processus à part | aucun outil de modèle |
 | Application | une création en mode serveur | ce que déclare son `artefact.json` |
@@ -73,7 +74,7 @@ Chacun lit l'autre par API, aucun ne recopie les données de l'autre.
 | Vue | Ce qu'on y fait |
 |---|---|
 | Code | les conversations, rangées par projet ; le fil, le composeur, le mode, le panneau |
-| Assistant | les conversations de l'Assistant, même fil et même panneau que Code |
+| Assistant | la recherche et la liste des Assistants de projet, puis les conversations de l'Assistant ; même fil et même panneau que Code |
 | Connecteurs | le pool de connecteurs, leurs outils, les compositions, l'accord d'un secret |
 | Agents | agents planifiés, gardiens, tâches automatiques, agents lancés en cours et récents |
 | À valider | la file unique de ce qui attend l'accord de la personne (badge du nombre en attente) |
@@ -231,9 +232,15 @@ l'appel (`tools/call`).
 | Onyxia | seulement les outils du pod déclaré par le projet (§13) | les 24 outils ; `expose_public` et `unexpose_public` réservés |
 
 **Qui décide du profil** (`commandes/profils.py`, `profil_effectif`) : la fiche de la
-conversation, côté serveur. Une conversation de l'Assistant donne `assistant`, toute autre
-`code` ; l'en-tête `X-Atelier-Profil` ne peut que restreindre. Une conversation inconnue (VS Code,
+conversation, côté serveur. Une conversation de l'Assistant donne `assistant`, celle de l'Assistant
+d'un projet `assistant_projet`, toute autre `code` ; l'en-tête `X-Atelier-Profil` ne peut que restreindre. Une conversation inconnue (VS Code,
 terminal) reçoit `code` et son projet vient de `X-Atelier-Projet`.
+
+**Profil `assistant_projet`** (l'Assistant d'un projet, §4) : restreint comme `code`, avec de quoi piloter
+les agents de son projet. La liste est fermée (`OUTILS_DE_L_ASSISTANT_DE_PROJET`) et chaque objet désigné
+(projet, conversation, demande) doit être du projet (`CADRES`). Pas de méta-outils : les connecteurs réservés
+aux Assistants et la recherche web (réglage `assistant_projet_connecteurs`) lui sont déclarés directement ; tout
+autre connecteur est refusé. L'en-tête ne donne jamais ce profil : seule la fiche le donne.
 
 **Ce que ça ne fait pas.** La clé de la porte `/mcp` est celle du propriétaire, que les agents du
 pod peuvent lire : un agent qui la lit et omet l'en-tête de conversation garde un accès complet.
@@ -283,6 +290,31 @@ avec « Oui ». Un « fait » annoncé sans carte est marqué « non vérifié �
   dépendances, autres outils — reste à la personne (le lanceur peut toujours le *refuser*), qui le voit dans l'Atelier. Sans `branche`,
   l'aperçu avertit que l'agent modifie directement le projet.
 - Il peut refuser une proposition de « À valider », jamais l'accepter.
+- **Trouver l'Assistant d'un projet** : `atelier_assistants(recherche)` compare ce que la personne a dit aux noms,
+  résumés et thèmes des projets, sans accents et malgré les fautes ; cinq fiches au plus ; si deux projets se valent,
+  `a_preciser` lui demande de poser la question.
+
+**L'Assistant d'un projet** (`assistant_projet.py`). Un projet peut avoir
+le sien, nommé « Assistant » suivi du titre du projet. Une seule conversation est active par projet ; en ouvrir une neuve
+range la précédente.
+
+- *À l'écran* : la première ligne du projet, « Assistant du projet », et un bouton de sa fiche ; le menu « … » en commence
+  une neuve. La vue Assistant liste ceux qui sont ouverts, au-dessus du général, et cherche les autres par nom ou par sujet.
+  Quand le général a trouvé un projet, une carte offre « Ouvrir » (un bouton par projet s'il hésite). Le bouton Connecteurs
+  et « Ouvrir dans VS Code » n'y sont pas : ses outils sont fixés, et ses limites n'ont pas été vérifiées dans VS Code.
+- *Ouvrir par l'API* : `POST /v1/projects/<projet>/assistant` (`{"neuve": true}` pour une neuve ; 409 s'il répond encore ou si le
+  projet est rangé) ; `GET` rend la conversation active, 404 s'il n'y en a pas.
+- *Ce qu'il fait* : suivre les agents du projet, leur écrire, répondre à leurs demandes, en lancer un (aperçu, puis « Oui »,
+  toujours supervisé), montrer une création, se servir du téléphone à son tour.
+- *Ce qu'il lit* : son projet et son dossier. Ses réglages refusent, dans tous les modes, les autres projets, les autres
+  Assistants, leurs conversations, les secrets et l'état de l'Atelier. Les fichiers de clés de son projet (`.env`, `*.pem`…) aussi. *Ce qu'il écrit* : `notes.md`. Rien dans
+  un projet, ni consigne, ni réglage, dans tous les modes ; ailleurs, l'accord de la personne est demandé, sauf en « bypass ».
+- *Son courrier* : une adresse wikichat fixe par projet, donnée aux agents du projet dans leur contexte dès qu'il a été
+  ouvert une fois. Elle suit l'Assistant quand on ouvre une conversation neuve, comme les demandes et la fin des agents qu'il a lancés.
+- *Limites* : un projet créé pendant un de ses tours ne lui est fermé qu'au suivant (en « bypass » seulement ; sinon le lire
+  demande l'accord). Ses échanges entrent dans la mémoire du projet : les agents du projet les retrouvent par
+  `atelier_rappel`. Il ne consulte pas encore l'Assistant d'un autre projet. Passer du général à lui ne transmet rien de
+  ce qui vient d'être dit. Son écran a été essayé avec Qwen 4 seulement, sur un projet.
 
 **Ce que ça ne fait pas.** Il n'écrit pas dans les projets (seulement dans son dossier `notes/`),
 n'active pas d'agent, n'accorde pas de secret, ne publie pas. Il n'a pas de voix aujourd'hui
@@ -290,7 +322,7 @@ n'active pas d'agent, n'accorde pas de secret, ne publie pas. Il n'a pas de voix
 `passerelle-atelier`, pas sous celui de la conversation.
 
 **Code** : `atelier/assistant.py`, `commandes/`, `mcp/gateway.py`, `tool_search.py`
-(mots d'intention), `lancements.py` ; `web/js/views/assistant*.js`.
+(mots d'intention), `lancements.py` ; `web/js/views/assistant*.js`, `web/js/{ui,controllers}/assistant-du-projet.js`.
 **Doc** : [`vision/assistant-synthese.md`](vision/assistant-synthese.md),
 [`vision/assistant-role.md`](vision/assistant-role.md),
 [`vision/assistant-contexte.md`](archives/vision/assistant-contexte.md).
@@ -313,7 +345,7 @@ d'action. La vérification a lieu dans `Catalogue.executer`, à chaque appel.
 |---|---|---|
 | `lecture` | exécutée, sans carte ni ligne au journal (sauf refus et erreurs) | exécutée |
 | `reversible` | exécutée ; carte avec « Annuler » | idem |
-| `engageante` | **aperçu et jeton**, rien n'est fait ; le « Oui » de la personne confirme (jeton d'usage unique, 10 minutes, mêmes arguments) | idem, ou confirmation du jeton d'un agent **seulement si la personne a écrit depuis l'aperçu** (sinon refus qui dit quoi faire, D-02) |
+| `engageante` | **aperçu et jeton**, rien n'est fait ; le « Oui » de la personne confirme (jeton d'usage unique, 10 minutes, mêmes arguments) | idem, ou confirmation du jeton d'un agent **seulement après un « oui » écrit clair de la personne, donné pour lui** (« attends » ou une question ne valent pas ; si plusieurs aperçus attendent : « oui les deux », « oui tous » ou le bouton ; sinon refus qui dit quoi faire, D-02, `accord_ecrit.py`) |
 | `reservee` | **refusée** (non exposée en MCP) | exécutée, depuis l'interface |
 
 La clé du propriétaire en HTTP compte comme un modèle pour les commandes réservées : seule la
@@ -371,6 +403,7 @@ session de l'interface est « la personne ».
 | | `atelier_connecteur_retirer` | reversible | `atelier_connecteur_ajouter` (reprise) | |
 | | `atelier_connecteur_accorder` | **reservee** | | |
 | carte | `atelier_carte` | lecture | | |
+| | `atelier_assistants` | lecture | | |
 | validation | `atelier_a_valider` | lecture | | |
 | | `atelier_a_valider_refuser` / `_rouvrir` | reversible | l'une l'autre | |
 | | `atelier_a_valider_accepter` | **reservee** | | |
@@ -736,6 +769,15 @@ fenêtre des engagements. L'écran se relit seul (veille de 4 s ou 15 s) et dit 
 **Un agent code** : reçoit les connecteurs choisis pour son projet (`/mcp` les montre). Un
 connecteur en échec d'authentification n'est pas distribué. Il ne peut rien ajouter.
 
+**Un connecteur réservé aux sessions Assistant** (`reserve_assistant`, un téléphone par exemple) n'est distribué à aucun
+projet : ni `.mcp.json`, ni `claude-env.sh`. Seule une conversation de l'Assistant, général ou d'un projet, le voit et l'appelle, par la passerelle ;
+un agent lancé (même sans projet), un agent code, un client distant, l'interface ou une composition reprise sans Assistant sont refusés. Un tour par
+connecteur, tenu en mémoire : la main reste tant que l'Assistant répond et au plus 120 s après sa dernière action (une session hors de l'interface n'a que la durée), sauf pour `device_status` qui ne la prend pas.
+L'Assistant qui revient après un autre est arrêté une fois, avant d'agir, pour relire l'état. L'Assistant peut demander la
+réservation en ajoutant un connecteur ; la lever ou réserver un connecteur existant revient à la personne (fiche,
+« Réglages »). Seul un service distant se réserve. *Limite* : c'est une règle entre agents du même propriétaire, pas une frontière ; la clé de la porte reste
+lisible dans le pod.
+
 **L'Assistant** : `atelier_connecteur_ajouter` (engageante, aucun secret en argument),
 `_retirer` (garde la déclaration hors service), `atelier_connecteur_choisir` ; tout outil du pool
 par `gateway_find_tools` / `gateway_call_tool`.
@@ -750,7 +792,7 @@ le pool (J9). Les plugins Claude Code et leurs serveurs MCP sont écartés par
 
 **Code** : `mcp_gateway/` (`registry.py`, `upstream/`, `mcp/gateway.py`, `tool_search.py`,
 `compositions/`, `schema_migrations.py`, `oauth.py`), `atelier/mcp_sync.py`, `mcp_registry.py`, `mcp_secrets.py`,
-`accords.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
+`accords.py`, `reserve_assistant.py`, `commandes/connecteurs.py` ; `web/js/views/connectors.js`, `composition-builder.js`, `ui/compositeur/`, `ui/executions.js`, `ui/zone-executions.js`.
 **Doc** : [`atelier-mcp-unified.md`](archives/mcp/atelier-mcp-unified.md),
 [`atelier-mcp-distant.md`](atelier-mcp-distant.md).
 

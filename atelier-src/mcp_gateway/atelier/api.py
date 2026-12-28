@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mcp_gateway.compositions.entrees import EntreesInvalides
-from mcp_gateway.atelier import __version__, git_repos
+from mcp_gateway.atelier import __version__, assistant_projet, git_repos
 from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
 from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.commandes.modele import Refus
@@ -148,6 +148,11 @@ class CreateSessionBody(BaseModel):
     model: str | None = None
     title: str | None = None
     kind: str | None = None
+
+
+class OuvrirAssistantBody(BaseModel):
+    # Vrai : une conversation neuve, l'actuelle est rangée. Faux : reprendre l'actuelle.
+    neuve: bool = False
 
 
 class PatchSessionBody(BaseModel):
@@ -1669,6 +1674,28 @@ def build_app(
         _noter_personne("projet", "projet_profils", slug, "fait", profils=profils)
         return {"slug": slug, "profils": profils}
 
+    @router.get("/projects/{slug}/assistant")
+    def lire_l_assistant_du_projet(slug: str, _owner: str = Depends(require_owner)) -> dict[str, Any]:
+        rec = assistant_projet.active(store, slug)
+        if rec is None:
+            raise HTTPException(404, "l'Assistant de ce projet n'est pas ouvert")
+        return rec.to_dict()
+
+    @router.post("/projects/{slug}/assistant")
+    def ouvrir_l_assistant_du_projet(
+        slug: str,
+        body: OuvrirAssistantBody | None = None,
+        _owner: str = Depends(require_owner),
+    ) -> dict[str, Any]:
+        """L'Assistant du projet : sa conversation en cours, ou une neuve."""
+        try:
+            rec = assistant_projet.ouvrir(store, slug, neuve=body.neuve if body else False)
+        except assistant_projet.ProjetInconnu as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:  # il répond encore, ou le projet est rangé
+            raise HTTPException(409, str(exc)) from exc
+        return rec.to_dict()
+
     @router.delete("/projects/{slug}")
     def delete_project(
         slug: str,
@@ -2011,6 +2038,8 @@ def build_app(
             rec = store.patch_mcp_overlay(session_id, body.overlay)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         upstream = getattr(request.app.state, "upstream_status", {}) or {}
         return store.get_mcp_state(rec, upstream)
 
@@ -2036,7 +2065,7 @@ def build_app(
         if not body.message.strip() and not body.attachments:
             raise HTTPException(400, "message or attachments required")
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             result = store.send(
                 session_id, body.message, attachment_ids=body.attachments, autonome=_owner == "session"
@@ -2044,8 +2073,12 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(500, str(exc)) from exc
         return {
             "session_id": session_id,
@@ -2134,6 +2167,7 @@ def build_app(
         """
         if not harness.annuler_un_message(session_id, message_id):
             raise HTTPException(404, "message not queued")
+        messages_humains.reprendre(session_id)
         diffusion.publier(
             session_id,
             AtelierEvent(kind="systeme", session_id=session_id, cause="message_retire", tool_id=message_id),
@@ -2160,7 +2194,7 @@ def build_app(
         if body.envoi and not _envois_recus.premier(session_id, body.envoi):
             return {"etat": "deja", "message_id": ""}
         if _owner == "session":
-            messages_humains.noter(session_id)
+            messages_humains.noter(session_id, body.message)
         try:
             identifiant = store.envoyer(
                 session_id, message, attachment_ids=pieces, envoi=body.envoi, autonome=_owner == "session"
@@ -2168,6 +2202,8 @@ def build_app(
         except KeyError:
             raise HTTPException(404, "session not found") from None
         except ValueError as exc:
+            if _owner == "session":
+                messages_humains.reprendre(session_id)
             raise HTTPException(400, str(exc)) from exc
         return {"etat": "en_file" if identifiant else "parti", "message_id": identifiant}
 
@@ -2254,8 +2290,6 @@ def build_app(
 
         if not store.get(session_id):
             raise HTTPException(404, "session not found")
-        if qui == "session" and (message or attachments):
-            messages_humains.noter(session_id)
         # Les pièces jointes se lisent avant d'être exigées : le test les
         # employait une ligne trop tôt, et un message vide accompagné d'un
         # fichier levait un UnboundLocalError rendu en 500.
@@ -2266,6 +2300,9 @@ def build_app(
             raise HTTPException(400, "message or attachments required")
         if envoi and not _envois_recus.premier(session_id, envoi):
             raise HTTPException(409, "envoi déjà reçu : le tour ne se rejoue pas")
+        # Après le contrôle du doublon : une reconnexion ne redit pas un vieux « oui ».
+        if qui == "session":
+            messages_humains.noter(session_id, message or "")
 
         def gen():
             """Relaie les événements du tour à mesure qu'ils arrivent.
@@ -2300,6 +2337,8 @@ def build_app(
                         if ev.cause == "message_en_file":
                             file.put(ev)
                 except Exception as exc:  # noqa: BLE001
+                    if qui == "session":
+                        messages_humains.reprendre(session_id)
                     file.put(
                         AtelierEvent(kind="erreur", session_id=session_id, cause=str(exc))
                     )
@@ -2358,6 +2397,9 @@ def build_app(
             rec, _ = store.interrompre(session_id, doux=True)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        # Ce qui attend part juste après l'arrêt : un « oui » encore en file garde sa valeur.
+        if not harness.messages.en_attente(session_id):
+            messages_humains.reprendre(session_id)
         return rec.to_dict()
 
     def relancer_apres_la_decision(session_id: str, message: str) -> bool:

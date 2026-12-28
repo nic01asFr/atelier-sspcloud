@@ -17,6 +17,10 @@ from mcp_gateway.upstream.client import UpstreamClient
 logger = logging.getLogger("mcp_gateway.upstream")
 
 
+class AppelRefuse(RuntimeError):
+    """La garde du pool refuse l'appel : rien n'est parti, et le message s'adresse à l'appelant."""
+
+
 def _registry_stdio_local(entry) -> bool:
     return entry.runtime == "stdio" or entry.transport == "stdio" or bool(entry.config.get("command"))
 
@@ -41,6 +45,13 @@ class UpstreamPool:
         # avec l'environnement propre à cette instance (identifiant → env).
         # Les autres restent `stdio-local` : lancés par le client final seul.
         self.stdio_lances: dict[str, dict[str, str]] = dict(stdio_lances or {})
+        # Qui a le droit de joindre quel connecteur du registre : posée par le
+        # service qui porte la passerelle, consultée à chaque appel. Elle offre
+        # `motif_de_refus(entree)` et `appeler(entree, outil, appel)`.
+        self.garde: Any | None = None
+        # Avec quelle adresse et quels en-têtes chaque service du registre a été
+        # joint : un jeton changé depuis se voit au prochain appel.
+        self._joint_avec: dict[str, tuple[Any, ...]] = {}
 
     async def startup(self) -> dict[str, str]:
         """Connecte tous les serveurs catalogue + sidecars SQLite."""
@@ -75,14 +86,28 @@ class UpstreamPool:
                     self._clients[key] = client
                     status[key] = f"error: {client.error}"
                     continue
-                status[key] = await self._connect_spec(
-                    key,
-                    entry.url,
-                    entry.transport,
-                    auth_header=entry.auth_header,
-                    extra_headers=entry.headers,
-                )
+                status[key] = await self._joindre(key, entry)
         return status
+
+    @staticmethod
+    def _declaration(entry: Any) -> tuple[Any, ...]:
+        return entry.url, entry.transport, entry.auth_header, tuple(sorted(entry.headers.items()))
+
+    async def _joindre(self, key: str, entry: Any) -> str:
+        self._joint_avec[key] = self._declaration(entry)
+        return await self._connect_spec(
+            key,
+            entry.url,
+            entry.transport,
+            auth_header=entry.auth_header,
+            extra_headers=entry.headers,
+        )
+
+    async def _suivre_la_declaration(self, entry: Any) -> None:
+        """Rejoint le service si son entrée a changé depuis la connexion (un jeton renouvelé, surtout)."""
+        joint = self._joint_avec.get(registry_pool_key(entry.server_id))
+        if joint is not None and joint != self._declaration(entry):
+            await self.probe_registry_server(entry.server_id)
 
     async def probe_catalog_server(self, server_id: str) -> str:
         """Re-probe un seul serveur catalogue (sans toucher aux autres upstreams)."""
@@ -112,13 +137,7 @@ class UpstreamPool:
             client.error = entry.error or "Runtime non supporté"
             self._clients[key] = client
             return f"error: {client.error}"
-        return await self._connect_spec(
-            key,
-            entry.url,
-            entry.transport,
-            auth_header=entry.auth_header,
-            extra_headers=entry.headers,
-        )
+        return await self._joindre(key, entry)
 
     async def relire_les_outils(self, prefixe: str, *, age_min_s: float = 30.0) -> bool:
         """Relit la liste d'outils du service de ce préfixe ; vrai si elle a changé.
@@ -306,7 +325,49 @@ class UpstreamPool:
                     return self._clients.get(key), tool_name
         return None, tool_name
 
+    def _entree_de(self, qualified: str) -> Any | None:
+        """L'entrée du registre que ce nom d'outil désigne, dans l'ordre de `resolve_tool`."""
+        if "__" not in qualified or not self.db:
+            return None
+        prefix = qualified.split("__", 1)[0]
+        if any(spec.prefix == prefix for spec in self.catalog.servers.values()):
+            return None
+        return next((e for e in list_registry_servers(self.db) if e.prefix == prefix), None)
+
+    def masque(self, entree: Any) -> bool:
+        """Vrai si l'appelant ne peut pas joindre ce connecteur : on ne le lui montre pas non plus."""
+        return self.garde is not None and self.garde.motif_de_refus(entree) is not None
+
+    def outils_des_connecteurs(self, admis: Callable[[Any], bool]) -> list[dict]:
+        """Les outils des connecteurs activés que `admis` retient et que l'appelant peut joindre."""
+        if not self.db:
+            return []
+        retenus = {
+            registry_pool_key(e.server_id): e.prefix
+            for e in list_registry_servers(self.db)
+            if admis(e) and is_registry_enabled(self.db, e.server_id) and not self.masque(e)
+        }
+        return self.prefixed_tools(list(retenus), retenus)
+
+    def motif_de_refus(self, qualified: str) -> str | None:
+        """Pourquoi l'appelant ne peut pas appeler cet outil ; `None` s'il le peut."""
+        entree = self._entree_de(qualified) if self.garde is not None else None
+        return self.garde.motif_de_refus(entree) if entree is not None else None
+
     async def call(self, qualified: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        entree = self._entree_de(qualified)
+        if entree is None:
+            return await self._appeler(qualified, arguments)
+
+        async def appel() -> dict[str, Any]:
+            await self._suivre_la_declaration(entree)
+            return await self._appeler(qualified, arguments)
+
+        if self.garde is None:
+            return await appel()
+        return await self.garde.appeler(entree, qualified.split("__", 1)[1], appel)
+
+    async def _appeler(self, qualified: str, arguments: dict[str, Any]) -> dict[str, Any]:
         client, tool_name = self.resolve_tool(qualified)
         if not client:
             raise KeyError(f"No upstream for tool {qualified}")

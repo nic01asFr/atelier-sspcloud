@@ -6,7 +6,7 @@ import { $ } from "./core/dom.js";
 import { readQuery, writeQuery as writeQueryState } from "./core/router.js";
 import { bindContextMenu } from "./ui/context-menu.js";
 import { bindModal } from "./ui/modal.js?v=modal2";
-import { refreshMcpOverview, refreshPiloteOverview } from "./services/catalog.js";
+import { refreshMcpOverview, refreshPiloteOverview, refreshSessions } from "./services/catalog.js";
 import { createShellView } from "./views/shell.js?v=coque";
 import { createCodeTreeView } from "./views/code-tree.js";
 import { createCodeChatView } from "./views/code-chat.js";
@@ -43,6 +43,7 @@ import { createReglagesFil } from "./controllers/reglages-fil.js";
 import { createTheme } from "./controllers/theme.js";
 import { createFicheProjet } from "./controllers/fiche-projet.js";
 import { createAgentsDuProjet } from "./controllers/agents-du-projet.js";
+import { createAssistantDuProjet } from "./controllers/assistant-du-projet.js";
 import { createVolet } from "./controllers/volet.js";
 import { createLargeurDuPanneau } from "./controllers/largeur-panneau.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
@@ -124,6 +125,18 @@ function createApp() {
     ficheProjet.ouvrir(slug);
     agentsDuProjet.rafraichir();
   };
+  // L'Assistant d'un projet : sa ligne en tête du projet, sa fiche, la vue Assistant et la carte du général y mènent.
+  const assistantDuProjet = createAssistantDuProjet({
+    state,
+    render,
+    api,
+    relire: () => refreshSessions(state),
+    selectSession: (id) => {
+      ficheProjet.fermer();
+      return sessionActions.selectSession(id);
+    },
+  });
+  treeActions.ouvrirAssistant = assistantDuProjet.ouvrir;
   treeActions.solliciterAgent = agentsDuProjet.solliciter;
   treeActions.ouvrirAgent = (id) => {
     navigateView("agent");
@@ -188,6 +201,7 @@ function createApp() {
   Object.assign(connectorActionsHolder, connectorActions);
   connectorActionsHolder.accorderSecret = (entry) => accords.accorderSecret(entry);
   connectorActionsHolder.renouvelerSecret = (entry) => accords.renouvelerSecret(entry);
+  connectorActionsHolder.reserverConnecteur = (entry, reserver) => accords.reserverConnecteur(entry, reserver);
   connectorActionsHolder.modifierConnecteur = (entry) => accords.modifierConnecteur(entry);
   Object.assign(
     connectorActionsHolder,
@@ -349,7 +363,12 @@ function createApp() {
   const assistant = createAssistantView({
     state,
     render,
-    actions: { selectSession: sessionActions.selectSession, ...assistantActions },
+    actions: {
+      ...sessionActions,
+      ...assistantActions,
+      ouvrirAssistant: assistantDuProjet.ouvrir,
+      chercherAssistant: assistantDuProjet.chercher,
+    },
   });
   const cartes = createCartesActions({
     api,
@@ -510,6 +529,7 @@ function createApp() {
     ficheProjet.fermer();
     sessionActions.selectSession(id);
   };
+  filActions.ouvrirAssistant = treeActions.ouvrirAssistant;
   filActions.solliciterAgent = treeActions.solliciterAgent;
   filActions.ouvrirAgent = treeActions.ouvrirAgent;
   filActions.choisirLesConnecteurs = () => composerMcpCtrl.onAdvanced();
@@ -582,6 +602,10 @@ function createApp() {
     // les cartes ne survivent pas mais qui, lui, reste.
     document.addEventListener("atelier:annuler-file", (e) => {
       chat.annulerEnFile(e.detail?.id);
+    });
+    // Un Assistant a trouvé à qui passer la main : la personne clique, rien ne bascule seul.
+    document.addEventListener("atelier:ouvrir-assistant", (e) => {
+      if (e.detail?.projet) assistantDuProjet.ouvrir(e.detail.projet);
     });
     // Le bouton Envoyer suit la saisie. Rendu cible : un render() complet
     // reconstruirait le panneau et ferait perdre le focus a chaque frappe.

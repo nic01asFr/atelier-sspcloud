@@ -12,7 +12,7 @@ import {
   reglagesDuFil,
   resumeDesEtapes,
 } from "./etapes.js";
-import { aUneCarte, carteDAction } from "../views/assistant-cartes.js";
+import { aUneCarte, carteDAction, sansAssistantsRepetes } from "../views/assistant-cartes.js";
 
 const ETATS_OUTIL = {
   running: "en cours…",
@@ -914,6 +914,7 @@ export function synchroniserTour(parent, m) {
   const r = reglagesDuFil();
   const blocs = m.blocks || [];
   const groupe = regrouperTour(blocs, { aCarte: (b) => aUneCarte(b.output) });
+  groupe.toujoursVisibles = sansAssistantsRepetes(groupe.toujoursVisibles);
 
   let pli = parent.querySelector(":scope > .tour-etapes");
   let visibles = parent.querySelector(":scope > .tour-visibles");

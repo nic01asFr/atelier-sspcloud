@@ -16,6 +16,34 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 - **L'écran de connexion au design system maison** : une carte, la marque, l'étiquette du champ, et où trouver la clé. Une
   clé refusée se dit en clair et le curseur revient dans le champ. Un Atelier qui redémarre dit qu'il ne répond pas, au
   lieu d'accuser la clé, et une session expirée dit qu'elle a expiré.
+- **Un Assistant par projet** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
+  puis votre « Oui »), et garde ses engagements envers vous dans une page de notes. Il ne lit ni les fichiers ni les
+  conversations des autres projets, et n'écrit rien dans le sien. Il se sert du téléphone de l'Atelier à son tour, et
+  de la recherche web si elle est branchée. Il est la première ligne de son projet, « Assistant du projet », et un bouton
+  de sa fiche. *Essayé à l'écran avec un vrai modèle (Qwen 4), sur un seul projet.*
+- **La vue Assistant montre aussi ceux des projets** : une recherche par nom ou par sujet, les Assistants ouverts, puis les
+  conversations du général. Quand le général trouve le projet dont vous parlez, un bouton « Ouvrir » vous mène à son Assistant ;
+  rien ne bascule seul, et le général ne lui transmet pas encore ce qui vient d'être dit.
+- **Trouver le bon Assistant** : dites à l'Assistant général « celui qui s'occupe des panoramas », ou un nom mal écrit ; il
+  retrouve le projet, et vous demande lequel si deux se ressemblent.
+- **Une conversation rangée, ouverte par son adresse, garde son nom et son interlocuteur** : l'Assistant s'y affichait comme
+  « Claude », avec des réglages qui ne sont pas les siens.
+- **Un agent lancé sans projet n'atteint plus un connecteur réservé** : il naît dans le dossier de l'Assistant et passait
+  pour lui. Le téléphone est désormais aux seules sessions Assistant, pas aux agents qu'elles lancent.
+- **Une adresse de messagerie par conversation, même pour un nom de projet long** : au-delà de 32 caractères, wikichat
+  coupait le nom, et deux conversations d'un même projet pouvaient recevoir le courrier l'une de l'autre.
+
+- **Un connecteur réservé à vos sessions Assistant** : sur sa fiche, onglet « Réglages », « Réserver aux sessions
+  Assistant ». Les projets ne le reçoivent plus et son secret ne sort plus de la passerelle. Les sessions Assistant s'en
+  servent une à la fois : la main se libère dès que l'une a fini de répondre, ou après deux minutes sans action, et celle
+  qui attend vous dit que le service est pris. Le journal dit laquelle s'en est servie, jamais ce qu'elle a saisi ou vu. C'est fait pour un appareil unique,
+  comme un téléphone.
+- **Un secret accordé sert tout de suite** : la passerelle se reconnecte au service dès que vous accordez ou renouvelez un
+  secret, ou au prochain appel si vous changez sa valeur dans Réglages, sans passer par « Actualiser ».
+
+- **Un accord est un vrai « oui »** : quand l'Assistant montre un aperçu, « attends » ou une question ne lance plus rien.
+  « Oui », « vas-y » ou « ça me convient » lancent l'action ; « attends » juste après la retient, si elle n'est pas partie.
+  Un « non » ferme l'aperçu, et reprendre son message ou cliquer « Arrêter » retire l'accord. Pour plusieurs aperçus : « oui les deux », « oui tous », ou le bouton de chacun. Le bouton « Oui » ne change pas.
 
 - **Un panneau à votre largeur** : la poignée entre le fil et le panneau le règle, à la souris ou au clavier, et l'Atelier
   s'en souvient sur cet appareil. Un bouton l'affiche en pleine largeur. Les gestes de la page tiennent dans la rangée

@@ -94,7 +94,7 @@ const MOTS_INTERNES = ["artefact", "MCP", "jeton", "composition", "gabarit", "ex
   porte(texte(arbre), "Point du lundi", "sa conversation est listée");
   nePorte(texte(arbre), "Correction du projet", "pas celle d'un projet");
   porte(texte(arbre), LIBELLES.reglage, "le réglage d'accueil est là");
-  const reglage = arbre.querySelector("input");
+  const reglage = arbre.querySelector("#assistant-accueil");
   verifier(reglage && reglage.checked === false, "et il est décoché par défaut");
   cliquer(arbre.querySelector("#assistant-nouvelle"));
   cliquer(arbre.querySelector(".session-btn"));

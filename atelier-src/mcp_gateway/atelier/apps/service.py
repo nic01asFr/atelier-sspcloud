@@ -85,9 +85,17 @@ class ServiceApps:
 
                 conn = connect(settings.gateway_db_path)
                 try:
-                    return IntegratedMcpStore(conn).list_servers()
+                    magasin = IntegratedMcpStore(conn)
+                    pool, reserves = magasin.list_servers(), magasin.connecteurs_reserves()
                 finally:
                     conn.close()
+                # L'échange de fichiers sert les agents des projets, avec le jeton de
+                # l'entrée : un connecteur réservé n'en a pas. Ses vues restent, c'est
+                # la personne qui les ouvre.
+                for nom in reserves:
+                    if isinstance(pool[nom].get("atelier"), dict):
+                        pool[nom]["atelier"].pop("projets", None)
+                return pool
 
             def variables() -> dict[str, str]:
                 from mcp_gateway.atelier.env_secrets import variables_secretes

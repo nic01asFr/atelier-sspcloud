@@ -167,6 +167,8 @@ dans un coin et le micro en bas. Le fil (sous-titres et cartes) se tire du bas e
   - la santé des créations ;
   - le résumé des gardiens ;
   - « Ce que j'ai fait aujourd'hui ».
+- **Révisé le 27/12 (A-10)** : un fil général **et un par projet**, tenu par l'Assistant de ce projet. La suite de ce point
+  décrit le fil général.
 - **Disponible partout, sans second fil.** Depuis un projet, **Demander à l'Assistant** ramène à
   l'accueil avec le contexte. On évite ainsi « deux agents, deux fils » (relecture, K1).
 - **Les liens** :
@@ -186,7 +188,8 @@ l'agent est bloqué (une question dans « À décider », puis arrêt).
 Le lancement passe par l'Atelier (lot D) : `atelier_ouvrir`, puis `atelier_envoyer` en mode
 **Édite** avec `peut_attendre = vrai`. Une autorisation hors périmètre arrive dans « À valider ».
 
-**Le suivi ne réveille pas l'Assistant.** Le code tient un carnet de bord (fin, erreur,
+*(En retard sur le code depuis la supervision : la fin d'un agent supervisé, et ses demandes, réveillent son lanceur ; voir
+`../fonctionnalites.md` §4.)* **Le suivi ne réveille pas l'Assistant.** Le code tient un carnet de bord (fin, erreur,
 autorisation en attente, question, `done`, plafond). Ce carnet alimente « Aujourd'hui », et il
 arrive à l'Assistant au tour suivant de la personne, par le hook `UserPromptSubmit`. Le mot
 **« vérifié » n'est permis qu'avec une preuve au carnet**.

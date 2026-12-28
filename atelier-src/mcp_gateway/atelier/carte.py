@@ -586,7 +586,8 @@ def assembler(
             "titre": projet.get("titre"),
             "systeme": slug in systeme,
             "range": bool(projet.get("range")),
-            **{k: v for k, v in (projet.get("structure") or {}).items() if k != "description"},
+            # `description` : celle de la personne ; celle du nœud peut venir de wikichat.
+            **(projet.get("structure") or {}),
             "connecteurs": projet.get("connecteurs") or {"herite_du_pool": True, "choisis": []},
             "creations": {
                 "total": len(creations),

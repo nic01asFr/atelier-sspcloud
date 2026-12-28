@@ -25,8 +25,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from mcp_gateway.atelier import assistant_projet
 from mcp_gateway.atelier.claude_home import donnees_code_server
 from mcp_gateway.atelier.config import AtelierSettings
+from mcp_gateway.atelier.identite_wikichat import adresse_de_l_assistant
 
 _REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 # Ce qui ressemble à un jeton, quel que soit le service. Large exprès : un
@@ -319,7 +321,7 @@ class Vu:
 
 
 def dossiers_reels(settings: AtelierSettings) -> list[Dossier]:
-    """Les vrais projets (`projects_dir/*`) et le dossier de l'Assistant.
+    """Les vrais projets (`projects_dir/*`), le dossier de l'Assistant et l'Assistant de chaque projet.
 
     `projects/<slug de l'Assistant>` n'est pas un projet : il était vérifié
     sous le profil `code` (« [wikichat-memory] profil code », 26/09) alors que
@@ -335,6 +337,13 @@ def dossiers_reels(settings: AtelierSettings) -> list[Dossier]:
                 dossiers.append(Dossier(d.name, d, "code"))
     if settings.assistant_root.is_dir():
         dossiers.append(Dossier("assistant", settings.assistant_root, "assistant"))
+    # L'Assistant d'un projet : sa conversation la plus récente, les autres ont les mêmes réglages.
+    recentes: dict[str, Path] = {}
+    for slug, chemin in sorted(assistant_projet.conversations(settings), key=lambda c: c[1].stat().st_mtime):
+        recentes[slug] = chemin
+    dossiers += [
+        Dossier(adresse_de_l_assistant(slug), chemin, assistant_projet.KIND) for slug, chemin in sorted(recentes.items())
+    ]
     return dossiers
 
 
@@ -358,7 +367,7 @@ def echantillon(dossiers: list[Dossier], noms: list[str] | None, rapide: bool) -
     if not rapide:
         return dossiers
     choisis: list[Dossier] = []
-    for profil in ("code", "assistant"):
+    for profil in ("code", "assistant", assistant_projet.KIND):
         candidats = [d for d in dossiers if d.profil == profil]
         if candidats:
             choisis.append(max(candidats, key=lambda d: d.chemin.stat().st_mtime))
@@ -800,6 +809,12 @@ def ecarts_du_dossier(
             if interdits:
                 equipe_a = " (équipe A)" if all(t.startswith("mcp__atelier__") for t in interdits) else ""
                 ecarts.append(f"{s} : outils hors du profil code {interdits[:8]}{equipe_a}")
+        elif dossier.profil == assistant_projet.KIND:
+            interdits = sorted(
+                t for t in v.outils if t in OUTILS_REFUSES_ASSISTANT or t.startswith(OUTILS_INTERDITS_CODE)
+            )
+            if interdits:
+                ecarts.append(f"{s} : l'Assistant du projet a {interdits[:8]}, que son profil refuse")
         else:
             if v.serveurs.get("atelier") == "connected":
                 manquants = [t for t in META_OUTILS if t not in v.outils]

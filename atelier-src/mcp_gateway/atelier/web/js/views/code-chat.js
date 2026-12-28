@@ -16,6 +16,7 @@ import { construireFiche } from "../ui/fiche-projet.js";
 import { nomDeLAgent, rangerParAgent } from "../ui/agents-du-projet.js";
 import { debuteUneParole, nomDeLAuteur } from "../ui/auteur-du-message.js";
 import { LIBELLES as LIBELLES_ASSISTANT } from "./assistant.js";
+import { construireDepartDeLAssistant } from "../ui/assistant-du-projet.js";
 import { marquerNonVerifie, nonVerifie } from "./assistant-cartes.js";
 
 /**
@@ -403,7 +404,7 @@ export function createCodeChatView(ctx) {
     if (!thread) return;
     // Dans le fil de l'Assistant, le résultat brut d'un outil est replié : la
     // carte d'action dit ce qui s'est passé. En Code, seulement s'il est long.
-    replierLesResultats(S.estAssistant(state));
+    replierLesResultats(S.parleALAssistant(state));
     if (!ecouteDecisions) {
       ecouteDecisions = true;
       thread.addEventListener("atelier:decision", (e) => repondre(e.detail));
@@ -447,6 +448,7 @@ export function createCodeChatView(ctx) {
               ouvrirAgent: (id) => actions.ouvrirAgent(id),
               ouvrirConversation: (id) => actions.ouvrirConversation(id),
               nouvelle: () => actions.nouvelleConversation(projetFiche.slug),
+              ouvrirAssistant: () => actions.ouvrirAssistant(projetFiche.slug),
               services: () => actions.choisirLesConnecteurs(),
               choisirProfil: (id) => fiche.choisirProfil(projetFiche.slug, id),
             },
@@ -477,6 +479,10 @@ export function createCodeChatView(ctx) {
     }
     if (!state.messages.length && state.chargementFil === state.sessionId) {
       thread.replaceChildren(squeletteDuFil());
+      return;
+    }
+    if (!state.messages.length && S.assistantDeProjetOuvert(state)) {
+      thread.replaceChildren(construireDepartDeLAssistant({ nom: nomDeLAssistantAffiche(), remplir: (texte) => remplirLeChamp(texte) }));
       return;
     }
     if (!state.messages.length) {
@@ -510,7 +516,7 @@ export function createCodeChatView(ctx) {
         majMessage(garde, m, rang);
       }
       // L'Assistant qui annonce un résultat sans carte d'action dans le tour.
-      marquerNonVerifie(noeud, S.estAssistant(state) && nonVerifie(state.messages, rang));
+      marquerNonVerifie(noeud, S.parleALAssistant(state) && nonVerifie(state.messages, rang));
       voulus.push(noeud);
     });
     // Ce qui attend son tour se montre au bout du fil, à sa place : après ce
@@ -608,11 +614,12 @@ export function createCodeChatView(ctx) {
     const visible = role === "assistant" && debuteUneParole(state.messages, rang);
     const nom = visible
       ? nomDeLAuteur({
-          assistant: S.estAssistant(state),
+          assistant: S.parleALAssistant(state),
+          nom: nomDeLAssistantAffiche(),
           modele: modeleDeLaConversation(),
           catalogue: state.modelsCatalog,
         })
-      : nomDeLOrateur(role, S.estAssistant(state));
+      : nomDeLOrateur(role, S.parleALAssistant(state));
     let label = div.querySelector(":scope > .role");
     if (!nom) {
       label?.remove();
@@ -625,6 +632,12 @@ export function createCodeChatView(ctx) {
     }
     label.className = role === "error" ? "role" : visible ? "role msg-auteur" : "role sr-only";
     if (label.textContent !== nom) label.textContent = nom;
+  }
+
+  /** « Assistant Reconstitution » quand c'est celui d'un projet qu'on lit ; vide sinon. */
+  function nomDeLAssistantAffiche() {
+    const s = S.assistantDeProjetOuvert(state);
+    return s ? S.nomDeLAssistantDuProjet(state, s.slug) : "";
   }
 
   /** Le modèle de la conversation affichée ; vide : celui du service. */
@@ -681,7 +694,7 @@ export function createCodeChatView(ctx) {
       !!input?.value.trim() || (state.composerAttachments?.length > 0);
     if (input) {
       input.disabled = !canSend;
-      input.placeholder = S.estAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message…";
+      input.placeholder = S.parleALAssistant(state) ? LIBELLES_ASSISTANT.composeur : "Message…";
     }
     if (send) {
       send.disabled = !canSend || !hasContent;
@@ -729,7 +742,7 @@ export function createCodeChatView(ctx) {
     const courante = state.sessions?.find((x) => x.session_id === state.sessionId);
     const modele = state.sessionId ? courante?.model || "" : state.modeleEnAttente || "";
     const mode = state.sessionId ? courante?.permission_mode || "" : state.modeEnAttente || "";
-    const assistant = S.estAssistant(state);
+    const assistant = S.parleALAssistant(state);
     composerInput?.chargerLesModeles?.();
     const occupe = !!state.busy;
 
@@ -813,6 +826,21 @@ export function createCodeChatView(ctx) {
       : S.projetDAccueil(state);
     const project = state.projects.find((p) => p.slug === slug);
 
+    if (S.assistantDeProjetOuvert(state)) {
+      const nom = nomDeLAssistantAffiche();
+      $("session-title-display").textContent = nom;
+      $("session-title-display").title = nom;
+      const etiquette = $("session-project-label");
+      if (etiquette) {
+        etiquette.hidden = false;
+        etiquette.textContent = "Suit ce projet et ses agents";
+      }
+      const choix = $("session-project-select");
+      if (choix) choix.hidden = true;
+      // Ses bornes sont posées par l'Atelier, tour par tour : elles n'ont pas été vérifiées dans VS Code.
+      poserLienVsCode({ hidden: true, href: "", title: "" });
+      return;
+    }
     if (S.estAssistant(state)) {
       // L'Assistant n'a pas de projet à choisir : son nom tient lieu de projet.
       const titreAssistant = current ? S.sessionLabel(current) : LIBELLES_ASSISTANT.nouvelle;

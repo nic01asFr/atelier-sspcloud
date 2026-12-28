@@ -83,6 +83,9 @@ def _default_work() -> Path:
     return Path(os.environ.get("ATELIER_WORK", os.environ.get("HOME", "/home/onyxia") + "/work"))
 
 
+CONNECTEURS_D_UN_ASSISTANT_DE_PROJET = ("webtools",)
+
+
 class AtelierSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ATELIER_", extra="ignore")
 
@@ -189,6 +192,8 @@ class AtelierSettings(BaseSettings):
     effort: str = ""
     default_model: str = ""  # vide = laisser le CLI / settings décider
     default_slug: str = "default"
+    # Les connecteurs que l'Assistant d'un projet reçoit en plus de ceux réservés aux Assistants.
+    assistant_projet_connecteurs: tuple[str, ...] = CONNECTEURS_D_UN_ASSISTANT_DE_PROJET
     # Repo mémoire user (assistant Wikichat) — slug canonique
     assistant_slug: str = "wikichat-memory"
     anthropic_base_url: str = "https://llm.lab.sspcloud.fr/api"
@@ -294,6 +299,11 @@ class AtelierSettings(BaseSettings):
     def assistant_sessions_dir(self) -> Path:
         return self.assistant_root / "assistant" / "sessions"
 
+    @property
+    def assistants_dir(self) -> Path:
+        """Les Assistants de projet, un dossier par projet : à côté de l'Assistant général, jamais dedans."""
+        return self.work_dir / "assistants"
+
     def masque_par_l_assistant(self, nom: str) -> bool:
         """Un dossier de `projects_dir` au nom de l'Assistant n'est pas un projet.
 
@@ -376,6 +386,7 @@ class AtelierSettings(BaseSettings):
             self.projects_dir,
             self.assistant_root,
             self.assistant_sessions_dir,
+            self.assistants_dir,
             self.secrets_dir,
             self.mcp_dir,
             self.mcp_effective_dir,

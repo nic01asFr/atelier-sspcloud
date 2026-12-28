@@ -93,7 +93,10 @@ def _projets(settings: AtelierSettings) -> str:
 
 
 def _pool(settings: AtelierSettings) -> str:
+    from mcp_gateway.atelier.gateway_mcp import IntegratedMcpStore
     from mcp_gateway.atelier.mcp_sync import SERVICE_ATELIER, _pool_enabled
+    from mcp_gateway.atelier.reserve_assistant import A_L_ASSISTANT
+    from mcp_gateway.db import connect
 
     sortie = []
     for nom, config in sorted(_pool_enabled(settings).items()):
@@ -103,6 +106,13 @@ def _pool(settings: AtelierSettings) -> str:
             config = {}
         transport = str(config.get("type") or ("stdio" if config.get("command") else "http"))
         sortie.append({"nom": nom, "transport": transport, "actif": True})
+    conn = connect(settings.gateway_db_path)
+    try:
+        reserves = IntegratedMcpStore(conn).connecteurs_reserves()
+    finally:
+        conn.close()
+    sortie += [{"nom": n, "transport": t, "actif": True, "reserve": A_L_ASSISTANT} for n, t in reserves.items()]
+    sortie.sort(key=lambda c: c["nom"])
     return _json({"connecteurs": sortie})
 
 
