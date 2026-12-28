@@ -344,7 +344,8 @@ export function createPanneauView(ctx) {
 
   const racine = () => document.getElementById("panneau");
   const vueCode = () => document.getElementById("view-code");
-  const dansLAssistant = () => S.estAssistant(state);
+  // Le général montre les créations de tous ; l'Assistant d'un projet, celles du sien, d'où qu'on l'ait ouvert.
+  const dansLAssistant = () => S.estAssistant(state) && !S.assistantDeProjetOuvert(state);
 
   function ouvrir(oui) {
     local.ouvert = !!oui;

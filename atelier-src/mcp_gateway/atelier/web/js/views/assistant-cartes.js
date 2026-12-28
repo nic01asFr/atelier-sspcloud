@@ -15,6 +15,8 @@
  * de l'Atelier (chemin absolu) ou en https.
  */
 
+import { carteDuRepertoire, fichesAProposer } from "../ui/assistant-du-projet.js";
+
 // L'issue des gestes déjà faits, par identifiant d'action ou de jeton : le fil
 // se reconstruit souvent, la carte doit se souvenir qu'on l'a annulée.
 const issues = new Map();
@@ -345,7 +347,7 @@ export function carteDAction(sortie) {
   if (!donnees || typeof donnees !== "object") return null;
   if (donnees.confirmation_requise === true && donnees.confirmation) return carteDApercu(donnees);
   const c = donnees.carte;
-  if (!c || typeof c !== "object" || !c.titre) return null;
+  if (!c || typeof c !== "object" || !c.titre) return carteDuRepertoire(donnees);
   return carteFaite(c, donnees);
 }
 
@@ -363,7 +365,7 @@ export function aUneCarte(sortie) {
   if (!donnees || typeof donnees !== "object") return false;
   if (donnees.confirmation_requise === true && donnees.confirmation) return true;
   const c = donnees.carte;
-  return !!(c && typeof c === "object" && c.titre);
+  return !!(c && typeof c === "object" && c.titre) || fichesAProposer(donnees).length > 0;
 }
 
 /**
