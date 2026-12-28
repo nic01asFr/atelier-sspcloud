@@ -10,6 +10,7 @@ Carte du 16/10/2026, lue dans le code (`mcp_sync.py`, `commandes/profils.py`, `l
 |---|---|---|---|---|
 | 1 | **Personne** (l'App) | la propriétaire, par l'interface web (PWA) ou la clé du propriétaire | session de l'interface, ou clé du propriétaire | aucun profil : décide, active, confirme. Invités : plus tard |
 | 2 | **Assistant** | une conversation `kind=assistant`, dossier de l'Assistant, sans projet à lui | `session_id` | `assistant` |
+| 2 bis | **Assistant d'un projet** (depuis le 28/12) | une conversation `kind=assistant_projet`, dans `assistants/<projet>/`, bornée à ce projet | `session_id`, adresse wikichat fixe | `assistant_projet` |
 | 3 | **Agent de projet** | une conversation `kind=code` dans un projet | `session_id` | `code` |
 | 4 | **Agent lancé, supervisé** | un agent qu'un autre agent (l'Assistant) a lancé, après aperçu et « Oui » de la personne | fiche avec `lance_par` | `code` du projet visé |
 | 5 | **Agent déclaré** (Pilote) | un agent planifié ou « à la demande » : un trigger `cron` de wikichat dont l'action est de lancer une session | fiche avec `lance_par`, origine `trigger:…` ou `routine:…` | `code` du projet visé, plus sa liste d'outils |
@@ -21,7 +22,7 @@ Carte du 16/10/2026, lue dans le code (`mcp_sync.py`, `commandes/profils.py`, `l
 
 Trois mots recouvrent des choses différentes :
 
-- **Profil d'accès** (`code`, `assistant`) : ce que `mcp_sync.configuration_du_profil` distribue. C'est le sens du présent document.
+- **Profil d'accès** (`code`, `assistant`, `assistant_projet`) : ce que `mcp_sync.configuration_du_profil` distribue. C'est le sens du présent document.
 - **Profil de la passerelle** (org, personnalisés, `resolve_web_profile`) : un ensemble de connecteurs de la passerelle. Il pré-remplit le formulaire d'un agent déclaré, et n'est pas le profil d'accès.
 - **Profil wikichat** (`WIKICHAT_PROFIL`) : le pont dit à wikichat quel profil servir.
 
@@ -29,7 +30,7 @@ Les « cinq niveaux » de la page Agents (Observateur, Assistant, Automate de ro
 
 ## 2. Comment un acteur reçoit son profil
 
-- **Côté serveur, par la fiche de la conversation** (`profil_effectif`, code). `kind=assistant` donne `assistant` ; tout le reste donne `code`.
+- **Côté serveur, par la fiche de la conversation** (`profil_effectif`, code). `kind=assistant` donne `assistant` ; `kind=assistant_projet`, dans son dossier et non lancée, donne `assistant_projet` ; tout le reste donne `code`.
 - Pour une conversation connue, l'en-tête `X-Atelier-Profil` ne peut que **restreindre**. Pour une conversation inconnue (VS Code, terminal), l'en-tête décide, `code` par défaut ; `assistant` exige un dossier sous celui de l'Assistant et l'absence de projet annoncé.
 - Un appel **sans conversation** garde l'ancien comportement (tout) et est journalisé. C'est le chemin de la passerelle et de claude.ai.
 - Les agents lancés n'ont pas de profil à eux : ils ont **le profil `code` du projet visé**, plus des plafonds et un mode (§4).
@@ -60,6 +61,9 @@ Seule à décider : activer un agent déclaré, couper un gardien, répondre à 
 
 ### Assistant
 Sans projet, il **délègue plutôt qu'il n'agit** (principe, « à revoir à l'usage »). Il gère les objets de l'Atelier, lance des agents (aperçu, jeton, « Oui »), montre les créations d'un projet qu'il nomme et ouvre un navigateur sur un projet désigné. Les gestes lourds passent par « À valider » ou un accord explicite. Il reçoit les connecteurs que la personne lui a choisis et atteint le reste par les méta-outils, dont la classe (lecture, engageante, réservée) est vérifiée côté serveur à l'appel.
+
+### Assistant d'un projet
+L'Assistant, borné à un projet : il en répond, en pilote les agents, et n'y écrit rien. Il voit l'état des autres projets par la carte et le répertoire, sans lire leurs fichiers ni leurs conversations. Détail : `profils-acces.md`.
 
 ### Agent de projet
 Travaille **dans son projet**. Voit les créations et le contexte de son projet, pas les autres projets : pour agir ailleurs il écrit aux agents de ce projet (wikichat), et `atelier_demander` n'existe pas encore (cadrage §2.4). Mode de permission par projet, remplaçable par conversation ; `bypass` n'est pas hérité par les agents lancés.

@@ -13,6 +13,18 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Un Assistant par projet, côté serveur** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
+  puis votre « Oui »), et garde ses engagements envers vous dans une page de notes. Il ne lit ni les fichiers ni les
+  conversations des autres projets, et n'écrit rien dans le sien. Il se sert du téléphone de l'Atelier à son tour, et
+  de la recherche web si elle est branchée. *Rien n'est encore visible à l'écran* : il s'ouvre pour l'instant par
+  `POST /v1/projects/<projet>/assistant`.
+- **Trouver le bon Assistant** : dites à l'Assistant général « celui qui s'occupe des panoramas », ou un nom mal écrit ; il
+  retrouve le projet, et vous demande lequel si deux se ressemblent.
+- **Un agent lancé sans projet n'atteint plus un connecteur réservé** : il naît dans le dossier de l'Assistant et passait
+  pour lui. Le téléphone est désormais aux seules sessions Assistant, pas aux agents qu'elles lancent.
+- **Une adresse de messagerie par conversation, même pour un nom de projet long** : au-delà de 32 caractères, wikichat
+  coupait le nom, et deux conversations d'un même projet pouvaient recevoir le courrier l'une de l'autre.
+
 - **Un connecteur réservé à vos sessions Assistant** : sur sa fiche, onglet « Réglages », « Réserver aux sessions
   Assistant ». Les projets ne le reçoivent plus et son secret ne sort plus de la passerelle. Les sessions Assistant s'en
   servent une à la fois : la main se libère dès que l'une a fini de répondre, ou après deux minutes sans action, et celle

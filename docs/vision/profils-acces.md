@@ -40,6 +40,23 @@ précise `architecture-transverse.md` §1.1 (acteurs) et §1.5 (outils), et il f
 - Les règles de `assistant-synthese.md` §2 s'appliquent : confirmation, inverse, preuve,
   « À valider ».
 
+## Profil « Assistant d'un projet »
+
+Ajouté le 28/12/2026 (décision A-10). Un profil **restreint comme `code`** qu'on élargit, pas un accès d'Assistant qu'on
+rogne : un oubli le laisse au plus fermé.
+
+| Brique | Accès | Encadrement |
+|---|---|---|
+| Outils natifs | lire son projet et son dossier ; écrire `notes.md` | ni Bash, ni sous-agents, ni WebSearch ; lecture des autres projets, des autres Assistants, des secrets et de l'état de l'Atelier refusée dans tous les modes (`assistant_projet.reglages`) |
+| Atelier | une liste fermée (`OUTILS_DE_L_ASSISTANT_DE_PROJET`) : la carte, le répertoire des Assistants, lancer, suivre, écrire, interrompre et décider pour les agents de son projet, montrer, retrouver | le projet vient de la fiche ; une conversation ou une demande d'un autre projet reçoit le refus d'un objet inexistant ; un lancement est toujours un aperçu, et toujours supervisé |
+| Connecteurs | ceux réservés aux Assistants (chacun son tour) et `assistant_projet_connecteurs` (la recherche web) | déclarés un par un par le serveur `atelier` ; tout autre est refusé ; pas de méta-outils |
+| wikichat | comme un agent code de son projet | son adresse, `<projet>-assistant`, est réservée : un agent lancé ne peut pas la prendre |
+| Onyxia, compositions, réglages de l'Atelier | aucun | il renvoie à l'Assistant général |
+
+**Qui l'a** : une fiche de type `assistant_projet`, dont le dossier est `~/work/assistants/<projet>/sessions/<id>`, et que
+personne n'a lancée. Il manque l'un des trois : profil `code`. Une conversation ouverte dans VS Code dans ce dossier, sans
+être celle de l'Atelier, est en `code`.
+
 ## Onyxia : lié au déploiement d'un projet
 
 Le but : relier **de façon standard un projet à un pod** (et, s'il le faut, à un accès GPU).
@@ -114,6 +131,7 @@ catalogue (`commandes/catalogue.py`).
 | Requête | Profil retenu |
 |---|---|
 | conversation de l'Assistant (`kind = assistant`, ou dossier sous `assistant_root`) | `assistant` ; `code` si l'en-tête annonce `code` |
+| conversation de l'Assistant d'un projet (type et dossier, jamais lancée) | `assistant_projet` ; `code` si l'en-tête annonce `code` |
 | toute autre conversation connue | `code`, quel que soit l'en-tête |
 | conversation inconnue (VS Code, terminal, lancement hors de l'app ; `poste` compris) | l'en-tête, `code` par défaut ; `assistant` seulement sans `X-Atelier-Projet` et avec un `X-Atelier-Dossier` sous `assistant_root` (correctif du 26/09 : l'Assistant hors de l'app ne recevait que les 8 outils de `code`) |
 | sans conversation (passerelle, claude.ai, ancien client) | comportement d'avant (tout), sauf en-tête `code` et sauf les connecteurs réservés aux sessions Assistant (`reserve_assistant.py`) ; journalisé |

@@ -44,6 +44,10 @@ class Occupe(ValueError):
     """L'Assistant du projet répond : on ne le range pas sous ses pieds."""
 
 
+class ProjetInconnu(ValueError):
+    """Aucun projet de ce nom, ou l'Assistant général, qui n'en est pas un."""
+
+
 # ── Où il vit ────────────────────────────────────────────────────────────
 
 
@@ -89,7 +93,7 @@ def _projet(settings: Any, slug: str) -> Any:
 
     trouve = next((p for p in ProjectStore(settings).list_projects(include_archived=True) if p.slug == slug), None)
     if trouve is None or trouve.kind == "assistant":
-        raise ValueError(f"projet inconnu : {slug[:60]!r}")
+        raise ProjetInconnu(f"projet inconnu : {slug[:60]!r}")
     if trouve.archived:
         raise ValueError(f"projet rangé : {slug} ; ressortez-le pour ouvrir son Assistant")
     return trouve
@@ -364,6 +368,7 @@ def adresse_connue(settings: Any, slug: str) -> str:
 __all__ = [
     "KIND",
     "Occupe",
+    "ProjetInconnu",
     "active",
     "adresse_connue",
     "conversations",
