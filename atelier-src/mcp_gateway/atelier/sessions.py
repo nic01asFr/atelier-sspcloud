@@ -16,6 +16,7 @@ from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from mcp_gateway.atelier import assistant_projet
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.harness import (
     AtelierEvent,
@@ -58,7 +59,7 @@ SessionState = Literal[
     "archived",
 ]
 
-WorkspaceKind = Literal["assistant", "code"]
+WorkspaceKind = Literal["assistant", "code", "assistant_projet"]
 
 
 def _kind_for_slug(settings: AtelierSettings, slug: str) -> WorkspaceKind:
@@ -85,6 +86,8 @@ def _cwd_for_new_session(
 ) -> Path:
     if kind == "assistant":
         return _assistant_session_cwd(settings, session_id)
+    if kind == assistant_projet.KIND:
+        return assistant_projet.dossier_des_conversations(settings, slug) / session_id
     return _project_cwd(settings, slug)
 
 
@@ -495,7 +498,7 @@ class SessionRecord:
             if k not in data:
                 continue
             v = data[k]
-            if k == "kind" and v not in ("assistant", "code"):
+            if k == "kind" and v not in ("assistant", "code", assistant_projet.KIND):
                 continue
             if k == "mcp_overlay" and not isinstance(v, dict):
                 continue
@@ -724,6 +727,8 @@ class SessionStore:
             # autre nom ne ferait que mentir sur l'endroit où elle travaille.
             slug = self.settings.assistant_slug
         slug_de_projet_valide(slug, self.settings)
+        if kind == assistant_projet.KIND and slug == self.settings.assistant_slug:
+            raise ValueError("un Assistant de projet a besoin d'un projet")
         model = model if model is not None else self.settings.default_model
         resolved_kind = kind or _kind_for_slug(self.settings, slug)
         cwd = _cwd_for_new_session(self.settings, slug, resolved_kind, sid)
@@ -2163,6 +2168,9 @@ class SessionStore:
         rec = self.get(session_id)
         if not rec:
             raise KeyError(session_id)
+        if rec.kind == assistant_projet.KIND:
+            # La suite réécrirait son dossier comme celui d'un agent code, avec tout le pool.
+            raise ValueError("un Assistant de projet n'a pas de connecteurs à choisir : ils viennent de son profil")
         if rec.kind == "assistant":
             _normalize_assistant_cwd(self.settings, rec)
         # Le « + » du fil règle le choix du DOSSIER, pas de la seule

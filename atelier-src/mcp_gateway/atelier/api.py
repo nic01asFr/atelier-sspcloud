@@ -2011,6 +2011,8 @@ def build_app(
             rec = store.patch_mcp_overlay(session_id, body.overlay)
         except KeyError:
             raise HTTPException(404, "session not found") from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         upstream = getattr(request.app.state, "upstream_status", {}) or {}
         return store.get_mcp_state(rec, upstream)
 

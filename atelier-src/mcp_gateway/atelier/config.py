@@ -294,6 +294,11 @@ class AtelierSettings(BaseSettings):
     def assistant_sessions_dir(self) -> Path:
         return self.assistant_root / "assistant" / "sessions"
 
+    @property
+    def assistants_dir(self) -> Path:
+        """Les Assistants de projet, un dossier par projet : à côté de l'Assistant général, jamais dedans."""
+        return self.work_dir / "assistants"
+
     def masque_par_l_assistant(self, nom: str) -> bool:
         """Un dossier de `projects_dir` au nom de l'Assistant n'est pas un projet.
 
@@ -376,6 +381,7 @@ class AtelierSettings(BaseSettings):
             self.projects_dir,
             self.assistant_root,
             self.assistant_sessions_dir,
+            self.assistants_dir,
             self.secrets_dir,
             self.mcp_dir,
             self.mcp_effective_dir,

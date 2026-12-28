@@ -22,7 +22,7 @@ from mcp_gateway.atelier.mcp_secrets import (
 
 log = logging.getLogger("atelier.mcp_sync")
 
-WorkspaceKind = Literal["assistant", "code"]
+WorkspaceKind = Literal["assistant", "code", "assistant_projet"]
 
 # La passerelle de l'Atelier, telle qu'un projet la désigne.
 SERVICE_ATELIER = "atelier"
