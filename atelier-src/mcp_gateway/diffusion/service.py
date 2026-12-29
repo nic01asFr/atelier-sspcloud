@@ -70,7 +70,8 @@ THEME = Path(__file__).resolve().parents[1] / "atelier" / "web" / "css" / "maiso
 
 _EMPREINTE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
-_PROJET = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
+# La forme d'un projet dans l'Atelier (`artifacts.FORME_SLUG`).
+_PROJET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class Refus(ValueError):
@@ -144,12 +145,14 @@ class Diffusion:
         cle_personne: str,
         porte: httpx.AsyncClient,
         jeton_porte: str,
+        page: str,
         theme: Path = THEME,
     ) -> None:
         if min(len(jeton_atelier), len(cle_personne), len(jeton_porte)) < 32 or jeton_atelier == cle_personne:
             raise ValueError("chaque clé fait 32 caractères au moins, et celle de la personne n'est qu'à elle")
         self.installateur = installateur
         self._dossier = dossier
+        self._page = page.rstrip("/")
         self._archives = dossier / "archives"
         self._archives.mkdir(parents=True, exist_ok=True)
         self._jeton_atelier, self._cle, self._jeton_porte = jeton_atelier, cle_personne, jeton_porte
@@ -360,7 +363,7 @@ class Diffusion:
             ident = await self.proposer(brut)
         except ValueError as exc:
             return JSONResponse({"erreur": str(exc) if isinstance(exc, Refus) else "JSON attendu"}, 422)
-        return JSONResponse({"service": ident, "page": f"/s/{ident}", "etat": "proposee"}, 201)
+        return JSONResponse({"service": ident, "page": f"{self._page}/s/{ident}", "etat": "proposee"}, 201)
 
     async def proposer(self, brut: dict[str, Any]) -> str:
         projet, nom = brut.get("projet"), brut.get("nom")
@@ -436,7 +439,7 @@ class Diffusion:
             "adresse": self._adresse(ident) if s["en_service"] else None,
             "partage": s["partage"],
             "acces_ouverts": sum(not a["revoque"] and a["expire_le"] > time.time() for a in s["acces"]),
-            "page": f"/s/{ident}",
+            "page": f"{self._page}/s/{ident}",
             "versions": {n: {k: v[k] for k in ("etat", "etape", "raison", "commit")} for n, v in s["versions"].items()},
         })
 
@@ -664,6 +667,7 @@ def main() -> None:  # pragma: no cover - lancement
     diffusion = Diffusion(
         Path(e.get("DIFFUSION_DOSSIER", "/donnees")), Installateur(reglages, Kubernetes.du_pod(reglages.espace)),
         jeton_atelier=e["DIFFUSION_JETON_ATELIER"], cle_personne=e["DIFFUSION_CLE"], jeton_porte=e["PORTE_ADMIN"],
+        page=e["DIFFUSION_PAGE"],
         porte=httpx.AsyncClient(base_url=f"http://{e['PORTE_SERVICE']}:8081", timeout=10, trust_env=False),
     )
     commun: dict[str, Any] = {"host": "0.0.0.0", "access_log": False, "server_header": False, "proxy_headers": False}

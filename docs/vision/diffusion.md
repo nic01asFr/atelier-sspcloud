@@ -3,7 +3,7 @@
 > **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
 > SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le service de
 > diffusion (`diffusion/service.py`, `installateur.py`, `pages.py`) est écrit et testé devant un faux cluster : il n'a encore
-> rien installé pour de vrai. Restent son chart et son rôle, puis la commande de l'Atelier qui propose.
+> rien installé pour de vrai. L'Atelier sait proposer une version (`commandes/diffusion.py`). Restent le chart et le rôle.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -171,8 +171,8 @@ L'Assistant du projet répond de l'état du service et peut proposer une version
 3. **Diffusion** : la page de confirmation, le modèle de pod et la bascule sont écrits et testés. Restent le chart et le rôle
    (`charts/**`, zone protégée : relu par la personne), et le pod d'essai.
 4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.
-5. **Réglage « Diffusion »** dans l'Atelier : proposer, voir l'usage, révoquer, tout couper. Les agents proposent, avec ce
-   dont l'application a besoin (réseau, secrets, envois), montré en une page.
+5. **Diffusion vue de l'Atelier** : proposer, lire l'état et couper sont écrits, pour les agents. Reste l'écran : la diffusion
+   sur la fiche d'une création, avec son usage.
 6. **Premiers services réels** : une petite application, puis un service qui demande un modèle, avec son guichet. Les
    services déjà en ligne suivent un par un, leur code enregistré d'abord dans leur dépôt.
 7. **Pages seules** : servies figées par la même porte, sans pod.
