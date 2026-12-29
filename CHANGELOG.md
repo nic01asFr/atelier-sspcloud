@@ -13,6 +13,12 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
+  numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
+  par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais
+  accord : ce qui demande un « Oui » se confirme à l'écran. Coupé au départ. *Essayé avec un faux relais ; pas encore avec un
+  vrai téléphone ni un vrai modèle.*
+
 - **Le connecteur dit la vérité d'un message envoyé en plein travail** : il annonçait « Tour lancé » alors que le message
   avait rejoint le tour en cours, puis perdait la vue de ce tour. Il répond maintenant « en file », garde la vue, et
   montre le moment où l'agent lit le message. La fin d'un tour n'y est plus répétée.

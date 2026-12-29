@@ -525,6 +525,29 @@ services de poussée (FCM, Mozilla, Apple) — c'est ce que vérifie « Envoyer 
 **Doc** : [`vision/architecture-transverse.md`](vision/architecture-transverse.md) §1.7 et §1.8 ;
 [`vision/attendre-sans-refuser.md`](vision/attendre-sans-refuser.md).
 
+### 6.3 Messages par SMS
+
+*Écrit et essayé avec un faux relais ; pas encore avec un vrai téléphone ni un vrai modèle.* La personne écrit au numéro d'un
+téléphone dédié, l'Assistant général lui répond par SMS. Le téléphone est relié à un relais à part, que l'Atelier interroge :
+rien n'entre dans l'Atelier depuis l'extérieur.
+
+- **Relier** : Réglages, « Messages par SMS » : l'adresse du relais et un jeton de droit « ligne », puis « Ouvrir les SMS ».
+  Coupé au départ, et réservé à la personne : un agent qui a la clé peut lire l'état, pas le régler ;
+- **La conversation** : « Messages du téléphone », dans la vue Assistant. Elle prend le modèle de votre dernière conversation
+  d'Assistant et se règle comme une autre. Ce que vous y tapez à l'écran ne part pas par SMS ;
+- **La réponse** part seule : texte simple, 480 caractères au plus (coupée proprement au-delà), 30 par jour. Plusieurs SMS
+  arrivés pendant que l'Assistant travaille reçoivent une seule réponse ;
+- **Un SMS ne vaut jamais accord** : le numéro affiché se falsifie. Un « oui » par SMS ne confirme aucun aperçu, et le tour se
+  joue en mode `default` même si la conversation est réglée autrement. Si l'Assistant attend un accord, sa réponse le dit ;
+- **Un redémarrage ne perd rien** : un message est gardé sur disque avant d'être accusé, une réponse garde le même identifiant
+  d'un essai à l'autre, et le téléphone ne l'envoie qu'une fois. Après deux tours coupés, l'Atelier le dit par SMS.
+
+**Ce que ça ne fait pas.** L'Assistant n'écrit pas le premier : pas de SMS quand un agent attend. Pas d'image ni de pièce
+jointe. Un message vieux de plus d'un jour n'est pas traité. Quand vous donnez à l'écran l'accord attendu, la suite se lit à
+l'écran. L'Atelier ne connaît pas le numéro admis : il est inscrit sur le téléphone, qui filtre aussi les codes de connexion.
+
+**Code** : `ligne_sms.py`, `ligne_routes.py` (`/v1/ligne`), `sessions.py` (`jouer_si_libre`), `web/js/views/ligne.js`.
+
 ---
 
 ## 7. Créations, panneau, bureaux

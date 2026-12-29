@@ -1915,6 +1915,26 @@ export async function retirerSecret(nom, rangement = "general") {
   return res.json();
 }
 
+/** La ligne téléphonique (SMS) : réglage et état. Jamais le jeton. */
+export async function lireLigne() {
+  const res = await fetch("/v1/ligne", { headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** `{sms?, adresse?, jeton?}` : ce qui n'est pas donné ne change pas. */
+export async function reglerLigne(corps) {
+  const res = await fetch("/v1/ligne", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(corps) });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+export async function oublierJetonLigne() {
+  const res = await fetch("/v1/ligne/jeton", { method: "DELETE", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** Connecte le compte : le jeton part une fois, l'Atelier le vérifie auprès de GitHub puis le garde. */
 export async function connecterGithub(corps) {
   const res = await fetch("/v1/github", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(corps) });

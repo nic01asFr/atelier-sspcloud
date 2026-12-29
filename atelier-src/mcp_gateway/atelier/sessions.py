@@ -1674,6 +1674,21 @@ class SessionStore:
         threading.Thread(target=travail, name=f"tour-{session_id[:8]}", daemon=True).start()
         return ""
 
+    def jouer_si_libre(self, session_id: str, message: str, **options: Any) -> TurnResult | None:
+        """Joue un tour à soi ; `None`, et rien n'est fait, si la conversation est prise.
+
+        Pour qui doit savoir que la réponse est celle de son message (un SMS) :
+        glissé dans le tour d'un autre, il n'en aurait pas une à lui.
+        """
+        if self.get(session_id) is None:
+            raise KeyError(session_id)
+        with self._verrou_des_tours:
+            if session_id in self._reservees:
+                return None
+            self._reservees.add(session_id)
+            self._a_arreter.discard(session_id)
+        return self._jouer(session_id, message, **options)
+
     def joindre(self, session_id: str, message: str, *, autonome: bool = False) -> str:
         """Glisse le message dans le tour en cours, et rend son identifiant.
 

@@ -87,6 +87,7 @@ from mcp_gateway.atelier.sessions import enregistrer_les_routes_des_processus
 from mcp_gateway.atelier.automates import enregistrer_les_automates
 from mcp_gateway.atelier.accords import enregistrer_les_accords
 from mcp_gateway.atelier.assistant import enregistrer_l_assistant
+from mcp_gateway.atelier.ligne_routes import enregistrer_la_ligne
 from mcp_gateway.atelier.vscode_handoff import (
     ecrire_mode_machine,
     prepare_vscode_handoff,
@@ -924,7 +925,11 @@ def build_app(
             surveillance_des_alertes = asyncio.create_task(
                 app.state.notifieur.surveiller_les_alertes(lire_les_alertes)
             )
+        # Les SMS de la personne, si elle a ouvert la ligne.
+        app.state.ligne.demarrer()
         yield
+        # On ne relève plus ; une réponse en cours se finit avec les autres tours, ci-dessous.
+        app.state.ligne.arreter()
         # Un agent qui finit pendant l'arrêt ne reprend pas sa composition ici
         # (`etape_agent.py`) : le prochain démarrage le fera.
         app.state.arret_en_cours = True
@@ -936,6 +941,7 @@ def build_app(
                 settings.arret_attente_s,
                 bilan_dans=settings.work_dir / ".atelier-etat" / "arrets" / "bilans.jsonl",
             )
+        await asyncio.to_thread(app.state.ligne.arreter, 5.0)
         if surveillance_des_alertes is not None:
             surveillance_des_alertes.cancel()
             try:
@@ -3725,6 +3731,7 @@ def build_app(
     enregistrer_les_automates(app)
     enregistrer_les_accords(app)
     enregistrer_l_assistant(app)
+    enregistrer_la_ligne(app)
 
     # La porte MCP de l'Atelier : ce que l'interface sait faire devient
     # appelable par un agent (voir mcp_endpoint).
