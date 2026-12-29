@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -278,6 +279,33 @@ def test_revenir_a_la_version_precedente_puis_aux_fichiers(banc: Banc) -> None:
         await banc.service.servir(SLUG, NOM, None)
         assert (await banc.lire())["texte"] == "trois"
         assert banc.versions.en_service(SLUG, NOM) is None
+
+    tourner(banc, scenario)
+
+
+def test_une_visite_pendant_le_changement_ne_relance_pas_l_ancienne(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    """La visite vérifie l'ancienne copie au moment où la personne en sert une autre."""
+    verifier, appels = banc.versions.verifier, []
+
+    def lentement(slug: str, nom: str, numero: int) -> dict[str, Any]:
+        # La vérification de la version 1 finit après l'arrêt de l'application, et
+        # avant que la version 2, vérifiée une seconde fois, ne démarre.
+        appels.append(numero)
+        time.sleep(0.5 if numero == 1 else 0.8 if appels.count(2) == 2 else 0)
+        return verifier(slug, nom, numero)
+
+    async def scenario() -> None:
+        await banc.figer()
+        await banc.service.servir(SLUG, NOM, 1)
+        await banc.service.arreter(SLUG, NOM)
+        banc.app("deux")
+        banc.commit("deux")
+        await banc.figer()
+        monkeypatch.setattr(banc.versions, "verifier", lentement)
+        visite = asyncio.create_task(banc.service.demarrer(SLUG, NOM, attendre=False))
+        await asyncio.sleep(0.1)
+        await asyncio.gather(visite, banc.service.servir(SLUG, NOM, 2))
+        assert (await banc.lire())["texte"] == "deux"
 
     tourner(banc, scenario)
 

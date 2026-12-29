@@ -342,13 +342,23 @@ class ServiceApps:
         return self.fiche(slug, nom, manifeste)
 
     async def _lancer(
-        self, slug: str, nom: str, manifeste: Manifeste, version: int | None, *, attendre: bool = True
+        self,
+        slug: str,
+        nom: str,
+        manifeste: Manifeste,
+        version: int | None,
+        *,
+        attendre: bool = True,
+        pour_la_bascule: bool = False,
     ) -> None:
         base = nom_de_l_artefact(nom)
         racine, etiquette = self.racine_projet(slug), "brouillon"
         if version is not None:
             if self.superviseur.cible(slug, nom) is None:
                 await asyncio.to_thread(self.versions.verifier, slug, base, version)
+                if (slug, nom) in self._en_bascule and not pour_la_bascule:
+                    # La personne a changé de version pendant la vérification.
+                    return
             racine = self.versions.copie(slug, base, version)
             etiquette = self.versions.etiquette(slug, base, version)
         donnees = None
@@ -394,7 +404,12 @@ class ServiceApps:
                         await self._reprendre(slug, nom, avant, tournait)
                         reste = f"la version {avant} reste" if avant else "les fichiers du projet restent"
                         raise ErreurDeVersion(f"la version {version} ne démarre pas ; {reste} en service.\n{echec}")
-                self.versions.noter_en_service(slug, nom, version, par)
+                try:
+                    self.versions.noter_en_service(slug, nom, version, par)
+                except OSError:
+                    # Non notée, elle n'est pas en service : la prochaine visite relance la précédente.
+                    await self.superviseur.arreter(slug, nom, raison="changement de version non enregistré")
+                    raise
             finally:
                 self._en_bascule.discard((slug, nom))
             return rendu
@@ -405,7 +420,7 @@ class ServiceApps:
             manifeste = charger_manifeste(self.versions.copie(slug, nom, version), nom)
             if manifeste is None:
                 return "pas de manifeste dans la copie"
-            await self._lancer(slug, nom, manifeste, version)
+            await self._lancer(slug, nom, manifeste, version, pour_la_bascule=True)
         except (ErreurApplication, ManifesteInvalide, ArtefactInconnu, OSError) as exc:
             return str(exc)
         info = self.superviseur.etat(slug, nom)
@@ -421,7 +436,7 @@ class ServiceApps:
         try:
             manifeste = self.manifeste(slug, nom)
             if manifeste is not None and manifeste.service:
-                await self._lancer(slug, nom, manifeste, version)
+                await self._lancer(slug, nom, manifeste, version, pour_la_bascule=True)
         except (ErreurApplication, ManifesteInvalide, ApplicationInconnue, OSError) as exc:
             log.warning("reprise de %s/%s : %s", slug, nom, exc)
 
