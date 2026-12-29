@@ -45,6 +45,8 @@ PREPARATION_MAX_S = 1800
 MARGE_DEMARRAGE_S = 180
 SAUVEGARDES_GARDEES = 10
 RELANCES_MAX = 2
+ESSAIS = 4
+ENTRE_ESSAIS_S = 2.0
 
 # Ce qu'« Internet » n'ouvre pas : les autres services de l'espace et du cluster.
 ADRESSES_INTERNES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10")
@@ -420,18 +422,24 @@ class Kubernetes:
     def du_pod(cls, espace: str) -> Kubernetes:  # pragma: no cover - dans un cluster seulement
         compte = Path("/var/run/secrets/kubernetes.io/serviceaccount")
         client = httpx.AsyncClient(
-            base_url="https://kubernetes.default.svc", verify=str(compte / "ca.crt"), timeout=20, trust_env=False
+            base_url="https://kubernetes.default.svc", verify=str(compte / "ca.crt"), timeout=10, trust_env=False
         )
         return cls(espace, client, lambda: (compte / "token").read_text(encoding="utf-8").strip())
 
     async def _demander(self, methode: str, base: str, suite: str, **k: Any) -> httpx.Response:
         entetes = {"Authorization": f"Bearer {self._jeton()}", **k.pop("headers", {})}
-        try:
-            return await self._client.request(
-                methode, f"/{base}/namespaces/{self.espace}/{suite}", headers=entetes, **k
-            )
-        except httpx.HTTPError as exc:
-            raise ErreurInstallation(f"le cluster ne répond pas ({type(exc).__name__})") from None
+        for essai in range(1, ESSAIS + 1):
+            try:
+                return await self._client.request(
+                    methode, f"/{base}/namespaces/{self.espace}/{suite}", headers=entetes, **k
+                )
+            except httpx.HTTPError as exc:
+                # Lire, appliquer et effacer se répètent sans effet de plus : une
+                # coupure passagère ne doit pas défaire une installation.
+                if essai == ESSAIS:
+                    raise ErreurInstallation(f"le cluster ne répond pas ({type(exc).__name__})") from None
+                await asyncio.sleep(ENTRE_ESSAIS_S * essai)
+        raise AssertionError("jamais atteint")
 
     @staticmethod
     def _verifier(r: httpx.Response, quoi: str) -> None:

@@ -52,8 +52,11 @@ class Cluster:
         self.echouent: set[str] = set()
         self.redemarrages = 0
         self.delai_s = 0.05
+        self.coupures: list[type[httpx.TransportError]] = []
 
     def repondre(self, requete: httpx.Request) -> httpx.Response:
+        if self.coupures:
+            raise self.coupures.pop()("coupure", request=requete)
         assert requete.headers["authorization"] == "Bearer jeton-du-pod"
         morceaux = requete.url.path.split("/namespaces/user-essai/")[1].split("/")
         genre, nom = morceaux[0], (morceaux[1] if len(morceaux) > 1 else "")
@@ -249,6 +252,17 @@ def test_une_version_qui_plante_en_boucle_n_attend_pas_tout_le_delai(cluster: Cl
     with pytest.raises(ErreurInstallation, match="s'arrête aussitôt lancée(?s:.*)la cause dans le journal"):
         cluster.installer(version(2, donnees=True), precedente=v1)
     assert time.monotonic() - debut < 5
+
+
+def test_une_coupure_passagere_ne_fait_pas_echouer_l_installation(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mcp_gateway.diffusion.installateur.ENTRE_ESSAIS_S", 0.001)
+    cluster.coupures = [httpx.ConnectTimeout, httpx.ReadTimeout]
+    cluster.installer(version())
+    assert cluster.noms("deployments") == [f"{SERVICE}-v1"]
+    # Une vraie panne se dit, sans attendre sans fin.
+    cluster.coupures = [httpx.ConnectTimeout] * 1000
+    with pytest.raises(ErreurInstallation, match="le cluster ne répond pas"):
+        cluster.installer(version(2))
 
 
 def test_une_preparation_ratee_ne_coupe_rien(cluster: Cluster) -> None:
