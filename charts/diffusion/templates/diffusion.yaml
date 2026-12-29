@@ -99,10 +99,11 @@ spec:
                 secretKeyRef:
                   name: atelier-diffusion-acces
                   key: jeton
+          # La page s'ouvre la dernière, une fois l'état repris et la porte prévenue.
           readinessProbe:
             httpGet:
-              path: /sante
-              port: interne
+              path: /entrer
+              port: page
             periodSeconds: 5
           livenessProbe:
             httpGet:
