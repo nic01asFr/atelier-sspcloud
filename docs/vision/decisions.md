@@ -63,7 +63,11 @@ Statut :
 Ces points se trancheront avant le jalon concerné (`coherence-croisee.md` §5.3,
 `relecture-grand-public.md` §5) :
 
-- partage à des tiers après `passerelle-auth` ;
+- partage à des tiers : n'attend plus `passerelle-auth` (28/12) ; SSPCloud sert de démonstration et tous les modes doivent y
+  marcher, accès public compris, l'ensemble restant transportable ailleurs (N). Conception : [`diffusion.md`](diffusion.md) ;
+- **Service maintenu par un projet** : le service est une version figée, mise en service par la personne ; un service qui ne
+  s'éprouve que dans son pod se modifie dans un pod d'essai, plus dans le pod en service (accord de N, 29/12, qui précise la
+  règle du 12/12 « d'abord en direct dans le pod, puis versionner »). Cycle : [`diffusion.md`](diffusion.md).
 - canal de notification hors Atelier ;
 - unité de dépense affichée (part du forfait) ;
 - mode d'édition à la main des pages ;
