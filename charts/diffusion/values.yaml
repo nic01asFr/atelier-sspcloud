@@ -27,7 +27,7 @@ applications:
   tailleDonnees: 2Gi
 
 securite:
-  # La clé de la page : 20 caractères au moins. Vide, elle est tirée au sort.
+  # La clé de la page de secours : 20 caractères au moins. Vide, elle est tirée au sort.
   # L'Atelier et ses agents ne doivent jamais l'avoir.
   cle: ""
 

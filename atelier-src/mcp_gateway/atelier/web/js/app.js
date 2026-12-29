@@ -372,6 +372,7 @@ function createApp() {
   });
   const cartes = createCartesActions({
     api,
+    apresUnOui: () => panneau.relireLePartage(),
     racine: () => $("thread"),
     erreur: (msg) => {
       S.setError(state, msg);

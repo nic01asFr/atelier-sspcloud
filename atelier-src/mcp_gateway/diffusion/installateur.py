@@ -690,6 +690,10 @@ class Installateur:
                 raise ErreurInstallation(sinon)
             await asyncio.sleep(self.pas_s)
 
+    async def journal(self, v: Version) -> str:
+        """Les dernières lignes de l'application en service."""
+        return await self._journal(("application",), **self._pods_de(v))
+
     async def _journal(self, conteneurs: tuple[str, ...], **etiquettes: str) -> str:
         for pod in (await self.kube.pods(**etiquettes))[:1]:
             for conteneur in conteneurs:

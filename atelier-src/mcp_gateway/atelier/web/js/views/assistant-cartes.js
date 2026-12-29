@@ -74,6 +74,11 @@ const LIBELLES_D_APERCU = {
   atelier_projet_structurer: "Mettre le projet à la structure de l’Atelier",
   atelier_projet_deployer_declarer: "Déclarer le déploiement du projet",
   atelier_decider: "Accorder cette autorisation",
+  atelier_diffusion_servir: "Mettre en service hors de l’Atelier",
+  atelier_diffusion_partager: "Ouvrir cette application",
+  atelier_diffusion_rouvrir: "Rouvrir le partage",
+  atelier_diffusion_couper: "Couper tout accès",
+  atelier_diffusion_mises_a_jour: "Laisser les agents la mettre à jour",
 };
 
 // Les champs d'un aperçu qu'on montre, dans cet ordre, s'ils sont simples.
@@ -86,6 +91,18 @@ const CHAMPS_D_APERCU = [
   ["mode", "Mode"],
   ["branche", "Branche"],
   ["message", "Consigne"],
+  ["application", "Application"],
+  ["version", "Version"],
+  ["contenu", "Contenu"],
+  ["demande", "Elle demande"],
+  ["nouveau", "En plus qu’avant"],
+  ["tests", "Tests"],
+  ["changements", "Changements"],
+  ["avec", "Ouverte à"],
+  ["limite", "Limite"],
+  ["adresse", "Adresse"],
+  ["peut_l_ouvrir", "Peut l’ouvrir"],
+  ["ensuite", "Ensuite"],
 ];
 
 const LIBELLES_DE_PREUVE = {
@@ -217,7 +234,7 @@ function lire(sortie) {
 function bouton(texte, classe, evenement, detail) {
   const b = document.createElement("button");
   b.type = "button";
-  b.className = `ghost btn-sm ${classe}`;
+  b.className = classe.includes("primary") ? `btn-sm ${classe}` : `ghost btn-sm ${classe}`;
   b.textContent = texte;
   b.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -237,6 +254,25 @@ function lienVoir(voir) {
   a.className = "msg-carte-voir";
   a.textContent = "Voir";
   return a;
+}
+
+/** Ce que la personne doit emporter (un lien, une clé) : copié d'un geste, montré si le navigateur refuse. */
+function boutonCopier(copier) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "ghost btn-sm msg-carte-copier";
+  b.textContent = String(copier.libelle || "Copier");
+  b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(String(copier.valeur));
+      b.textContent = "Copié";
+    } catch {
+      const code = document.createElement("code");
+      code.textContent = String(copier.valeur);
+      b.replaceWith(code);
+    }
+  });
+  return b;
 }
 
 function duree(valeur) {
@@ -265,6 +301,7 @@ function carteFaite(c, donnees) {
   gestes.className = "msg-carte-gestes";
   const voir = lienVoir(c.voir);
   if (voir) gestes.appendChild(voir);
+  if (c.copier?.valeur) gestes.appendChild(boutonCopier(c.copier));
   const action = String(c.action || "");
   const annuler = c.annuler && typeof c.annuler === "object" ? c.annuler : null;
   const issue = issueDe(action);
@@ -293,10 +330,12 @@ function carteDApercu(d) {
   const titre = document.createElement("strong");
   titre.textContent = LIBELLES_D_APERCU[d.commande] || "Action à confirmer";
   boite.appendChild(titre);
-  const note = document.createElement("p");
-  note.className = "msg-carte-note";
-  note.textContent = "Rien n’est fait tant que vous n’avez pas dit oui.";
-  boite.appendChild(note);
+  if (!["encours", "fait"].includes(issueDe(String(d.confirmation || ""))?.etat)) {
+    const note = document.createElement("p");
+    note.className = "msg-carte-note";
+    note.textContent = "Rien n’est fait tant que vous n’avez pas dit oui.";
+    boite.appendChild(note);
+  }
   const apercu = d.apercu && typeof d.apercu === "object" ? d.apercu : {};
   if (apercu.refus) {
     const p = document.createElement("p");
@@ -394,6 +433,7 @@ export function sansAssistantsRepetes(blocs) {
  * @param {() => void} [ctx.rendreLeFil]
  * @param {() => HTMLElement} [ctx.racine] — où chercher les cartes (le fil)
  * @param {(msg: string) => void} ctx.erreur
+ * @param {() => void} [ctx.apresUnOui]
  * @param {EventTarget} [ctx.cible] — là où l'on écoute (le document)
  */
 export function createCartesActions(ctx) {
@@ -425,13 +465,17 @@ export function createCartesActions(ctx) {
     if (!jeton) return;
     retenirIssue(jeton, { etat: "encours", texte: "En cours…" });
     rendre(jeton);
+    // Une commande longue (mettre en service) se suit aussi dans le panneau pendant qu'elle travaille.
+    const enRoute = setTimeout(() => ctx.apresUnOui?.(), 1000);
     try {
       const reponse = await api.confirmerCommande(jeton);
       retenirIssue(jeton, { etat: "fait", texte: "Fait", carte: reponse?.resultat?.carte || null });
     } catch (err) {
       retenirIssue(jeton, { etat: "refus", texte: err.message || String(err) });
     }
+    clearTimeout(enRoute);
     rendre(jeton);
+    ctx.apresUnOui?.();
   }
 
   function bind() {

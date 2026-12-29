@@ -1709,6 +1709,20 @@ export async function apercuDeCommande(nom, args = {}) {
   return corps.resultat || corps.charge || corps;
 }
 
+/** Un geste de la personne sur un bouton qui dit ce qu'il fait : si la commande demande un accord, ce clic le donne. */
+export async function faireCommande(nom, args = {}) {
+  const res = await fetch(`/v1/commandes/${encodeURIComponent(nom)}`, {
+    method: "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ arguments: args }),
+  });
+  const corps = await res.clone().json().catch(() => null);
+  if (!corps?.statut) await parseError(res);
+  if (corps.statut === "fait") return corps;
+  if (corps.statut === "apercu") return confirmerCommande(corps.resultat.confirmation);
+  throw new Error(String(corps.resultat?.erreur || corps.statut));
+}
+
 /** Les noms des secrets qu'on peut accorder, jamais leurs valeurs. */
 export async function listerNomsDesSecrets() {
   const res = await fetch("/v1/secrets/noms", { headers: jsonHeaders() });

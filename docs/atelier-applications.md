@@ -154,11 +154,12 @@ change aussitôt ce que la personne utilise. Pour un artefact serveur, on peut
 - **La proposer à d'autres**, hors de l'Atelier, quand un service de diffusion
   est installé (`ATELIER_DIFFUSION_URL` et `ATELIER_DIFFUSION_JETON` ; sans
   eux, ces commandes n'existent pas) : `atelier_diffusion_proposer(projet, nom,
-  version)` envoie l'archive du commit figé et rend la page où la personne
-  confirme ; `atelier_diffusion_etat` dit où elle en est, et pourquoi une
-  installation a échoué ; `atelier_diffusion_couper` ferme tout accès, avec
-  l'accord de la personne. L'Atelier ne peut ni mettre en service là-bas, ni
-  ouvrir : [`vision/diffusion.md`](vision/diffusion.md).
+  version)` envoie l'archive du commit figé, `atelier_diffusion_servir` la met
+  en service après le « Oui » de la personne, `atelier_diffusion_partager` ouvre
+  à quelqu'un, à un programme ou à tous ; `atelier_diffusion_etat` et
+  `_journal` disent où elle en est, et pourquoi une installation a échoué. La
+  personne fait les mêmes gestes dans l'onglet « Partage » du panneau. Qui
+  accepte quoi : [`vision/diffusion.md`](vision/diffusion.md).
 - L'application lit laquelle elle est dans `ATELIER_APP_VERSION` :
   `3 1a2b3c4d5e6f`, ou `brouillon`.
 - Chaque fichier du commit a son empreinte, relue avant chaque lancement : une

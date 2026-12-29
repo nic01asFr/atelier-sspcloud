@@ -124,10 +124,95 @@ def test_le_jeton_de_l_atelier_n_ouvre_pas_la_page(banc: Banc) -> None:
             assert r.status_code == 303 and r.headers["location"] == "/entrer"
         r = await banc.personne.post(f"/s/{SERVICE}/installer", data={"numero": 1, "memoire_mo": 1024})
         assert r.status_code == 303 and banc.etat(1) == "proposee"
-        # Et l'adresse de l'Atelier n'a aucune route qui installe ou ouvre.
-        assert {r.path for r in banc.diffusion.interne.routes} == {
-            "/sante", "/archives/{empreinte}", "/propositions", "/etat/{projet}/{nom}", "/etat/{projet}/{nom}/fermer"
-        }
+
+    asyncio.run(scenario())
+
+
+async def accepte(banc: Banc, geste: str, **champs: str) -> httpx.Response:
+    """Un geste que la personne a accepté dans l'Atelier."""
+    r = await banc.atelier.post(f"/etat/demo/compteur/gestes/{geste}", json=champs)
+    await banc.diffusion.finir()
+    return r
+
+
+def test_l_atelier_transmet_les_gestes_de_la_personne(banc: Banc) -> None:
+    async def scenario() -> None:
+        await banc.proposer()
+        # Rien ne s'ouvre avant d'être en service.
+        for geste, champs in (("acces", {"nom": "Marie", "sorte": "invitation", "jours": "7"}), ("public", {"public": "oui", "par_jour": "10"})):
+            r = await accepte(banc, geste, **champs)
+            assert r.status_code == 409 and "en service" in r.json()["erreur"]
+        assert (await accepte(banc, "installer", numero="1", mises_a_jour="agents")).status_code == 200
+        assert banc.etat(1) == "en_service"
+        r = await accepte(banc, "acces", nom="Marie", sorte="invitation", jours="7")
+        assert "#ati_" in r.json()["valeur"] and [a["nom"] for a in r.json()["acces"]] == ["Marie"]
+        assert "empreinte" not in json.dumps(r.json())
+        # Le plafond du public ne se saute pas, quel que soit le demandeur.
+        assert (await accepte(banc, "public", public="oui")).status_code == 409
+        vu = (await banc.atelier.get("/etat", params={"projet": "demo"})).json()["applications"]
+        assert [(a["nom"], a["mises_a_jour"], a["partage"]["public"]) for a in vu] == [("compteur", "agents", False)]
+        assert (await banc.atelier.get("/etat", params={"projet": "autre"})).json() == {"applications": []}
+        assert (await accepte(banc, "effacer")).status_code == 404
+        r = await banc.atelier.post("/etat/demo/compteur/gestes/installer", json={"numero": 1})
+        assert r.status_code == 409
+
+    asyncio.run(scenario())
+
+
+def test_une_mise_a_jour_permise_passe_seule(banc: Banc) -> None:
+    async def scenario() -> None:
+        await banc.proposer()
+        await accepte(banc, "installer", numero="1", mises_a_jour="agents")
+        r = await banc.proposer(2, archive(**{"app.py": "# deux"}))
+        await banc.diffusion.finir()
+        assert r.json()["etat"] == "installation" and r.json()["de_plus"] == [] and banc.etat(2) == "en_service"
+        # Revenir à une version gardée aussi.
+        r = await banc.proposer(1)
+        await banc.diffusion.finir()
+        assert r.json()["etat"] == "installation" and banc.etat(1) == "en_service"
+        # La personne reprend la main : la suivante attend.
+        await accepte(banc, "mises-a-jour", mises_a_jour="personne")
+        assert (await banc.proposer(3, archive(**{"app.py": "# trois"}))).json()["etat"] == "proposee"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("de_plus,dit", [
+    ({"internet": True}, "Internet"), ({"secrets": {"CLE_API": "autre"}}, "CLE_API"), ({"secrets": {"CLE_API": "cle", "B": "b"}}, "secret B"),
+])
+def test_une_version_qui_demande_plus_attend_l_accord(banc: Banc, de_plus: dict[str, Any], dit: str) -> None:
+    async def scenario() -> None:
+        base = {**MANIFESTE, "secrets": {"CLE_API": "cle"}}
+        await banc.proposer(1, archive(base))
+        await accepte(banc, "installer", numero="1", mises_a_jour="agents", **{"secret:CLE_API": "valeur"})
+        assert banc.etat(1) == "en_service"
+        r = await banc.proposer(2, archive({**base, **de_plus}))
+        await banc.diffusion.finir()
+        assert r.json()["etat"] == "proposee" and dit in " ".join(r.json()["de_plus"]) and banc.etat(2) == "proposee"
+
+    asyncio.run(scenario())
+
+
+def test_deux_mises_a_jour_ne_se_croisent_pas(banc: Banc) -> None:
+    async def scenario() -> None:
+        await banc.proposer()
+        await accepte(banc, "installer", numero="1", mises_a_jour="agents")
+        feu, installer = asyncio.Event(), banc.diffusion.installateur.installer
+
+        async def lente(*a: Any, **k: Any) -> None:
+            await feu.wait()
+            await installer(*a, **k)
+
+        banc.diffusion.installateur.installer = lente  # type: ignore[method-assign]
+        await banc.proposer(2, archive(**{"app.py": "# deux"}))
+        r = await banc.proposer(3, archive(**{"app.py": "# trois"}))
+        assert r.json()["etat"] == "proposee" and "en cours" in r.json()["attente"]
+        feu.set()
+        await banc.diffusion.finir()
+        # Redemandée ensuite, elle passe.
+        await banc.proposer(3, archive(**{"app.py": "# trois"}))
+        await banc.diffusion.finir()
+        assert banc.etat(3) == "en_service"
 
     asyncio.run(scenario())
 
@@ -136,7 +221,8 @@ def test_sans_jeton_l_adresse_interne_refuse(banc: Banc) -> None:
     async def scenario() -> None:
         await banc.proposer()
         for methode, chemin in (("PUT", f"/archives/{'0' * 64}"), ("GET", f"/archives/{'0' * 64}"), ("POST", "/propositions"),
-                                ("GET", "/etat/demo/compteur"), ("POST", "/etat/demo/compteur/fermer")):
+                                ("GET", "/etat/demo/compteur"), ("POST", "/etat/demo/compteur/fermer"), ("GET", "/etat?projet=demo"),
+                                ("GET", "/etat/demo/compteur/journal"), ("POST", "/etat/demo/compteur/gestes/installer")):
             r = await banc.atelier.request(methode, chemin, headers={"Authorization": ""})
             assert r.status_code == 401, chemin
 

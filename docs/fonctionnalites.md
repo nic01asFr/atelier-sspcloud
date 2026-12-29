@@ -376,12 +376,16 @@ session de l'interface est « la personne ».
 | création | `atelier_artefacts`, `atelier_artefact_verifier`, `atelier_artefact_journal` | lecture | | oui |
 | | `atelier_artefact_creer` | reversible | | oui |
 | | `atelier_artefact_demarrer` / `_arreter` | reversible | l'une l'autre | oui |
-| | `atelier_version_figer` | reversible | | copie numérotée d'un commit, préparée et testée à part ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
-| | `atelier_versions` | lecture | | les versions d'une création serveur, et celle en service ; hors profil `code`, de même |
+| | `atelier_version_figer` | reversible | | copie numérotée d'un commit, préparée et testée à part (son projet) |
+| | `atelier_versions` | lecture | | les versions d'une création serveur, et celle en service (son projet) |
 | | `atelier_version_servir` | engageante | `atelier_version_servir` | met une version en service ou revient à une autre, données sauvegardées avant |
-| | `atelier_diffusion_proposer` | reversible | | envoie une version figée au service de diffusion ; la personne la met en service sur sa page. Ces trois commandes n'existent que si ce service est réglé ; hors profil `code` tant que `profils.py` ne les ajoute pas |
-| | `atelier_diffusion_etat` | lecture | | version diffusée, adresse, accès ouverts, raison d'un échec |
-| | `atelier_diffusion_couper` | engageante | | plus personne n'entre ; rouvrir se fait sur la page de diffusion |
+| | `atelier_diffusion_proposer` | reversible | | envoie une version figée au service de diffusion ; elle passe seule si la personne laisse les agents mettre à jour et qu'elle ne demande rien de plus. Ces commandes n'existent que si ce service est réglé ; l'agent les a pour son projet |
+| | `atelier_diffusion_servir` | engageante | | met en service une version proposée, ou une version gardée |
+| | `atelier_diffusion_partager` | engageante | | ouvre à une personne (un lien), à un programme (une clé, montrée à la personne seulement) ou à tous (plafond par jour) |
+| | `atelier_diffusion_rouvrir`, `atelier_diffusion_couper` | engageante | | rouvre ou coupe tout accès |
+| | `atelier_diffusion_mises_a_jour` | engageante (`personne` : reversible) | | qui met à jour l'application, les agents ou la personne |
+| | `atelier_diffusion_retirer` | reversible | | retire un accès, ou ferme l'accès public |
+| | `atelier_diffusion_etat`, `atelier_diffusion_journal` | lecture | | versions, adresse, accès, raison d'un échec ; dernières lignes de l'application |
 | vue, accès | `atelier_montrer` | lecture | | oui |
 | | `atelier_navigateur_ouvrir` | reversible | | oui |
 | application de bureau | `atelier_app_deposer`, `atelier_app_rapatrier` | reversible | | oui (son projet) |
@@ -590,8 +594,12 @@ grisé.
 
 ### 7.1 bis Partager une création avec d'autres
 
-**Pas branché.** La porte des partages et le service qui installe une version dans son propre pod, avec la page où la personne
-confirme, sont écrits et testés (`mcp_gateway/diffusion/`). L'Atelier sait proposer une version à ce service, s'il est réglé. Rien ne l'installe encore : aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
+**En service, là où le chart `diffusion` est installé.** L'agent du projet tient l'application (versions, mises à jour,
+invitations, retour en arrière, journal) par `atelier_diffusion_*` ; elle tourne dans son propre pod, isolé. La personne répond
+« Oui » sur la carte de la conversation, ou dans l'onglet « Partage » (§7.2) : ni clé, ni autre page. Elle accepte toujours la
+première mise en service et toute ouverture. Ensuite, une version qui ne demande rien de plus passe seule, si elle le permet.
+Ces accords doivent être vus par l'Atelier : une conversation ouverte dans VS Code ne se confirme pas à elle-même. Pas encore : l'usage d'un partage, et effacer
+un service entier. Conception, limites et lots : [`vision/diffusion.md`](vision/diffusion.md).
 
 ### 7.2 Panneau
 
@@ -630,6 +638,11 @@ clic rend celle d'origine), retenue sur l'appareil. « Pleine largeur » couvre 
 gestes de la page sont des icônes dans la rangée des onglets ; ils passent dessous quand le panneau est étroit.
 « Demander un changement » cite la création dans le message, sans l'envoyer ; il n'existe pas pour un service
 ni pour le navigateur de l'agent.
+
+**L'onglet « Partage »** (`views/partage.js`) : les applications du projet ouvertes hors de l'Atelier. Il vient avec la première
+version proposée. On y lit ce qui tourne, qui peut l'ouvrir et ce qu'une version en attente demande ; on y met en service, invite,
+ouvre à tous, retire, coupe, revient en arrière. Un lien ou une clé tout juste créés s'y copient pendant une heure. Une version
+qui attend met un signal, sans ouvrir le panneau. Il n'est pas dans l'Assistant général, qui suit tous les projets.
 
 **L'onglet « En cours »** : l'agent de la conversation, dès son premier tour. En tête, l'étape, la durée et
 « Arrêter » ; puis les accords attendus, le plan, les fichiers écrits, les messages en attente ; en bas,

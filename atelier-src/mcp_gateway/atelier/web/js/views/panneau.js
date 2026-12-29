@@ -39,6 +39,9 @@
  * signal passe sur le bouton du panneau. C'est un flux vivant : pas épinglé,
  * et son cadre (donc le screencast) n'existe que tant qu'il est affiché.
  *
+ * L'onglet « Partage » (`views/partage.js`) : les applications du projet
+ * ouvertes hors de l'Atelier. Il vient avec la première version proposée.
+ *
  * L'onglet « En cours » (`views/tour.js` et `views/equipe.js`) : l'agent de la
  * conversation et son équipe, en premier, dès le premier tour. Il n'ouvre
  * jamais le panneau : le bouton dit que l'agent travaille, et un accord attendu
@@ -50,6 +53,7 @@ import { enregistrerSurLePoste } from "../ui/telechargement.js";
 import * as S from "../state.js";
 import { boutonDeFiche, rendrePanneauApplications } from "./applications.js";
 import { creerEquipe } from "./equipe.js";
+import { creerPartage } from "./partage.js";
 import { creerTour } from "./tour.js";
 
 const BAC_A_SABLE =
@@ -73,6 +77,16 @@ export function estLEquipe(vue) {
 }
 
 const VUE_DE_L_EQUIPE = { id: "equipe", genre: "equipe", titre: "En cours", par: "agent" };
+
+/** L'onglet « Partage » : les applications du projet ouvertes hors de l'Atelier. */
+export function estLePartage(vue) {
+  return !!(vue && vue.genre === "partage");
+}
+
+const VUE_DU_PARTAGE = { id: "partage", genre: "partage", titre: "Partage", par: "agent" };
+
+/** Dessiné ici, sans cadre ; il vient et part tout seul, il n'y a rien à fermer. */
+const estDessineIci = (vue) => estLEquipe(vue) || estLePartage(vue);
 
 /** Un flux vivant : ne tourne que s'il est affiché. */
 export function estUnFluxVivant(vue) {
@@ -317,16 +331,25 @@ export function createPanneauView(ctx) {
     apres: () => rendre(),
   });
 
-  /** L'onglet « En cours » vient avec le premier tour, ou l'équipe ; il reste le premier. */
-  function tenirLOngletEnCours() {
-    const autres = local.vues.filter((v) => !estLEquipe(v));
-    const voulu = tour.existe() || equipe.existe();
-    if (voulu !== (autres.length !== local.vues.length)) {
+  const zonePartage = el("div", "equipe partage");
+  zonePartage.hidden = true;
+  const partage = creerPartage({ zone: zonePartage, api, apres: () => rendre() });
+  const attendUnAccord = (v) => (estLEquipe(v) && equipe.attendUnAccord()) || (estLePartage(v) && partage.attendUnAccord());
+
+  const motifDeLAccord = () => (equipe.attendUnAccord() ? "Un agent attend un accord" : "Une application attend votre accord");
+
+  /** « En cours » vient avec le premier tour, ou l'équipe ; « Partage » avec une application proposée. Ils restent les premiers. */
+  function tenirLesOngletsDIci() {
+    const autres = local.vues.filter((v) => !estDessineIci(v));
+    const ici = [
+      ...(tour.existe() || equipe.existe() ? [VUE_DE_L_EQUIPE] : []),
+      ...(partage.existe() ? [VUE_DU_PARTAGE] : []),
+    ];
+    const voulues = [...ici, ...autres];
+    if (voulues.length !== local.vues.length || voulues.some((v, i) => v !== local.vues[i])) {
       // Le catalogue était sous les yeux faute de mieux : il y reste.
-      if (voulu && local.ouvert && local.fauteDeMieux) local.catalogue = true;
-      local.vues = voulu ? [VUE_DE_L_EQUIPE, ...autres] : autres;
-    } else if (voulu && !estLEquipe(local.vues[0])) {
-      local.vues = [VUE_DE_L_EQUIPE, ...autres];
+      if (ici.length && local.ouvert && local.fauteDeMieux) local.catalogue = true;
+      local.vues = voulues;
     }
     local.fauteDeMieux = !local.vues.length && !local.enLecture && !state.chargementFil;
     if (local.aRetrouver && local.vues.some((v) => v.id === local.aRetrouver)) {
@@ -409,6 +432,8 @@ export function createPanneauView(ctx) {
       cat.hidden = true;
     }
     const lEquipe = equipe.charger(sessionId);
+    // Le général suit tous les projets : le partage se lit dans une conversation de l'un d'eux.
+    partage.charger(sessionId && !dansLAssistant() ? projetDeLaConversation() : "");
     if (!sessionId) {
       local.ouvert = false;
       rendre();
@@ -482,7 +507,10 @@ export function createPanneauView(ctx) {
    * observé : le fil l'affiche comme les autres.
    */
   function surEvenement(ev) {
-    if (!ev?.session_id || ev.session_id === state.sessionId) equipe.surEvenement(ev);
+    if (!ev?.session_id || ev.session_id === state.sessionId) {
+      equipe.surEvenement(ev);
+      partage.surEvenement(ev);
+    }
     if (ev?.kind === "outil_debut" || ev?.kind === "outil_fin") {
       if (ev.session_id && ev.session_id !== state.sessionId) return false;
       let navigation = false;
@@ -745,7 +773,7 @@ export function createPanneauView(ctx) {
     const aside = racine();
     const code = vueCode();
     if (!aside || !code) return;
-    tenirLOngletEnCours();
+    tenirLesOngletsDIci();
     const visible = state.view === "code" && !!state.sessionId && local.ouvert;
     aside.hidden = !visible;
     code.classList.toggle("panneau-ouvert", visible);
@@ -765,12 +793,12 @@ export function createPanneauView(ctx) {
     if (bascule) {
       bascule.hidden = !(state.view === "code" && state.sessionId);
       bascule.setAttribute("aria-expanded", visible ? "true" : "false");
-      const accord = equipe.attendUnAccord();
+      const accord = local.vues.some(attendUnAccord);
       const signal = (local.signal || accord) && !visible ? " ●" : "";
-      const pages = local.vues.filter((v) => !estLEquipe(v)).length;
+      const pages = local.vues.filter((v) => !estDessineIci(v)).length;
       const travail = tour.enCours() ? " · en cours" : "";
       bascule.textContent = (pages ? `Panneau (${pages})` : "Panneau") + travail + signal;
-      if (signal) bascule.title = accord ? "Un agent attend un accord" : "Le navigateur de l'agent a changé de page";
+      if (signal) bascule.title = accord ? motifDeLAccord() : "Le navigateur de l'agent a changé de page";
       else bascule.removeAttribute("title");
     }
     if (!visible) return;
@@ -779,7 +807,7 @@ export function createPanneauView(ctx) {
     onglets.replaceChildren(
       ...local.vues.map((v) => {
         const signal =
-          (estLeNavigateur(v) ? local.signal : estLEquipe(v) && equipe.attendUnAccord()) &&
+          (estLeNavigateur(v) ? local.signal : attendUnAccord(v)) &&
           !(v.id === local.actif && !local.catalogue);
         const titreOnglet = titreDeLOnglet(v, projetDeLaConversation());
         const groupe = el("div", "panneau-onglet-groupe");
@@ -793,7 +821,7 @@ export function createPanneauView(ctx) {
         b.title = v.epingle === "projet" ? `${titreOnglet} — épinglée au projet` : titreOnglet;
         if (signal) {
           b.dataset.signal = "1";
-          b.title = estLEquipe(v) ? "Un agent attend un accord" : "L'agent a changé de page";
+          b.title = estDessineIci(v) ? motifDeLAccord() : "L'agent a changé de page";
         }
         if (v.epingle === "projet") b.classList.add("panneau-onglet-projet");
         if (v.par === "agent") b.classList.add("panneau-onglet-agent");
@@ -821,8 +849,8 @@ export function createPanneauView(ctx) {
           rendre();
         });
         groupe.append(b);
-        // L'onglet « En cours » suit la conversation : il n'y a rien à fermer.
-        if (estLEquipe(v)) return groupe;
+        // « En cours » et « Partage » suivent la conversation : il n'y a rien à fermer.
+        if (estDessineIci(v)) return groupe;
         // Fermer se fait sur l'onglet lui-même, comme partout.
         const fermer = el("button", "panneau-onglet-fermer");
         fermer.type = "button";
@@ -846,7 +874,7 @@ export function createPanneauView(ctx) {
 
     const active = local.vues.find((v) => v.id === local.actif) || null;
     const outils = document.getElementById("panneau-outils");
-    if (active && !estLEquipe(active)) {
+    if (active && !estDessineIci(active)) {
       const epingle = libelleEpingle(active);
       const gestes = [];
       if (seChange(active)) {
@@ -909,8 +937,10 @@ export function createPanneauView(ctx) {
     const corps = document.getElementById("panneau-corps");
     if (zoneEquipe.parentNode !== corps) corps.appendChild(zoneEquipe);
     zoneEquipe.hidden = montrerCatalogue || !estLEquipe(active);
+    if (zonePartage.parentNode !== corps) corps.appendChild(zonePartage);
+    zonePartage.hidden = montrerCatalogue || !estLePartage(active);
     for (const v of local.vues) {
-      if (estLEquipe(v)) continue;
+      if (estDessineIci(v)) continue;
       const masquee = montrerCatalogue || v.id !== local.actif;
       if (masquee && estUnFluxVivant(v)) {
         // Un bureau masqué ne tourne pas : son cadre part, le flux s'arrête.
@@ -980,5 +1010,5 @@ export function createPanneauView(ctx) {
     rendre();
   }
 
-  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, suivreLeFil: tour.suivre, relireLEquipe: equipe.relire };
+  return { bind, renderPanneau, montrer, surEvenement, ouvrir, agentNavigue, suivreLeFil: tour.suivre, relireLEquipe: equipe.relire, relireLePartage: partage.relire };
 }

@@ -30,6 +30,10 @@ OUTILS = {
     "atelier_fiche",
     "atelier_app_rapatrier",
     "atelier_app_deposer",
+    # Les versions de ses applications (leur partage n'est annoncé que là où il est installé).
+    "atelier_version_figer",
+    "atelier_versions",
+    "atelier_version_servir",
     "atelier_signaler",
     "atelier_carte",
     "atelier_assistants",
