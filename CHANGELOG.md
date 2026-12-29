@@ -21,6 +21,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 - **Des réponses par SMS qui se lisent d'un coup d'œil** : la réponse d'abord, puis trois points au plus, un par ligne, avec une
   ligne vide entre les parties ; les sujets sont nommés au lieu d'être comptés, et les heures sont les vôtres. *Consigne
   essayée avec Qwen 4 ; un petit modèle peut encore s'en écarter.*
+- **« Qu'est-ce qui m'attend ? » par SMS : tous les projets, avec leur sujet.** L'Atelier relève lui-même, à chaque message, ce
+  qui attend votre réponse (questions d'agents, travaux à accepter, points « À décider » de chaque projet) et le donne à
+  l'Assistant, qui n'en citait qu'une partie. *Essayé avec Qwen 4 sur une liste de sept projets.*
 
 - **Partager une création hors de l'Atelier** : vos agents la tiennent (versions, mises à jour, invitations, retour en
   arrière, journal), et vous répondez « Oui » dans la conversation ou dans le nouvel onglet « Partage » du panneau. Une mise à
