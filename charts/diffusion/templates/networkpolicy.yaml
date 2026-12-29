@@ -1,0 +1,90 @@
+{{- define "diffusion.dns" -}}
+- to:
+    - ipBlock:
+        cidr: {{ .Values.reseau.resolveur }}
+  ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+{{- end }}
+{{/* La porte : le dehors entre, et elle ne joint que les applications partagées. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atelier-porte
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "diffusion.selecteurPorte" . | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        {{- toYaml .Values.reseau.from | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "diffusion.selecteur" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8081
+  egress:
+    {{- include "diffusion.dns" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: atelier-diffusion
+              atelier-diffusion/role: application
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+{{/* Le service de diffusion : la page pour le dehors, l'adresse interne pour l'Atelier et les préparations. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "diffusion.selecteur" . | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        {{- toYaml .Values.reseau.from | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 8091
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml .Values.reseau.atelier | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: atelier-diffusion
+              atelier-diffusion/role: preparation
+      ports:
+        - protocol: TCP
+          port: 8090
+  egress:
+    {{- include "diffusion.dns" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "diffusion.selecteurPorte" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8081
+    # L'API Kubernetes, dont l'adresse change d'un cluster à l'autre.
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443

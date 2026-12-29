@@ -9,6 +9,8 @@ on:
     branches: [main]
     paths:
       - 'charts/**'
+      - 'atelier-src/mcp_gateway/diffusion/**'
+      - 'scripts/essai-diffusion/**'
       - 'site/**'
       - 'install/install.sh'
       # La vitrine lit ses couleurs, ses vues et ses chiffres dans le code.
@@ -19,6 +21,8 @@ on:
   pull_request:
     paths:
       - 'charts/**'
+      - 'atelier-src/mcp_gateway/diffusion/**'
+      - 'scripts/essai-diffusion/**'
       - 'site/**'
       - 'install/install.sh'
       # La vitrine lit ses couleurs, ses vues et ses chiffres dans le code.
@@ -176,6 +180,50 @@ jobs:
           absent 'Applications des projets' /tmp/notes.txt
           bouton_ouvrir
 
+      - name: Rendre le chart diffusion
+        run: |
+          set -euo pipefail
+          printf 'ingress:\n  hostname: diffusion.example.org\napplications:\n  hostname: "pub-{nom}.example.org"\n' > /tmp/diffusion.yaml
+          helm lint charts/diffusion -f /tmp/diffusion.yaml
+          helm template t charts/diffusion -f /tmp/diffusion.yaml --set global.suspend=true > /tmp/out.yaml
+          test "$(grep -c 'replicas: 0' /tmp/out.yaml)" = 2
+          refuse() { if helm template t charts/diffusion "$@" > /dev/null 2>&1; then echo "aurait dû être refusé : $*"; exit 1; fi; }
+          refuse
+          sed 's/pub-{nom}/{nom}/' /tmp/diffusion.yaml > /tmp/sans-prefixe.yaml
+          refuse -f /tmp/sans-prefixe.yaml
+          refuse -f /tmp/diffusion.yaml --set-string applications.hostname=pub.example.org
+          refuse -f /tmp/diffusion.yaml --set securite.cle=tropcourte
+          helm install t charts/diffusion -f /tmp/diffusion.yaml --set securite.cle=abcdefghij0123456789 --dry-run=client > /tmp/notes.txt
+          grep -qx -- '- Clé de diffusion / password: abcdefghij0123456789' /tmp/notes.txt
+          test "$(grep -oE 'https://[^ )]+' <(sed -n '/^NOTES:/,$p' /tmp/notes.txt) | head -1)" = 'https://diffusion.example.org/'
+
+      # Le parcours entier, sur ce cluster jetable : droits, réseau, version
+      # ratée, retour en arrière (scripts/essai-diffusion/essai.py).
+      - name: Diffuser une application pour de vrai
+        run: |
+          set -euo pipefail
+          docker build -q -t essai-diffusion:1 -f scripts/essai-diffusion/Dockerfile .
+          kind load docker-image essai-diffusion:1 --name chart-testing
+          # Une règle réseau s'applique après la traduction d'adresse : le
+          # résolveur est ici le pod de CoreDNS, un seul.
+          kubectl -n kube-system scale deployment coredns --replicas=1
+          kubectl -n kube-system rollout status deployment coredns --timeout=60s
+          kubectl -n kube-system wait --for=delete pod -l k8s-app=kube-dns --field-selector=status.phase!=Running --timeout=30s || true
+          DNS="$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')/32"
+          helm install diffusion charts/diffusion -f /tmp/diffusion.yaml --wait --timeout 3m \
+            --set image.repository=essai-diffusion --set image.tag=1 --set image.pullPolicy=IfNotPresent \
+            --set reseau.resolveur="$DNS" --set applications.tailleCode=256Mi --set applications.tailleDonnees=64Mi
+          pip install --quiet httpx
+          python scripts/essai-diffusion/essai.py default
+
+      - name: Ce que disent les pods
+        if: failure()
+        run: |
+          kubectl get pods,jobs,pvc,networkpolicies -o wide || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          kubectl logs deployment/atelier-diffusion --tail=60 || true
+          kubectl logs deployment/atelier-porte --tail=30 || true
+
       - name: install/install.sh
         run: bash -n install/install.sh
 
@@ -235,6 +283,7 @@ jobs:
             echo "aucun dépôt Helm publié : premier déploiement"
           fi
           helm package charts/atelier -d site/dist/
+          helm package charts/diffusion -d site/dist/
           helm repo index site/dist --url "$PAGES_URL"
           install -m 0755 install/install.sh site/dist/install.sh
 

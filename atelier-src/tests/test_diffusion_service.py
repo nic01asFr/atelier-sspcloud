@@ -16,6 +16,7 @@ import os
 import re
 import tarfile
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -441,7 +442,20 @@ def test_deux_projets_au_meme_nom_ont_deux_adresses(banc: Banc) -> None:
     asyncio.run(scenario())
 
 
+def test_un_nom_qui_ne_tient_pas_dans_une_adresse_est_refuse(banc: Banc) -> None:
+    async def scenario() -> None:
+        hotes = "user-un-identifiant-assez-long-pub-{nom}.exemple.org"
+        banc.diffusion.installateur.reglages = replace(REGLAGES, hotes=hotes)
+        long = "a" * 40
+        r = await banc.proposer(corps=archive(nom=long), nom=long)
+        assert r.status_code == 422 and "trop long" in r.json()["erreur"]
+        assert banc.diffusion.services == {}
+        assert (await banc.proposer()).status_code == 201
+
+    asyncio.run(scenario())
+
+
 def test_les_trois_cles_sont_distinctes_et_longues(tmp_path: Path) -> None:
-    for jeton, cle in (("c" * 40, "c" * 40), ("court", CLE), (JETON, "court")):
+    for jeton, cle in (("c" * 40, "c" * 40), ("j" * 31, CLE), (JETON, "c" * 19)):
         with pytest.raises(ValueError):
             Diffusion(tmp_path, None, jeton_atelier=jeton, cle_personne=cle, jeton_porte=ADMIN, page=MOI, porte=httpx.AsyncClient())  # type: ignore[arg-type]

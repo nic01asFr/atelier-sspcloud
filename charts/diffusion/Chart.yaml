@@ -1,0 +1,12 @@
+apiVersion: v2
+name: diffusion
+description: Diffusion — partager une application de l'Atelier avec des personnes, des programmes ou tout le monde
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://github.com/nic01asFr/atelier-sspcloud
+keywords:
+  - atelier
+  - partage
+maintainers:
+  - name: nic01asfr

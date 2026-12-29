@@ -1,0 +1,38 @@
+{{/* Mêmes règles que le chart atelier : la première adresse citée est celle du bouton « Ouvrir »,
+et la ligne « password: » reste sans mise en forme pour « Copier le mot de passe ». */}}
+{{- $fr := eq (.Values.userPreferences.language | default "fr") "fr" -}}
+{{- $base := printf "https://%s" .Values.ingress.hostname -}}
+{{- $cle := .Values.securite.cle | default "" | trim -}}
+{{- if $fr }}
+### Votre diffusion
+
+- Ouvrez la page : [mettre en service et partager]({{ $base }}/)
+{{- if $cle }}
+- Clé de diffusion / password: {{ $cle }}
+{{- else }}
+- La clé a été tirée au sort. Lisez-la avec :
+  `kubectl get secret atelier-diffusion-cles -n {{ .Release.Namespace }} -o jsonpath='{.data.cle}' | base64 -d`
+{{- end }}
+
+Ne donnez cette clé ni à l'Atelier ni à un agent : c'est elle qui met en service et qui ouvre.
+
+**Redémarrez l'Atelier une fois** : il trouve ce service de lui-même, et ses agents peuvent alors proposer une version.
+
+Supprimer ce service n'arrête pas les applications déjà en service, mais ferme leur porte : plus personne n'entre.
+{{- else }}
+### Your sharing service
+
+- Open the page: [deploy and share]({{ $base }}/)
+{{- if $cle }}
+- Sharing key / password: {{ $cle }}
+{{- else }}
+- The key was generated. Read it with:
+  `kubectl get secret atelier-diffusion-cles -n {{ .Release.Namespace }} -o jsonpath='{.data.cle}' | base64 -d`
+{{- end }}
+
+Never give this key to the Atelier or to an agent: it deploys and shares.
+
+**Restart the Atelier once**: it finds this service by itself, and its agents can then propose a version.
+
+Deleting this service does not stop applications already running, but closes their door: nobody gets in.
+{{- end }}

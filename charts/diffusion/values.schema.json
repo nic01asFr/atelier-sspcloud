@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Diffusion — partager vos créations",
+  "description": "Met une application de l'Atelier dans son propre pod, et vous laisse choisir qui l'ouvre. À installer à côté de l'Atelier, un par espace.",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "title": "Image",
+      "properties": {
+        "repository": { "type": "string", "title": "Dépôt de l'image", "default": "ghcr.io/nic01asfr/atelier" },
+        "tag": {
+          "type": "string",
+          "title": "Étiquette",
+          "description": "Sert aussi de base aux applications partagées. Donnez celle d'un commit pour une base qui ne change pas.",
+          "default": "latest"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "title": "Adresse de la page",
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "title": "Nom d'hôte (automatique)",
+          "default": "",
+          "x-onyxia": { "overwriteDefaultWith": "user-{{user.username}}-diffusion.{{k8s.domain}}" }
+        },
+        "ingressClassName": { "type": "string", "default": "onyxia" }
+      }
+    },
+    "applications": {
+      "type": "object",
+      "title": "Applications partagées",
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "title": "Forme des adresses (automatique)",
+          "description": "{nom} est remplacé par le nom de la création.",
+          "default": "",
+          "x-onyxia": { "overwriteDefaultWith": "user-{{user.username}}-pub-{nom}.{{k8s.domain}}" }
+        },
+        "tailleCode": { "type": "string", "title": "Volume de chaque version", "default": "2Gi" },
+        "tailleDonnees": { "type": "string", "title": "Volume des données", "default": "2Gi" }
+      }
+    },
+    "securite": {
+      "type": "object",
+      "title": "Accès",
+      "properties": {
+        "cle": {
+          "type": "string",
+          "title": "Clé de diffusion",
+          "description": "Elle ouvre la page où vous mettez en service et partagez. Ne la donnez ni à l'Atelier ni à un agent.",
+          "default": "",
+          "x-onyxia": { "overwriteDefaultWith": "{{service.oneTimePassword}}" }
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "title": "Volume",
+      "properties": { "size": { "type": "string", "title": "Taille", "default": "2Gi" } }
+    },
+    "userPreferences": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "default": "fr",
+          "x-onyxia": { "hidden": true, "overwriteDefaultWith": "{{user.lang}}" }
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "properties": { "suspend": { "type": "boolean", "default": false, "x-onyxia": { "hidden": true } } }
+    }
+  }
+}

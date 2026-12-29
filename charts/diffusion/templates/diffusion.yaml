@@ -1,0 +1,152 @@
+{{- $hotes := required "applications.hostname : la forme des adresses, avec {nom} (par exemple pub-{nom}.exemple.org)" .Values.applications.hostname }}
+{{- if not (contains "{nom}" $hotes) }}{{ fail "applications.hostname doit contenir {nom}" }}{{ end }}
+{{- if hasPrefix "{nom}." $hotes }}{{ fail "applications.hostname : ajoutez un mot propre à la diffusion à {nom}, sans quoi une création prendrait l'adresse d'un autre service" }}{{ end }}
+{{- $page := required "ingress.hostname : l'adresse de la page de diffusion" .Values.ingress.hostname }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+  # Il dit ce qui tourne et qui a accès : `helm uninstall` ne l'emporte pas.
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  replicas: {{ if .Values.global.suspend }}0{{ else }}1{{ end }}
+  # Jamais deux à la fois : ils installeraient chacun de leur côté.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "diffusion.selecteur" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "diffusion.selecteur" . | nindent 8 }}
+    spec:
+      serviceAccountName: atelier-diffusion
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      {{- include "diffusion.pod" . | nindent 6 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: donnees
+          persistentVolumeClaim:
+            claimName: atelier-diffusion
+      containers:
+        - name: diffusion
+          {{- include "diffusion.conteneur" . | nindent 10 }}
+          command: ["python3", "-m", "mcp_gateway.diffusion.service"]
+          ports:
+            - name: interne
+              containerPort: 8090
+            - name: page
+              containerPort: 8091
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: HOME
+              value: /tmp
+            - name: DIFFUSION_ESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: DIFFUSION_IMAGE
+              value: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            - name: DIFFUSION_HOTES
+              value: {{ $hotes | quote }}
+            - name: DIFFUSION_PAGE
+              value: "https://{{ $page }}"
+            - name: DIFFUSION_ADRESSE
+              value: "http://atelier-diffusion:8090"
+            - name: DIFFUSION_SELECTEUR
+              value: {{ include "diffusion.selecteur" . | fromYaml | toJson | quote }}
+            - name: PORTE_SELECTEUR
+              value: {{ include "diffusion.selecteurPorte" . | fromYaml | toJson | quote }}
+            - name: PORTE_SERVICE
+              value: atelier-porte
+            - name: DIFFUSION_CLASSE_INGRESS
+              value: {{ .Values.ingress.ingressClassName | quote }}
+            - name: DIFFUSION_RESOLVEUR
+              value: {{ .Values.reseau.resolveur | quote }}
+            - name: DIFFUSION_TAILLE_CODE
+              value: {{ .Values.applications.tailleCode | quote }}
+            - name: DIFFUSION_TAILLE_DONNEES
+              value: {{ .Values.applications.tailleDonnees | quote }}
+            - name: DIFFUSION_CLE
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-cles
+                  key: cle
+            - name: PORTE_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-cles
+                  key: porte
+            - name: DIFFUSION_JETON_ATELIER
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-acces
+                  key: jeton
+          readinessProbe:
+            httpGet:
+              path: /sante
+              port: interne
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /sante
+              port: interne
+            periodSeconds: 30
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "diffusion.selecteur" . | nindent 4 }}
+  ports:
+    - name: interne
+      port: 8090
+      targetPort: interne
+    - name: page
+      port: 8091
+      targetPort: page
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.ingressClassName }}
+  rules:
+    - host: {{ $page }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: atelier-diffusion
+                port:
+                  name: page
+  tls:
+    - hosts:
+        - {{ $page }}
