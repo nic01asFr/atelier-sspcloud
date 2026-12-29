@@ -26,6 +26,8 @@ D'où des règles plus strictes qu'un simple schéma :
   sortir — liens symboliques compris.
 - `secrets` ne porte que des références vers `~/work/.secrets/apps/<ref>`.
 - `acces` ne connaît que `proprietaire` en version 1.
+- `donnees: true` demande un dossier que l'application garde d'une version à
+  l'autre ; elle en lit le chemin dans `ATELIER_APP_DONNEES` (voir `versions`).
 - Un artefact autonome peut déclarer `"type": "statique", "edition": true` :
   ses pages écrivent alors chez elles par `PUT` (sinon, lecture seule).
 
@@ -59,6 +61,11 @@ FICHIER_AUTEUR = ".auteur"
 # réservé par l'hôte des applications.
 _NOM = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 
+# Quand une version figée tient l'adresse d'une application, ses fichiers de
+# travail tournent à côté, sous `<nom>~brouillon`. Le tilde est hors de `_NOM` :
+# aucun artefact ne peut porter ce nom-là.
+SUFFIXE_BROUILLON = "~brouillon"
+
 # Une référence de secret est un nom de fichier dans `~/work/.secrets/apps`,
 # sans séparateur ni `..` : elle ne doit pas pouvoir remonter l'arborescence.
 _REF_SECRET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -91,6 +98,29 @@ class ArtefactInconnu(LookupError):
 
 def nom_valide(nom: str) -> bool:
     return bool(_NOM.match(nom or ""))
+
+
+def instance_de_brouillon(nom: str) -> str:
+    """L'instance qui tourne sur les fichiers de travail de l'artefact `nom`."""
+    return f"{nom}{SUFFIXE_BROUILLON}"
+
+
+def est_un_brouillon(instance: str) -> bool:
+    return instance.endswith(SUFFIXE_BROUILLON)
+
+
+def nom_de_l_artefact(instance: str) -> str:
+    return (instance or "").removesuffix(SUFFIXE_BROUILLON)
+
+
+def instance_valide(instance: str) -> bool:
+    return nom_valide(nom_de_l_artefact(instance))
+
+
+def prefixe_de_l_instance(slug: str, instance: str) -> str:
+    """L'adresse de l'instance sur l'hôte des applications, sans barre finale."""
+    suite = f"/{SUFFIXE_BROUILLON}" if est_un_brouillon(instance) else ""
+    return f"/{slug}/{nom_de_l_artefact(instance)}{suite}"
 
 
 def _variable_autorisee(nom: str) -> str | None:
@@ -129,6 +159,8 @@ class Manifeste(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)
     acces: Literal["proprietaire"] = "proprietaire"
+    # L'application garde-t-elle des données d'une version à l'autre ?
+    donnees: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -233,6 +265,8 @@ class Manifeste(BaseModel):
                 raise ValueError("un artefact `statique` n'a pas de `commande`")
             if self.secrets or self.env:
                 raise ValueError("un artefact `statique` n'a ni `env` ni `secrets`")
+            if self.donnees:
+                raise ValueError("`donnees` est réservé aux artefacts `service`")
         doubles = set(self.env) & set(self.secrets)
         if doubles:
             raise ValueError("variables à la fois dans env et secrets : " + ", ".join(sorted(doubles)))

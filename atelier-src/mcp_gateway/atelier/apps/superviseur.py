@@ -61,7 +61,7 @@ import httpx
 
 from ..config import AtelierSettings
 from ..artifacts import slug_valide
-from .manifeste import Manifeste, nom_valide
+from .manifeste import Manifeste, instance_valide, nom_de_l_artefact, prefixe_de_l_instance
 from .secrets import SecretIllisible, lire_secret
 
 try:  # POSIX seulement.
@@ -135,8 +135,11 @@ class InfoApp:
 class _App:
     slug: str
     nom: str
+    # La racine du projet, ou celle d'une copie figée (voir `versions`).
     racine_projet: Path
     manifeste: Manifeste
+    donnees: Path | None = None
+    version: str = ""
     etat: str = ARRETE
     raison: str = ""
     port: int | None = None
@@ -157,7 +160,7 @@ class _App:
 
     @property
     def prefixe(self) -> str:
-        return f"/{self.slug}/{self.nom}"
+        return prefixe_de_l_instance(self.slug, self.nom)
 
     @property
     def pid(self) -> int | None:
@@ -306,6 +309,31 @@ def _signaler_groupe(pgid: int, signal_: int) -> bool:
         return True
     except (ProcessLookupError, PermissionError, OSError):
         return False
+
+
+def environnement_de_base(racine: Path) -> dict[str, str]:
+    """Ce que reçoit tout programme d'un projet, construit variable par variable.
+
+    Rien n'est recopié en bloc de l'environnement du service : ce qui n'est
+    pas nommé ici n'existe pas pour lui.
+    """
+    chemin = os.environ.get("PATH") or os.defpath
+    env = {
+        "PATH": chemin,
+        "HOME": os.environ.get("HOME") or str(Path.home()),
+        "LANG": os.environ.get("LANG") or "C.UTF-8",
+        # Sans quoi une application Python garde sa sortie en tampon, et le
+        # journal reste vide quand on en a besoin.
+        "PYTHONUNBUFFERED": "1",
+    }
+    if os.name == "nt":  # pragma: no cover - hors du pod, pour les essais locaux
+        # Sans elle, Python sous Windows n'ouvre même pas une socket.
+        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    venv = racine / ".venv"
+    if (venv / "bin").is_dir():
+        env["VIRTUAL_ENV"] = str(venv)
+        env["PATH"] = f"{venv / 'bin'}{os.pathsep}{chemin}"
+    return env
 
 
 class Superviseur:
@@ -475,6 +503,8 @@ class Superviseur:
         manifeste: Manifeste,
         *,
         attendre: bool = True,
+        donnees: Path | None = None,
+        version: str = "",
     ) -> InfoApp:
         """Démarre l'application si elle ne tourne pas.
 
@@ -507,6 +537,8 @@ class Superviseur:
         else:
             app.racine_projet = racine_projet
             app.manifeste = manifeste
+        app.donnees = donnees
+        app.version = version
         app.etat = DEMARRAGE
         app.raison = ""
         app.redemarrages = []
@@ -691,7 +723,7 @@ class Superviseur:
 
     async def _lancer(self, app: _App) -> None:
         m = app.manifeste
-        repertoire = m.dossier_de_travail(app.racine_projet, app.nom)
+        repertoire = m.dossier_de_travail(app.racine_projet, nom_de_l_artefact(app.nom))
         if m.ecoute == "unix":
             self.dossier_sockets.mkdir(parents=True, exist_ok=True)
             app.socket = self.dossier_sockets / f"{app.slug}__{app.nom}.sock"
@@ -757,27 +789,8 @@ class Superviseur:
         return valeurs
 
     def _environnement(self, app: _App) -> dict[str, str]:
-        """L'environnement de l'application, construit variable par variable.
-
-        Rien n'est recopié en bloc de celui du service : ce qui n'est pas
-        nommé ici n'existe pas pour l'application.
-        """
-        chemin = os.environ.get("PATH") or os.defpath
-        env = {
-            "PATH": chemin,
-            "HOME": os.environ.get("HOME") or str(Path.home()),
-            "LANG": os.environ.get("LANG") or "C.UTF-8",
-            # Sans quoi une application Python garde sa sortie en tampon, et
-            # le journal reste vide quand on en a besoin.
-            "PYTHONUNBUFFERED": "1",
-        }
-        if os.name == "nt":  # pragma: no cover - hors du pod, pour les essais locaux
-            # Sans elle, Python sous Windows n'ouvre même pas une socket.
-            env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
-        venv = app.racine_projet / ".venv"
-        if (venv / "bin").is_dir():
-            env["VIRTUAL_ENV"] = str(venv)
-            env["PATH"] = f"{venv / 'bin'}{os.pathsep}{chemin}"
+        """L'environnement de base, celui du manifeste, ses secrets, puis ce que pose l'Atelier."""
+        env = environnement_de_base(app.racine_projet)
         env.update(app.manifeste.env)
         env.update(self._lire_secrets(app.manifeste))
         if app.port is not None:
@@ -785,7 +798,11 @@ class Superviseur:
         env["ATELIER_APP_PREFIX"] = app.prefixe
         public = self.settings.apps_public_url.rstrip("/")
         env["ATELIER_APP_URL"] = f"{public}{app.prefixe}/" if public else ""
-        env["ATELIER_APP_NOM"] = app.nom
+        env["ATELIER_APP_NOM"] = nom_de_l_artefact(app.nom)
+        # Laquelle tourne : de quoi l'écrire dans ce qu'elle produit.
+        env["ATELIER_APP_VERSION"] = app.version
+        if app.donnees is not None:
+            env["ATELIER_APP_DONNEES"] = str(app.donnees)
         return env
 
     def _journal(self, app: _App) -> _JournalTournant:
@@ -948,5 +965,5 @@ class Superviseur:
 
 def _verifier_nom(slug: str, nom: str) -> None:
     # La forme des slugs de l'Atelier : jamais `.` ni `..`, jamais de barre.
-    if not slug_valide(slug) or not nom_valide(nom):
+    if not slug_valide(slug) or not instance_valide(nom):
         raise ErreurApplication(f"application invalide : {slug!r}/{nom!r}")
