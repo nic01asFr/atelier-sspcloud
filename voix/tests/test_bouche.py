@@ -1,0 +1,379 @@
+"""La bouche : dire les phrases en flux, et savoir se taire. Le dosage des liaisons et des étapes.
+
+La voix est fausse et le son porte le texte de sa phrase : on sait ce qui est parti, et sous quelle génération.
+Rien n'attend pour de vrai : on rend la main à la boucle, et une porte fermée tient l'envoi en cours.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+import pytest
+
+from atelier_voix.bouche import Bouche
+from atelier_voix.liaisons import Dosage
+from atelier_voix.moteurs.faux import FauxVoix
+
+
+class VoixDuTexte(FauxVoix):
+    """`morceaux` fois le texte. Une phrase de `bloquees` s'arrête après son premier morceau et n'en sort plus."""
+
+    def __init__(self, morceaux: int = 2, *, echecs=(), bloquees=()) -> None:
+        super().__init__(*[b""] * morceaux, echecs=echecs)
+        self.bloquees = set(bloquees)
+        self.annulees: list[str] = []
+
+    async def dire(self, texte: str):
+        try:
+            async for _ in super().dire(texte):
+                yield texte.encode()
+                if texte in self.bloquees:
+                    await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.annulees.append(texte)
+            raise
+
+
+class FausseSortie:
+    """Garde ce qui part. Porte fermée, `son` ne rend pas la main."""
+
+    def __init__(self) -> None:
+        self.envois: list[tuple] = []
+        self.instants: list[float] = []
+        self.porte = asyncio.Event()
+        self.porte.set()
+
+    async def message(self, type: str, **champs) -> None:
+        self.envois.append((type, champs["generation"]))
+        self.instants.append(time.perf_counter())
+
+    async def son(self, generation: int, pcm: bytes) -> None:
+        self.envois.append(("son", generation, pcm.decode()))
+        self.instants.append(time.perf_counter())
+        await self.porte.wait()
+
+    async def terminer(self) -> None:
+        raise AssertionError("la bouche ne met pas fin à l'échange")
+
+
+def son(generation: int, texte: str) -> tuple:
+    return ("son", generation, texte)
+
+
+async def laisser_faire() -> None:
+    """Rend la main assez longtemps pour que tout ce qui peut avancer avance."""
+    for _ in range(100):
+        await asyncio.sleep(0)
+
+
+def essai(scenario, voix: FauxVoix | None = None) -> None:
+    """Joue un scénario, ferme la bouche, et vérifie qu'aucune tâche ne reste."""
+
+    async def jouer() -> None:
+        sortie = FausseSortie()
+        moteur = voix or VoixDuTexte()
+        bouche = Bouche(moteur, sortie)
+        try:
+            await asyncio.wait_for(scenario(bouche, moteur, sortie), 5)
+        finally:
+            await bouche.fermer()
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    asyncio.run(jouer())
+
+
+# --- Dire ------------------------------------------------------------------------------------------------------------
+
+
+def test_les_phrases_sortent_dans_l_ordre() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "annonce")
+        await laisser_faire()
+        assert sortie.envois == [son(0, "Un."), son(0, "Un."), son(0, "Deux."), son(0, "Deux.")]
+        assert bouche.dit == ["Un.", "Deux."]
+
+    essai(scenario)
+
+
+def test_dit_ne_porte_que_le_son_parti() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+        assert bouche.dit == []
+        sortie.porte.set()
+        await laisser_faire()
+        assert bouche.dit == ["Un.", "Deux."]
+
+    essai(scenario)
+
+
+def test_le_meublage_n_est_pas_dans_dit() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Je lis un fichier.", "etape")
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+        assert bouche.dit == ["Le toit est plat."]
+
+    essai(scenario)
+
+
+def test_la_suivante_se_prepare_pendant_la_precedente() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        for texte in ("Un.", "Deux.", "Trois."):
+            bouche.dire(texte, "reponse")
+        await laisser_faire()
+        assert sortie.envois == [son(0, "Un.")], "la première est encore en cours d'envoi"
+        assert voix.demandees == ["Un.", "Deux."], "la suivante se fabrique, pas celle d'après"
+        assert "Deux." in voix.finies
+
+    essai(scenario)
+
+
+def test_une_synthese_qui_echoue_n_arrete_pas_les_suivantes(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        for texte in ("Un.", "Phrase secrète.", "Trois."):
+            bouche.dire(texte, "reponse")
+        await laisser_faire()
+        assert bouche.dit == ["Un.", "Trois."]
+        assert not bouche.parle
+
+    with caplog.at_level(logging.DEBUG):
+        essai(scenario, VoixDuTexte(echecs={"Phrase secrète."}))
+    assert "RuntimeError" in caplog.text
+    assert "secrète" not in caplog.text
+    assert "synthèse impossible" not in caplog.text
+
+
+# --- Parle -----------------------------------------------------------------------------------------------------------
+
+
+def test_parle_tant_qu_une_phrase_attend_ou_se_joue_chez_le_client() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        assert not bouche.parle
+        bouche.dire("Un.", "reponse")
+        assert bouche.parle, "elle attend"
+        bouche.joue(True, 0)
+        await laisser_faire()
+        assert bouche.parle, "tout est parti, le client joue encore"
+        bouche.joue(False, 0)
+        assert not bouche.parle
+
+    essai(scenario)
+
+
+def test_un_joue_en_retard_ne_touche_pas_la_generation_courante() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        await bouche.couper("tout")
+        bouche.joue(True, 0)
+        assert not bouche.parle
+        bouche.joue(True, 1)
+        bouche.joue(False, 0)
+        assert bouche.parle
+
+    essai(scenario)
+
+
+# --- Se taire --------------------------------------------------------------------------------------------------------
+
+
+def test_couper_tout() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        au_depart = asyncio.all_tasks()
+        sortie.porte.clear()
+        for texte in ("Un.", "Deux.", "Trois."):
+            bouche.dire(texte, "reponse")
+        bouche.joue(True, 0)
+        await laisser_faire()
+
+        debut = time.perf_counter()
+        await bouche.couper("tout")
+        assert sortie.envois == [son(0, "Un."), ("vider", 1)]
+        assert sortie.instants[-1] - debut < 0.05
+        assert voix.annulees == ["Deux."], "la synthèse en cours est annulée"
+        assert asyncio.all_tasks() == au_depart
+        assert not bouche.parle
+
+        sortie.porte.set()
+        await laisser_faire()
+        assert sortie.envois == [son(0, "Un."), ("vider", 1)], "plus rien de l'ancienne génération"
+        assert voix.demandees == ["Un.", "Deux."]
+
+        bouche.dire("Quatre.", "reponse")
+        await laisser_faire()
+        assert sortie.envois[2:] == [son(1, "Quatre."), son(1, "Quatre.")]
+
+    essai(scenario, VoixDuTexte(bloquees={"Deux."}))
+
+
+def test_chaque_coupe_de_tout_ouvre_une_generation() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        await bouche.couper("tout")
+        await bouche.couper("tout")
+        assert sortie.envois == [("vider", 1), ("vider", 2)]
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("genre", ["liaison", "etape"])
+def test_couper_le_meublage_ne_tait_pas_la_reponse(genre: str) -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        bouche.dire("Voyons ça.", genre)
+        await laisser_faire()
+
+        await bouche.couper("meublage")
+        assert sortie.envois == [son(0, "Voyons ça."), ("vider", 1)]
+        assert not bouche.parle
+        bouche.dire("Le toit est plat.", "reponse")
+        sortie.porte.set()
+        await laisser_faire()
+        assert sortie.envois[2:] == [son(1, "Le toit est plat.")] * 2
+
+    essai(scenario)
+
+
+def test_couper_le_meublage_garde_la_reponse_deja_en_file() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Le toit est plat.", "reponse")
+        bouche.dire("Je lis un fichier.", "etape")
+        bouche.dire("Et gris.", "reponse")
+        await laisser_faire()
+
+        await bouche.couper("meublage")
+        sortie.porte.set()
+        await laisser_faire()
+        assert sortie.envois[1:] == [("vider", 1)] + [son(1, "Le toit est plat.")] * 2 + [son(1, "Et gris.")] * 2
+        assert bouche.dit == ["Le toit est plat.", "Et gris."]
+
+    essai(scenario)
+
+
+def test_une_liaison_partie_mais_encore_jouee_est_videe() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.joue(True, 0)
+        await laisser_faire()
+        await bouche.couper("meublage")
+        assert sortie.envois[-1] == ("vider", 1)
+        assert not bouche.parle
+
+    essai(scenario)
+
+
+def test_une_liaison_deja_entendue_ne_fait_rien_vider() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        bouche.joue(False, 0)
+        await bouche.couper("meublage")
+        assert ("vider", 1) not in sortie.envois
+
+    essai(scenario)
+
+
+def test_couper_le_meublage_ne_vide_pas_la_reponse_qui_sort() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Le toit est plat.", "reponse")
+        bouche.joue(True, 0)
+        await laisser_faire()
+        sortie.porte.clear()
+        bouche.dire("Je lis un fichier.", "etape")
+        bouche.dire("Et gris.", "reponse")
+        await laisser_faire()
+
+        await bouche.couper("meublage")
+        assert bouche.parle
+        sortie.porte.set()
+        await laisser_faire()
+        assert ("vider", 1) not in sortie.envois
+        assert sortie.envois.count(son(0, "Je lis un fichier.")) == 1, "son envoi s'arrête là"
+        assert sortie.envois[-2:] == [son(0, "Et gris.")] * 2
+
+    essai(scenario)
+
+
+def test_fermer_jette_tout_et_ne_dit_plus_rien() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        au_depart = asyncio.all_tasks()
+        sortie.porte.clear()
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+
+        await bouche.fermer()
+        assert voix.annulees == ["Deux."]
+        assert asyncio.all_tasks() == au_depart
+        bouche.dire("Trois.", "reponse")
+        await laisser_faire()
+        assert sortie.envois == [son(0, "Un.")]
+        assert not bouche.parle
+
+    essai(scenario, VoixDuTexte(bloquees={"Deux."}))
+
+
+# --- Le dosage -------------------------------------------------------------------------------------------------------
+
+
+class Horloge:
+    def __init__(self) -> None:
+        self.instant = 100.0
+
+    def __call__(self) -> float:
+        return self.instant
+
+
+def test_jamais_deux_liaisons_de_suite_ni_la_meme_deux_fois() -> None:
+    dosage = Dosage(Horloge())
+    liaisons = []
+    for _ in range(4):
+        liaisons.append(dosage.liaison())
+        assert dosage.liaison() is None
+        dosage.reponse_dite()
+    assert all(liaisons)
+    assert all(avant != apres for avant, apres in zip(liaisons, liaisons[1:]))
+
+
+def test_une_etape_dite_permet_une_nouvelle_liaison() -> None:
+    horloge = Horloge()
+    dosage = Dosage(horloge)
+    premiere = dosage.liaison()
+    assert dosage.etape("Read")
+    seconde = dosage.liaison()
+    assert seconde and seconde != premiere
+    assert dosage.etape("Read") is None, "trop tôt"
+    assert dosage.liaison() is None, "une étape tue ne compte pas"
+
+
+def test_une_etape_toutes_les_15_s_au_plus() -> None:
+    horloge = Horloge()
+    dosage = Dosage(horloge)
+    assert dosage.etape("Bash") == "Je lance une commande."
+    horloge.instant += 14.75
+    assert dosage.etape("Read") is None
+    horloge.instant += 0.25
+    assert dosage.etape("Read") == "Je lis un fichier."
+
+
+@pytest.mark.parametrize(
+    ("outil", "phrase"),
+    [
+        ("Grep", "Je cherche dans les fichiers."),
+        ("Edit", "Je modifie un fichier."),
+        ("WebSearch", "Je cherche sur le web."),
+        ("Agent", "Je confie une partie du travail."),
+        ("mcp__atelier__atelier_montrer", "J'utilise un outil."),
+        ("", "J'utilise un outil."),
+    ],
+)
+def test_une_etape_est_dite_sans_le_nom_de_l_outil(outil: str, phrase: str) -> None:
+    assert Dosage(Horloge()).etape(outil) == phrase

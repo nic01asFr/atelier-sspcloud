@@ -1,0 +1,222 @@
+"""Phrases : la réponse de l'agent, coupée à mesure qu'elle s'écrit en phrases qu'on peut dire."""
+
+from __future__ import annotations
+
+import pytest
+
+from atelier_voix.phrases import Phrases
+
+SUITE = "La suite est à l'écran. Je continue ?"
+CODE = "Le code est à l'écran."
+TABLEAU = "Le tableau est à l'écran."
+LISTE = "La liste est à l'écran."
+
+
+def dire(*fragments: str, max_dites: int = 10) -> list[str]:
+    """Tout ce qui est dit d'une réponse arrivée en ces fragments."""
+    phrases = Phrases(max_dites)
+    dites = [dite for fragment in fragments for dite in phrases.ajouter(fragment)]
+    return dites + phrases.finir()
+
+
+# --- La fin d'une phrase ---------------------------------------------------------------------------------------------
+
+
+def test_une_phrase_n_est_rendue_qu_une_fois_sa_fin_sure() -> None:
+    phrases = Phrases()
+    assert phrases.ajouter("Il fait 3.") == []
+    assert phrases.ajouter("5 degrés.") == []
+    assert phrases.ajouter(" ") == []
+    assert phrases.ajouter("Sortez") == ["Il fait 3.5 degrés."]
+    assert phrases.finir() == ["Sortez"]
+
+
+def test_un_retour_a_la_ligne_finit_la_phrase() -> None:
+    assert Phrases().ajouter("Je regarde le plan\n") == ["Je regarde le plan"]
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "La cote est de 3.5 m au faîtage.",
+        "M. Martin est attendu à midi.",
+        "La note est à la p. 12 du dossier.",
+        "Des tuiles, des ardoises, etc. et du zinc.",
+        "Le relevé est signé J. Martin.",
+        "Voyez cf. Annexe deux.",
+        "Hum... peut-être demain.",
+    ],
+)
+def test_les_nombres_et_abreviations_ne_coupent_pas(texte: str) -> None:
+    assert dire(texte) == [texte]
+
+
+def test_les_fins_de_phrase() -> None:
+    assert dire("C'est fait ! Vraiment ? Oui… La fin, etc. Ensuite « non. » Voilà.") == [
+        "C'est fait !",
+        "Vraiment ?",
+        "Oui…",
+        "La fin, etc.",
+        "Ensuite « non. »",
+        "Voilà.",
+    ]
+
+
+def test_le_guillemet_qui_suit_un_blanc_reste_avec_sa_phrase() -> None:
+    assert dire("Il répond « oui. ", "» Puis il part.") == ["Il répond « oui. »", "Puis il part."]
+
+
+def test_la_premiere_coupe_a_la_virgule_apres_60_caracteres() -> None:
+    debut = "Pour commencer par le plus simple, je vais d'abord relire le plan,"
+    assert debut.index(",") < 60 <= len(debut) - 1
+    assert Phrases().ajouter(f"{debut} puis") == [debut]
+
+
+def test_pas_de_coupe_a_la_virgule_ensuite() -> None:
+    longue = "Puis je passerai aux fenêtres de la façade qui donne sur la cour, et au toit."
+    assert dire(f"Bien. {longue}") == ["Bien.", longue]
+
+
+def test_un_morceau_coupe_a_la_virgule_ne_compte_pas_pour_une_phrase() -> None:
+    debut = "Pour commencer par le plus simple, je vais d'abord relire le plan,"
+    assert dire(f"{debut} puis mesurer. Deux. Trois. Quatre.", max_dites=3) == [
+        debut,
+        "puis mesurer.",
+        "Deux.",
+        "Trois.",
+        SUITE,
+    ]
+
+
+def test_une_phrase_sans_fin() -> None:
+    texte = ("mur porte fenêtre toit " * 40)[:900]
+    phrases = Phrases()
+    dites = phrases.ajouter(texte)
+    assert len(dites) == 3, "le son commence sans attendre la fin"
+    assert all(len(dite) < 200 for dite in dites)
+    assert " ".join(dites) == texte[: len(" ".join(dites))], "coupé aux espaces, rien de changé"
+    assert phrases.finir() == [SUITE]
+
+
+def test_un_mot_sans_fin_est_coupe_aussi() -> None:
+    assert [len(dite) for dite in dire("a" * 450)] == [200, 200, 50]
+
+
+# --- Trois phrases ---------------------------------------------------------------------------------------------------
+
+
+def test_trois_phrases_puis_la_suite_a_l_ecran() -> None:
+    phrases = Phrases()
+    assert phrases.ajouter("Un. Deux. Trois. Quatre. Cinq.") == ["Un.", "Deux.", "Trois."]
+    assert phrases.reste
+    assert phrases.ajouter(" Six.\n") == []
+    assert phrases.finir() == [SUITE]
+
+
+@pytest.mark.parametrize("fin", ["", " ", "\n\n", "\n---\n", "\n**\n"])
+def test_la_suite_n_est_annoncee_que_s_il_reste_quelque_chose(fin: str) -> None:
+    phrases = Phrases()
+    assert phrases.ajouter(f"Un. Deux. Trois.{fin}") + phrases.finir() == ["Un.", "Deux.", "Trois."]
+    assert not phrases.reste
+
+
+@pytest.mark.parametrize(
+    "apres", ["Et ceci", "\n```\nx = 1\n```", "\n| a |\n|---|", "\n- un\n- deux", "\n- a\n- b\n- c\n- d"]
+)
+def test_apres_trois_phrases_plus_rien_que_la_suite(apres: str) -> None:
+    assert dire(f"Un. Deux. Trois. {apres}", max_dites=3) == ["Un.", "Deux.", "Trois.", SUITE]
+
+
+# --- Ce qui ne se lit pas --------------------------------------------------------------------------------------------
+
+
+def test_ce_qui_ne_se_lit_pas_le_code_une_seule_fois() -> None:
+    texte = "Voici le script.\n```python\nprint('a. b')\n\n# rien\n```\nEt un autre :\n~~~\nx = 1\n~~~\nC'est tout."
+    assert dire(texte) == ["Voici le script.", CODE, "Et un autre :", "C'est tout."]
+
+
+def test_un_code_jamais_referme_n_est_pas_lu() -> None:
+    assert dire("Voici.\n```\nsecret = 1. Fin.\n") == ["Voici.", CODE]
+
+
+def test_ce_qui_ne_se_lit_pas_le_tableau() -> None:
+    texte = "Les cotes :\n| mur | hauteur |\n|---|---|\n| nord | 3 m. |\nVoilà.\n\n| a |\n"
+    assert dire(texte) == ["Les cotes :", TABLEAU, "Voilà."]
+
+
+def test_ce_qui_ne_se_lit_pas_une_liste_de_plus_de_trois_points() -> None:
+    texte = "Il reste :\n- le toit.\n- les murs.\n\n- la porte.\n  en bois.\n- les volets.\n  peints.\n5. la cour.\nVoilà."
+    assert dire(texte) == ["Il reste :", LISTE, "Voilà."]
+
+
+def test_une_liste_de_trois_points_est_dite_sans_ses_puces() -> None:
+    texte = "Il reste :\n1. le toit\n2) les murs\n\n* la porte\n  en bois\nVoilà."
+    assert dire(texte) == ["Il reste :", "le toit", "les murs", "la porte en bois", "Voilà."]
+
+
+def test_une_liste_courte_en_fin_de_reponse_est_dite() -> None:
+    assert dire("- le toit\n+ les murs") == ["le toit", "les murs"]
+
+
+@pytest.mark.parametrize(
+    ("ecrit", "dit"),
+    [
+        ("Voyez [la fiche du toit](https://exemple.fr/a_(1).html) ce soir.", "Voyez la fiche du toit ce soir."),
+        ("Voyez [le plan. Tout y est](plan.pdf).", "Voyez le plan."),
+        ("La page est sur https://exemple.fr/a.b?c=1.", "La page est sur le lien à l'écran."),
+        ("La page (www.exemple.fr/x) répond.", "La page (le lien à l'écran) répond."),
+        ("Ouvrez <https://exemple.fr>.", "Ouvrez le lien à l'écran."),
+        ("Voici ![la façade](https://exemple.fr/i.png).", "Voici la façade."),
+    ],
+)
+def test_ce_qui_ne_se_lit_pas_une_adresse(ecrit: str, dit: str) -> None:
+    assert dire(ecrit)[0] == dit
+
+
+@pytest.mark.parametrize(
+    ("ecrit", "dits"),
+    [
+        ("## Le **toit**\n", ["Le toit"]),
+        ("> Une *citation* très _nette_.", ["Une citation très nette."]),
+        ("Lancez `mon_outil` puis __attendez__.", ["Lancez mon_outil puis attendez."]),
+        ("**Important.** La suite ~~ancienne~~ neuve.", ["Important.", "La suite ancienne neuve."]),
+        ("On a 2 * 3 = 6 baies.", ["On a 2 * 3 = 6 baies."]),
+        ("#1 des priorités.", ["#1 des priorités."]),
+        ("-5 degrés ce matin.", ["-5 degrés ce matin."]),
+        ("1789 fut une année.", ["1789 fut une année."]),
+    ],
+)
+def test_le_markdown_est_nettoye_et_le_texte_reste(ecrit: str, dits: list[str]) -> None:
+    assert dire(ecrit) == dits
+
+
+@pytest.mark.parametrize("texte", ["Voir www.exemple.fr[sic oui] ici. Oui", "Voir https://exemple.fr/[n. 2] ici. Oui."])
+def test_un_crochet_colle_a_une_adresse_se_lit_pareil_en_fragments(texte: str) -> None:
+    assert dire(*texte) == dire(texte)
+
+
+def test_la_coupe_a_200_ne_partage_pas_l_annonce_d_une_adresse() -> None:
+    avant = ("mot " * 48).strip()
+    assert dire(f"{avant} https://exemple.fr/a fin") == [avant, "le lien à l'écran fin"]
+
+
+def test_les_blancs_en_tete_de_ligne_ne_changent_pas_la_coupe() -> None:
+    texte = "-  " + "x" * 250
+    assert dire(*texte) == dire(texte) == ["x" * 200, "x" * 50]
+
+
+# --- Les fragments ---------------------------------------------------------------------------------------------------
+
+MELANGE = (
+    "## Bilan\nLe toit est posé. Voyez [la fiche. Ici](https://exemple.fr/f.html) ou https://exemple.fr/x.y.\n"
+    "```\na. b\n```\n| a | b |\n- un 3.5\n- deux\n\nM. Martin dit « oui. » Et "
+    + "puis encore des mots sans aucun signe " * 8
+)
+
+
+def test_le_decoupage_ne_depend_pas_des_fragments() -> None:
+    attendu = dire(MELANGE, max_dites=20)
+    assert CODE in attendu and TABLEAU in attendu and len(attendu) > 8
+    assert dire(*MELANGE, max_dites=20) == attendu
+    for coupe in range(len(MELANGE)):
+        assert dire(MELANGE[:coupe], MELANGE[coupe:], max_dites=20) == attendu, f"coupé à {coupe}"
