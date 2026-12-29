@@ -1,0 +1,370 @@
+"""L'oreille : détecter la parole, décider que la phrase est finie, fixer son texte.
+
+Le temps se compte en son reçu, par blocs de 32 ms, et non à l'horloge : un à-coup du réseau ne coupe
+pas une phrase. L'horloge ne date que la dernière parole (`fin`), pour mesurer les délais.
+
+Une seule tâche traite les blocs dans l'ordre ; les moteurs, synchrones et lourds, tournent dans un fil à part.
+Aucun son n'est gardé après la phrase.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import collections
+import logging
+import math
+import re
+import time
+import traceback
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, TypeVar
+
+from . import francais
+from .contrat import CADENCE_ENTREE
+from .moteurs.base import OCTETS_BLOC, FluxTexte, Moteurs
+
+journal = logging.getLogger("atelier_voix.ecoute")
+
+DUREE_BLOC_S = OCTETS_BLOC / 2 / CADENCE_ENTREE
+FILE_MAX_S = 10.0  # son en attente de traitement ; au-delà, le plus ancien est jeté
+PHRASE_MAX_S = 30.0  # au-delà, la phrase est conclue et l'écoute enchaîne
+PERDUE_S = 0.9  # silence après lequel une amorce sans voix nette est abandonnée
+COURTE_S = 1.2  # en dessous de cette durée de parole, une relecture ratée est retentée
+SILENCES_AUTOUR_S = (0.5, 1.0)  # silence ajouté de part et d'autre pour ces nouvelles relectures
+SILENCE_VIDAGE_S = 0.6  # silence qui pousse hors du flux les derniers mots
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Reglages:
+    debut_blocs: int = 3
+    avant_s: float = 0.6
+    silence_s: float = 0.3
+    silence_max_s: float = 1.2
+    seuil_debut: float = 0.5
+    seuil_suite: float = 0.35
+    seuil_tour: float = 0.5
+    reprise_s: float = 1.0
+    coupe_s: float = 0.3
+
+
+@dataclass(frozen=True)
+class Provisoire:
+    texte: str
+
+
+@dataclass(frozen=True)
+class VoixPresente:
+    """Premier indice de voix."""
+
+
+@dataclass(frozen=True)
+class VoixNette:
+    """Assez de parole pour couper qui parle."""
+
+
+@dataclass(frozen=True)
+class VoixPerdue:
+    """L'indice est resté sans suite : il n'y aura pas de phrase."""
+
+
+@dataclass(frozen=True)
+class PhraseFinie:
+    texte: str
+    fin: float  # horloge au dernier bloc de parole
+
+
+@dataclass(frozen=True)
+class PhraseReprise:
+    """La parole a repris aussitôt : ce texte remplace celui de la phrase précédente."""
+
+    texte_reuni: str
+    fin: float
+
+
+@dataclass(frozen=True)
+class PhraseIncomprise:
+    pass
+
+
+Evenement = Provisoire | VoixPresente | VoixNette | VoixPerdue | PhraseFinie | PhraseReprise | PhraseIncomprise
+
+
+@dataclass
+class _Phrase:
+    blocs: list[bytes]  # le son de la phrase, précédé de ce qui l'annonçait
+    voix: int  # blocs de parole
+    dernier: int  # numéro du dernier bloc de parole
+    fin: float  # horloge à ce bloc
+    reprend: str | None  # texte de la phrase que celle-ci prolonge
+    flux: FluxTexte | None = None
+    silence: int = 0  # blocs de silence depuis la dernière parole
+    nette: bool = False
+    provisoire: str = ""
+
+
+class Oreille:
+    """`sortie` reçoit les événements dans l'ordre ; elle ne doit attendre ni `attendre()` ni `fermer()`."""
+
+    def __init__(
+        self,
+        moteurs: Moteurs,
+        reglages: Reglages,
+        sortie: Callable[[Evenement], Awaitable[None]],
+        *,
+        horloge: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._moteurs = moteurs
+        self._reglages = reglages
+        self._sortie = sortie
+        self._horloge = horloge
+
+        self._reste = bytearray()  # octets reçus qui ne font pas encore un bloc
+        self._numero = 0  # blocs reçus : la mesure du temps
+        # Des blocs (numéro, son, instant), et `None` là où l'on a demandé de conclure.
+        self._file: collections.deque[tuple[int, bytes, float] | None] = collections.deque()
+        self._blocs_en_file = 0
+        self._retard_signale = False
+        self._travail = asyncio.Event()
+        self._repos = asyncio.Event()
+        self._repos.set()
+        self._tache: asyncio.Task[None] | None = None
+        self._fil = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oreille")
+        self._fermee = False
+
+        self._avant: collections.deque[bytes] = collections.deque(
+            maxlen=_blocs(reglages.avant_s) + reglages.debut_blocs
+        )
+        self._suite = 0  # blocs de parole d'affilée, hors phrase
+        self._phrase: _Phrase | None = None
+        self._precedente: tuple[str, int] | None = None  # texte et dernier bloc de parole
+
+    async def ajouter(self, pcm: bytes) -> None:
+        """Met le son en file et rend la main sans attendre qu'il soit traité."""
+        if self._fermee:
+            return
+        self._reste += pcm
+        instant = self._horloge()
+        while len(self._reste) >= OCTETS_BLOC:
+            self._numero += 1
+            self._mettre((self._numero, bytes(self._reste[:OCTETS_BLOC]), instant))
+            del self._reste[:OCTETS_BLOC]
+
+    async def conclure(self) -> None:
+        """Finit la phrase sans attendre le silence (« appuyer pour parler »), après le son déjà en file."""
+        if not self._fermee:
+            self._mettre(None)
+
+    async def attendre(self) -> None:
+        """Rend la main quand tout ce qui était en file est traité."""
+        await self._repos.wait()
+
+    async def fermer(self) -> None:
+        """Arrête l'écoute et jette tout le son, y compris celui qu'un moteur tient encore."""
+        self._fermee = True
+        self._file.clear()
+        self._blocs_en_file = 0
+        self._reste.clear()
+        if self._tache is not None:
+            self._tache.cancel()
+            await asyncio.wait([self._tache])
+            self._tache = None
+        await asyncio.to_thread(self._fil.shutdown, wait=True, cancel_futures=True)
+        self._oublier_le_son()
+        self._repos.set()
+
+    # -- la file ------------------------------------------------------------------------------------------------------
+
+    def _mettre(self, element: tuple[int, bytes, float] | None) -> None:
+        self._file.append(element)
+        if element is not None:
+            self._blocs_en_file += 1
+            if self._blocs_en_file > int(FILE_MAX_S / DUREE_BLOC_S):
+                self._jeter_le_plus_ancien()
+        self._repos.clear()
+        self._travail.set()
+        if self._tache is None:
+            self._tache = asyncio.get_running_loop().create_task(self._traiter())
+
+    def _jeter_le_plus_ancien(self) -> None:
+        for rang, element in enumerate(self._file):
+            if element is not None:
+                del self._file[rang]
+                break
+        self._blocs_en_file -= 1
+        if not self._retard_signale:
+            self._retard_signale = True
+            journal.warning("Écoute en retard : plus de %g s de son en attente, le plus ancien est jeté", FILE_MAX_S)
+
+    async def _traiter(self) -> None:
+        while True:
+            await self._travail.wait()
+            self._travail.clear()
+            while self._file:
+                element = self._file.popleft()
+                try:
+                    if element is None:
+                        await self._conclure_a_la_demande()
+                    else:
+                        self._blocs_en_file -= 1
+                        await self._entendre(*element)
+                except Exception as erreur:
+                    _noter_echec("l'écoute", erreur)
+                    await self._abandonner()
+                element = None
+            self._repos.set()
+
+    # -- la phrase ----------------------------------------------------------------------------------------------------
+
+    async def _entendre(self, numero: int, bloc: bytes, instant: float) -> None:
+        probabilite = await self._dans_le_fil(self._moteurs.detecteur.parole, bloc)
+        if self._phrase is not None:
+            await self._poursuivre(self._phrase, numero, bloc, instant, probabilite > self._reglages.seuil_suite)
+            return
+        self._avant.append(bloc)
+        self._suite = self._suite + 1 if probabilite > self._reglages.seuil_debut else 0
+        if self._suite >= self._reglages.debut_blocs:
+            await self._commencer(numero, instant)
+
+    async def _commencer(self, numero: int, instant: float) -> None:
+        reprend = None
+        if self._precedente is not None:
+            texte, dernier = self._precedente
+            premier = numero - self._reglages.debut_blocs + 1
+            if (premier - dernier - 1) * DUREE_BLOC_S < self._reglages.reprise_s:
+                reprend = texte
+        phrase = self._phrase = _Phrase(list(self._avant), self._reglages.debut_blocs, numero, instant, reprend)
+        await self._emettre(VoixPresente())
+        phrase.flux = await self._dans_le_fil(self._moteurs.transcripteur.flux)
+        await self._transcrire(phrase, b"".join(phrase.blocs))
+
+    async def _poursuivre(self, phrase: _Phrase, numero: int, bloc: bytes, instant: float, parle: bool) -> None:
+        phrase.blocs.append(bloc)
+        if parle:
+            phrase.voix += 1
+            phrase.silence = 0
+            phrase.dernier, phrase.fin = numero, instant
+        else:
+            phrase.silence += 1
+        if not phrase.nette and phrase.voix >= _blocs(self._reglages.coupe_s):
+            phrase.nette = True
+            await self._emettre(VoixNette())
+        await self._transcrire(phrase, bloc)
+
+        silence_s = phrase.silence * DUREE_BLOC_S
+        if len(phrase.blocs) >= _blocs(PHRASE_MAX_S):
+            await self._conclure(phrase)
+        elif not phrase.nette:
+            if silence_s >= PERDUE_S:
+                await self._abandonner()
+        elif silence_s >= self._reglages.silence_max_s:
+            await self._conclure(phrase)
+        elif phrase.silence and phrase.silence % _blocs(self._reglages.silence_s) == 0:
+            if await self._tour_fini(phrase):
+                await self._conclure(phrase)
+
+    async def _transcrire(self, phrase: _Phrase, pcm: bytes) -> None:
+        texte = await self._dans_le_fil(phrase.flux.ajouter, pcm)
+        if texte != phrase.provisoire:
+            phrase.provisoire = texte
+            await self._emettre(Provisoire(texte))
+
+    async def _tour_fini(self, phrase: _Phrase) -> bool:
+        probabilite = await self._dans_le_fil(self._moteurs.fin_de_tour.probabilite, b"".join(phrase.blocs))
+        if probabilite <= self._reglages.seuil_tour:
+            return False
+        # Le flux a du retard sur la parole : sans ce silence, « parce que » pourrait manquer encore.
+        await self._transcrire(phrase, _silence(SILENCE_VIDAGE_S))
+        return not francais.reste_en_suspens(phrase.provisoire)
+
+    async def _conclure_a_la_demande(self) -> None:
+        if self._phrase is not None:
+            await self._conclure(self._phrase)
+        # Le bouton relâché, plus aucun son n'arrive : le temps du son ne dirait rien de la pause qui suit.
+        self._precedente = None
+
+    async def _conclure(self, phrase: _Phrase) -> None:
+        texte = await self._texte_final(phrase)
+        reprend, dernier, fin = phrase.reprend, phrase.dernier, phrase.fin
+        self._oublier_le_son()
+        if not texte:
+            # Du bruit. Sans voix nette, celui qui avait baissé le ton attend encore qu'on le lui rende.
+            if not phrase.nette:
+                await self._emettre(VoixPerdue())
+        elif not francais.est_plausible(texte):
+            self._precedente = None
+            await self._emettre(PhraseIncomprise())
+        elif reprend is None:
+            self._precedente = (texte, dernier)
+            await self._emettre(PhraseFinie(texte, fin))
+        else:
+            texte = f"{reprend.rstrip(' .…,;:')} {texte}"
+            self._precedente = (texte, dernier)
+            await self._emettre(PhraseReprise(texte, fin))
+
+    async def _texte_final(self, phrase: _Phrase) -> str:
+        """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu."""
+        provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or _mots(phrase.provisoire)
+        relire = self._moteurs.relecteur.relire
+        son = b"".join(phrase.blocs)
+        texte = _mots(await self._dans_le_fil(relire, son))
+        if phrase.voix * DUREE_BLOC_S < COURTE_S:
+            for duree in SILENCES_AUTOUR_S:
+                if texte and francais.est_plausible(texte):
+                    break
+                bord = _silence(duree)
+                essai = _mots(await self._dans_le_fil(relire, bord + son + bord))
+                if essai and (not texte or francais.est_plausible(essai)):
+                    texte = essai
+        return texte or provisoire
+
+    async def _abandonner(self) -> None:
+        perdue = self._phrase is not None and not self._phrase.nette
+        self._oublier_le_son()
+        if perdue:
+            await self._emettre(VoixPerdue())
+
+    def _oublier_le_son(self) -> None:
+        if self._phrase is not None:
+            # Vidée, et non seulement lâchée : ceux qui la traitaient la tiennent encore.
+            self._phrase.blocs.clear()
+            self._phrase.flux = None
+            self._phrase = None
+        self._avant.clear()
+        self._suite = 0
+
+    # -- les voisins --------------------------------------------------------------------------------------------------
+
+    async def _dans_le_fil(self, fonction: Callable[..., T], *arguments: Any) -> T:
+        return await asyncio.get_running_loop().run_in_executor(self._fil, fonction, *arguments)
+
+    async def _emettre(self, evenement: Evenement) -> None:
+        try:
+            await self._sortie(evenement)
+        except Exception as erreur:
+            _noter_echec("la sortie de l'écoute", erreur)
+
+
+def _blocs(duree_s: float) -> int:
+    """Le nombre de blocs qu'il faut pour atteindre cette durée."""
+    return math.ceil(duree_s / DUREE_BLOC_S - 1e-9)
+
+
+def _silence(duree_s: float) -> bytes:
+    return bytes(2 * round(duree_s * CADENCE_ENTREE))
+
+
+def _mots(texte: str) -> str:
+    """Le texte sans ses bords, ou rien s'il ne porte ni lettre ni chiffre."""
+    return texte.strip() if re.search(r"\w", texte) else ""
+
+
+def _noter_echec(quoi: str, erreur: BaseException) -> None:
+    """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit."""
+    cadres = traceback.extract_tb(erreur.__traceback__)
+    lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
+    journal.error("Échec de %s : %s (%s)", quoi, type(erreur).__name__, lieu)
