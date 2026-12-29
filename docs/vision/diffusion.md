@@ -1,7 +1,7 @@
 # Mettre une création à disposition : la diffusion
 
-> **État au 28/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
-> SSPCloud devant une application factice, supprimée depuis. Le reste (installateur, réglage « Diffusion ») est une proposition.
+> **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
+> SSPCloud devant une application factice, supprimée depuis. Le reste (versions, installateur, réglage « Diffusion ») est à faire.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -95,13 +95,61 @@ usage excessif. D'où, pour tout partage :
 - pour un envoi de fichiers : types et tailles limités, position retirée des photos, durée de conservation affichée,
   effacement à la demande ; ni plan nominatif ni photo de personnes.
 
+## Le cycle d'un service
+
+**Le projet est l'endroit où l'on fabrique et répare ; le service est une version figée de ce projet.** Aucun agent ne
+modifie ce qui est en service : il en propose une version suivante.
+
+| Étape | Qui | Ce qui se passe |
+|---|---|---|
+| Fabriquer | agents | ils travaillent et essaient sur les fichiers du projet, comme aujourd'hui |
+| Figer | agent | le commit est copié à part, préparé et testé **dans la copie** ; elle reçoit un numéro et ne change plus |
+| Mettre en service | la personne | elle voit les changements et les accès demandés, et confirme |
+| Basculer | installateur | la version démarre, passe un essai réel, puis reçoit les nouvelles connexions |
+| Surveiller | gardien | pannes, erreurs, usage, sauvegarde |
+| Réparer | agent du projet | sur une branche : reproduire, ajouter un test, proposer la version suivante |
+
+- **Prêt veut dire essayé.** Le contrôle de santé déclaré par le projet ne répond qu'une fois le service utilisable : modèles
+  chargés, une demande d'essai passée. Un port ouvert ne suffit pas.
+- **Bascule sans raccrocher.** Les nouvelles connexions vont à la nouvelle version, l'ancienne finit les siennes dans un délai
+  borné. Il faut la place de deux versions ; sinon, la page annonce une coupure.
+- **Retour en arrière.** Automatique si la nouvelle version n'est pas prête. Les données sont à part du code et sauvegardées
+  avant la bascule. Une version qui change leur forme le déclare : une fois qu'elle a écrit, revenir perdrait ces écritures,
+  donc c'est la personne qui décide. « Sans données » est une réponse valable.
+- **Préparer avec Internet, sans secret ; servir avec ses secrets, sans plus d'accès que ce qui est accepté.** Les deux ne se
+  font jamais dans le même pod.
+- **Modèles lourds** : nom et empreinte figés avec la version, fichiers sur un volume en lecture seule, hors de l'image.
+- **Accès à l'Atelier** : un service comme la voix en a besoin. Il reçoit un jeton borné à une conversation et daté, montré
+  avec les autres accès.
+- **L'adresse ne passe pas par l'Atelier** : son redémarrage dure plusieurs minutes.
+- **Installable ailleurs** : aucun compte, chemin ou jeton d'origine dans l'image ni la configuration. Le service peut lire sa
+  propre version, pour l'écrire dans ce qu'il produit.
+
+### Le pod d'essai
+
+Un service qui ne vaut que dans son pod (Blender, QGIS, n8n) se modifie d'abord en direct, là où l'on voit si ça marche. Cela
+se fait dans un **pod d'essai**, lancé au besoin, jamais dans le pod en service. Ce qui marche est reporté dans le dépôt, figé,
+puis mis en service. Sans cette séparation, le code en service n'est plus celui d'aucun dépôt : c'est ce qui a été constaté le
+28/12/2026 sur plusieurs services.
+
+### Qui valide
+
+La personne valide chaque mise en service. L'agent qui répare lit des journaux où un visiteur a pu écrire : il ne publie donc
+jamais seul. Plus tard, service par service, elle pourra laisser passer les corrections dont les tests réussissent et qui ne
+demandent aucun nouvel accès.
+
+L'Assistant du projet répond de l'état du service et peut proposer une version.
+
 ## Lots
 
 1. **Porte** : écrite, testée, éprouvée. Elle ne relaie pas encore les WebSocket ; un appel depuis la page d'un autre site
    (CORS) avec une clé n'est pas prévu.
-2. **Diffusion** : la page de confirmation, le modèle de pod, la version figée et le retour à la précédente. Touche
-   `charts/**`, zone protégée : relu par la personne.
-3. **Réglage « Diffusion »** dans l'Atelier : proposer, voir l'usage, révoquer, tout couper. Les agents proposent, avec ce
+2. **Versions**, dans l'Atelier : figer une création, la mettre en service, y revenir ; l'essai reste ouvert à côté.
+3. **Diffusion** : la page de confirmation, le modèle de pod, le pod d'essai, la bascule. Touche `charts/**`, zone protégée :
+   relu par la personne.
+4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.
+5. **Réglage « Diffusion »** dans l'Atelier : proposer, voir l'usage, révoquer, tout couper. Les agents proposent, avec ce
    dont l'application a besoin (réseau, secrets, envois), montré en une page.
-4. **Premier service réel**, avec le guichet des modèles.
-5. **Pages seules** : servies figées par la même porte, sans pod.
+6. **Premiers services réels** : une petite application, puis un service qui demande un modèle, avec son guichet. Les
+   services déjà en ligne suivent un par un, leur code enregistré d'abord dans leur dépôt.
+7. **Pages seules** : servies figées par la même porte, sans pod.
