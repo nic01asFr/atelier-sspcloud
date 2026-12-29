@@ -1,0 +1,7 @@
+# Deux machines : entre un pod et sa propre machine, le réseau de kind ne filtre
+# rien, et l'essai doit voir l'API Kubernetes fermée.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
