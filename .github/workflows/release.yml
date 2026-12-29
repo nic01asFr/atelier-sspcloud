@@ -202,8 +202,8 @@ jobs:
       - name: Diffuser une application pour de vrai
         run: |
           set -euo pipefail
-          docker build -q -t essai-diffusion:1 -f scripts/essai-diffusion/Dockerfile .
-          kind load docker-image essai-diffusion:1 --name chart-testing
+          docker build -q -t essai-diffusion:local -f scripts/essai-diffusion/Dockerfile .
+          kind load docker-image essai-diffusion:local --name chart-testing
           # Une règle réseau s'applique après la traduction d'adresse : le
           # résolveur est ici le pod de CoreDNS, un seul.
           kubectl -n kube-system scale deployment coredns --replicas=1
@@ -211,7 +211,7 @@ jobs:
           kubectl -n kube-system wait --for=delete pod -l k8s-app=kube-dns --field-selector=status.phase!=Running --timeout=30s || true
           DNS="$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')/32"
           helm install diffusion charts/diffusion -f /tmp/diffusion.yaml --wait --timeout 3m \
-            --set image.repository=essai-diffusion --set image.tag=1 --set image.pullPolicy=IfNotPresent \
+            --set image.repository=essai-diffusion --set image.tag=local --set image.pullPolicy=IfNotPresent \
             --set reseau.resolveur="$DNS" --set applications.tailleCode=256Mi --set applications.tailleDonnees=64Mi
           pip install --quiet httpx
           python scripts/essai-diffusion/essai.py default
