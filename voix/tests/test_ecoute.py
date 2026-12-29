@@ -282,7 +282,7 @@ def test_rien_reconnu_mais_un_provisoire_etranger():
     essai(scenario)
 
 
-def test_rien_reconnu_par_personne_ne_donne_rien():
+def test_rien_reconnu_par_personne_ne_donne_aucune_phrase():
     async def scenario(creer):
         banc = creer()
         await banc.parler(12)
@@ -405,17 +405,79 @@ def test_voix_presente_puis_nette_une_seule_fois():
     essai(scenario)
 
 
-def test_voix_perdue_sans_phrase():
+def voix(banc: Banc) -> list:
+    """Les événements du segment, le texte provisoire mis à part."""
+    return [e for e in banc.evenements if not isinstance(e, Provisoire)]
+
+
+def test_un_mot_de_moins_de_0_3_s_sort_quand_meme():
     async def scenario(creer):
-        banc = creer(flux=[(["euh"], "euh")], relecture=["euh"])
-        await banc.parler(5)
+        banc = creer(relecture=["oui"])
+        await banc.parler(4)
+        await banc.taire(60)
+        assert voix(banc) == [VoixPresente(), PhraseFinie("oui", 4.0)]
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("blocs, nette", [(4, []), (12, [VoixNette()])])
+def test_un_segment_sans_aucun_mot_est_perdu(blocs, nette):
+    async def scenario(creer):
+        banc = creer()
+        await banc.parler(blocs)
+        await banc.taire(9)
+        assert voix(banc) == [VoixPresente(), *nette]
+        await banc.taire(60)
+        assert voix(banc) == [VoixPresente(), *nette, VoixPerdue()]
+        assert banc.oreille._phrase is None
+
+    essai(scenario)
+
+
+def test_voix_perdue_a_0_9_s_et_la_phrase_peut_encore_suivre():
+    async def scenario(creer):
+        banc = creer(tour_defaut=0.0, relecture=["oui"])
+        await banc.parler(4)
         await banc.taire(28)
-        assert banc.de(VoixPerdue) == []
+        assert voix(banc) == [VoixPresente()]
         await banc.taire(1)
-        assert banc.de(VoixPresente, VoixNette, VoixPerdue) == [VoixPresente(), VoixPerdue()]
-        assert banc.phrases() == []
-        assert banc.relecteur.recus == []
-        assert sons_gardes(banc.oreille) == []
+        assert voix(banc) == [VoixPresente(), VoixPerdue()]
+        await banc.taire(9)
+        assert voix(banc) == [VoixPresente(), VoixPerdue(), PhraseFinie("oui", 4.0)]
+
+    essai(scenario)
+
+
+def test_pas_de_voix_perdue_a_0_9_s_apres_la_voix_nette():
+    async def scenario(creer):
+        banc = creer(tour_defaut=0.0, relecture=["Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire(UNE_SECONDE_DEUX)
+        assert voix(banc) == [VoixPresente(), VoixNette(), PhraseFinie("Ouvre le fichier.", 20.0)]
+
+    essai(scenario)
+
+
+def test_voix_perdue_une_seule_fois_par_segment():
+    async def scenario(creer):
+        banc = creer(tour_defaut=0.0)
+        await banc.parler(4)
+        await banc.taire(UNE_SECONDE_DEUX)
+        assert voix(banc) == [VoixPresente(), VoixPerdue()]
+        # Le segment suivant a droit à la sienne.
+        await banc.parler(4)
+        await banc.taire(UNE_SECONDE_DEUX)
+        assert voix(banc) == [VoixPresente(), VoixPerdue()] * 2
+
+    essai(scenario)
+
+
+def test_un_mot_court_etranger_n_est_pas_suivi_de_voix_perdue():
+    async def scenario(creer):
+        banc = creer(relecture=["Стоп", "Стоп", "Стоп"])
+        await banc.parler(4)
+        await banc.taire(60)
+        assert voix(banc) == [VoixPresente(), PhraseIncomprise()]
 
     essai(scenario)
 
@@ -472,7 +534,7 @@ def test_reprise_dans_la_seconde():
         await banc.taire()
         assert banc.phrases() == [
             PhraseFinie("Ouvre le fichier.", 20.0),
-            PhraseReprise("Ouvre le fichier de configuration", 65.0),
+            PhraseReprise("Ouvre le fichier de configuration", 65.0, "de configuration"),
         ]
 
     essai(scenario)
@@ -500,6 +562,7 @@ def test_reprise_de_trois_morceaux_et_ponctuation():
             "Tu viens ? Avec moi…",
             "Tu viens ? Avec moi demain matin.",
         ]
+        assert [p.suite for p in banc.de(PhraseReprise)] == ["Avec moi…", "demain matin."]
 
     essai(scenario)
 
@@ -539,7 +602,7 @@ def test_une_parole_de_plus_de_trente_secondes_est_coupee_et_enchainee():
         await banc.taire()
         assert banc.phrases() == [
             PhraseFinie("Voici le début,", 938.0),
-            PhraseReprise("Voici le début et la suite.", 1875.0),
+            PhraseReprise("Voici le début et la suite.", 1875.0, "et la suite."),
         ]
         premier, second = (numeros(pcm) for pcm in banc.relecteur.recus)
         assert premier == list(range(1, 939))
@@ -664,6 +727,17 @@ def test_une_panne_en_cours_d_amorce_leve_la_voix(caplog):
         banc = creer(transcripteur=TranscripteurEnPanne())
         await banc.parler(3)
         assert banc.evenements == [VoixPresente(), VoixPerdue()]
+
+    with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
+        essai(scenario)
+
+
+def test_une_panne_apres_la_voix_nette_la_declare_perdue(caplog):
+    async def scenario(creer):
+        banc = creer(relecteur=RelecteurEnPanne())
+        await banc.parler()
+        await banc.taire()
+        assert voix(banc) == [VoixPresente(), VoixNette(), VoixPerdue()]
 
     with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
         essai(scenario)

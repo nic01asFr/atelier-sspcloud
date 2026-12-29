@@ -31,7 +31,7 @@ journal = logging.getLogger("atelier_voix.ecoute")
 DUREE_BLOC_S = OCTETS_BLOC / 2 / CADENCE_ENTREE
 FILE_MAX_S = 10.0  # son en attente de traitement ; au-delà, le plus ancien est jeté
 PHRASE_MAX_S = 30.0  # au-delà, la phrase est conclue et l'écoute enchaîne
-PERDUE_S = 0.9  # silence après lequel une amorce sans voix nette est abandonnée
+PERDUE_S = 0.9  # silence après lequel, sans voix nette, on annonce la voix perdue
 COURTE_S = 1.2  # en dessous de cette durée de parole, une relecture ratée est retentée
 SILENCES_AUTOUR_S = (0.5, 1.0)  # silence ajouté de part et d'autre pour ces nouvelles relectures
 SILENCE_VIDAGE_S = 0.6  # silence qui pousse hors du flux les derniers mots
@@ -64,12 +64,16 @@ class VoixPresente:
 
 @dataclass(frozen=True)
 class VoixNette:
-    """Assez de parole pour couper qui parle."""
+    """Couper la parole maintenant."""
 
 
 @dataclass(frozen=True)
 class VoixPerdue:
-    """L'indice est resté sans suite : il n'y aura pas de phrase."""
+    """Fausse alerte : remonter le son. Une fois par segment au plus, jamais après sa phrase.
+
+    Dite à la conclusion d'un segment sans aucun mot, ou dès 0,9 s de silence sans voix nette ;
+    dans ce second cas, la phrase peut encore suivre.
+    """
 
 
 @dataclass(frozen=True)
@@ -84,6 +88,7 @@ class PhraseReprise:
 
     texte_reuni: str
     fin: float
+    suite: str  # le texte du dernier morceau seul
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,7 @@ class _Phrase:
     flux: FluxTexte | None = None
     silence: int = 0  # blocs de silence depuis la dernière parole
     nette: bool = False
+    perdue: bool = False  # `VoixPerdue` a été dite
     provisoire: str = ""
 
 
@@ -256,11 +262,10 @@ class Oreille:
         await self._transcrire(phrase, bloc)
 
         silence_s = phrase.silence * DUREE_BLOC_S
+        if not phrase.nette and silence_s >= PERDUE_S:
+            await self._dire_perdue(phrase)
         if len(phrase.blocs) >= _blocs(PHRASE_MAX_S):
             await self._conclure(phrase)
-        elif not phrase.nette:
-            if silence_s >= PERDUE_S:
-                await self._abandonner()
         elif silence_s >= self._reglages.silence_max_s:
             await self._conclure(phrase)
         elif phrase.silence and phrase.silence % _blocs(self._reglages.silence_s) == 0:
@@ -292,9 +297,7 @@ class Oreille:
         reprend, dernier, fin = phrase.reprend, phrase.dernier, phrase.fin
         self._oublier_le_son()
         if not texte:
-            # Du bruit. Sans voix nette, celui qui avait baissé le ton attend encore qu'on le lui rende.
-            if not phrase.nette:
-                await self._emettre(VoixPerdue())
+            await self._dire_perdue(phrase)
         elif not francais.est_plausible(texte):
             self._precedente = None
             await self._emettre(PhraseIncomprise())
@@ -302,9 +305,9 @@ class Oreille:
             self._precedente = (texte, dernier)
             await self._emettre(PhraseFinie(texte, fin))
         else:
-            texte = f"{reprend.rstrip(' .…,;:')} {texte}"
-            self._precedente = (texte, dernier)
-            await self._emettre(PhraseReprise(texte, fin))
+            reuni = f"{reprend.rstrip(' .…,;:')} {texte}"
+            self._precedente = (reuni, dernier)
+            await self._emettre(PhraseReprise(reuni, fin, suite=texte))
 
     async def _texte_final(self, phrase: _Phrase) -> str:
         """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu."""
@@ -323,9 +326,14 @@ class Oreille:
         return texte or provisoire
 
     async def _abandonner(self) -> None:
-        perdue = self._phrase is not None and not self._phrase.nette
+        phrase = self._phrase
         self._oublier_le_son()
-        if perdue:
+        if phrase is not None:
+            await self._dire_perdue(phrase)
+
+    async def _dire_perdue(self, phrase: _Phrase) -> None:
+        if not phrase.perdue:
+            phrase.perdue = True
             await self._emettre(VoixPerdue())
 
     def _oublier_le_son(self) -> None:
