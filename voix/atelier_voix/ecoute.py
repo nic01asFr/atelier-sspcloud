@@ -131,10 +131,12 @@ class Oreille:
 
         self._reste = bytearray()  # octets reçus qui ne font pas encore un bloc
         self._numero = 0  # blocs reçus : la mesure du temps
+        self._instant = 0.0  # horloge au dernier son reçu
         # Des blocs (numéro, son, instant), et `None` là où l'on a demandé de conclure.
         self._file: collections.deque[tuple[int, bytes, float] | None] = collections.deque()
         self._blocs_en_file = 0
         self._retard_signale = False
+        self._pannes: set[tuple[str, str]] = set()  # celles déjà journalisées : type et lieu
         self._travail = asyncio.Event()
         self._repos = asyncio.Event()
         self._repos.set()
@@ -154,16 +156,19 @@ class Oreille:
         if self._fermee:
             return
         self._reste += pcm
-        instant = self._horloge()
+        self._instant = self._horloge()
         while len(self._reste) >= OCTETS_BLOC:
-            self._numero += 1
-            self._mettre((self._numero, bytes(self._reste[:OCTETS_BLOC]), instant))
+            self._mettre_un_bloc(bytes(self._reste[:OCTETS_BLOC]))
             del self._reste[:OCTETS_BLOC]
 
     async def conclure(self) -> None:
         """Finit la phrase sans attendre le silence (« appuyer pour parler »), après le son déjà en file."""
-        if not self._fermee:
-            self._mettre(None)
+        if self._fermee:
+            return
+        if self._reste:  # la fin de la phrase, complétée par du silence
+            self._mettre_un_bloc(bytes(self._reste).ljust(OCTETS_BLOC, b"\x00"))
+            self._reste.clear()
+        self._mettre(None)
 
     async def attendre(self) -> None:
         """Rend la main quand tout ce qui était en file est traité."""
@@ -177,13 +182,18 @@ class Oreille:
         self._reste.clear()
         if self._tache is not None:
             self._tache.cancel()
+        self._oublier_le_son()  # avant toute attente : cette fermeture peut être annulée à son tour
+        if self._tache is not None:
             await asyncio.wait([self._tache])
             self._tache = None
         await asyncio.to_thread(self._fil.shutdown, wait=True, cancel_futures=True)
-        self._oublier_le_son()
         self._repos.set()
 
     # -- la file ------------------------------------------------------------------------------------------------------
+
+    def _mettre_un_bloc(self, bloc: bytes) -> None:
+        self._numero += 1
+        self._mettre((self._numero, bloc, self._instant))
 
     def _mettre(self, element: tuple[int, bytes, float] | None) -> None:
         self._file.append(element)
@@ -193,7 +203,8 @@ class Oreille:
                 self._jeter_le_plus_ancien()
         self._repos.clear()
         self._travail.set()
-        if self._tache is None:
+        # Morte d'une annulation venue de la sortie, elle laisserait l'oreille sourde sans le dire.
+        if self._tache is None or self._tache.done():
             self._tache = asyncio.get_running_loop().create_task(self._traiter())
 
     def _jeter_le_plus_ancien(self) -> None:
@@ -219,7 +230,7 @@ class Oreille:
                         self._blocs_en_file -= 1
                         await self._entendre(*element)
                 except Exception as erreur:
-                    _noter_echec("l'écoute", erreur)
+                    self._noter_echec("l'écoute", erreur)
                     await self._abandonner()
                 element = None
             self._repos.set()
@@ -289,6 +300,7 @@ class Oreille:
     async def _conclure_a_la_demande(self) -> None:
         if self._phrase is not None:
             await self._conclure(self._phrase)
+        self._oublier_le_son()  # sans phrase non plus, rien de cet appui ne passe au suivant
         # Le bouton relâché, plus aucun son n'arrive : le temps du son ne dirait rien de la pause qui suit.
         self._precedente = None
 
@@ -310,7 +322,10 @@ class Oreille:
             await self._emettre(PhraseReprise(reuni, fin, suite=texte))
 
     async def _texte_final(self, phrase: _Phrase) -> str:
-        """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu."""
+        """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu.
+
+        Pour un mot court, un provisoire français vaut aussi mieux qu'une relecture étrangère.
+        """
         provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or _mots(phrase.provisoire)
         relire = self._moteurs.relecteur.relire
         son = b"".join(phrase.blocs)
@@ -323,6 +338,8 @@ class Oreille:
                 essai = _mots(await self._dans_le_fil(relire, bord + son + bord))
                 if essai and (not texte or francais.est_plausible(essai)):
                     texte = essai
+            if provisoire and francais.est_plausible(provisoire) and not francais.est_plausible(texte):
+                texte = provisoire
         return texte or provisoire
 
     async def _abandonner(self) -> None:
@@ -345,6 +362,15 @@ class Oreille:
         self._avant.clear()
         self._suite = 0
 
+    def _noter_echec(self, quoi: str, erreur: BaseException) -> None:
+        """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit. Une fois par panne."""
+        cadres = traceback.extract_tb(erreur.__traceback__)
+        lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
+        panne = (type(erreur).__name__, lieu)
+        if panne not in self._pannes:
+            self._pannes.add(panne)
+            journal.error("Échec de %s : %s (%s)", quoi, *panne)
+
     # -- les voisins --------------------------------------------------------------------------------------------------
 
     async def _dans_le_fil(self, fonction: Callable[..., T], *arguments: Any) -> T:
@@ -354,7 +380,7 @@ class Oreille:
         try:
             await self._sortie(evenement)
         except Exception as erreur:
-            _noter_echec("la sortie de l'écoute", erreur)
+            self._noter_echec("la sortie de l'écoute", erreur)
 
 
 def _blocs(duree_s: float) -> int:
@@ -369,10 +395,3 @@ def _silence(duree_s: float) -> bytes:
 def _mots(texte: str) -> str:
     """Le texte sans ses bords, ou rien s'il ne porte ni lettre ni chiffre."""
     return texte.strip() if re.search(r"\w", texte) else ""
-
-
-def _noter_echec(quoi: str, erreur: BaseException) -> None:
-    """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit."""
-    cadres = traceback.extract_tb(erreur.__traceback__)
-    lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
-    journal.error("Échec de %s : %s (%s)", quoi, type(erreur).__name__, lieu)

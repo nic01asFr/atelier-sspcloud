@@ -8,9 +8,9 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Une phrase qui finit par l'un de ces mots attend sa suite.
+# Une phrase qui finit par l'un de ces mots attend sa suite. Pas après un trait d'union : « ouvre-le » est complet.
 SUSPENS = re.compile(
-    r"\b(et|ou|mais|donc|car|de|du|des|le|la|les|un|une|à|au|aux|en|que|qui|parce que|pour|avec|dans|sur|si"
+    r"(?<![\w-])(et|ou|mais|donc|car|de|du|des|le|la|les|un|une|à|au|aux|en|que|qui|parce que|pour|avec|dans|sur|si"
     r"|euh|l|d|qu)$",
     re.IGNORECASE,
 )

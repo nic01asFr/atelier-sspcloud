@@ -66,7 +66,18 @@ def test_phrase_en_suspens(texte):
 
 @pytest.mark.parametrize(
     "texte",
-    ["Ouvre le fichier.", "oui", "La salade", "Elle est grande", "Et voilà", "Tu viens ?", ""],
+    [
+        "Ouvre le fichier.",
+        "oui",
+        "La salade",
+        "Elle est grande",
+        "Et voilà",
+        "Tu viens ?",
+        "",
+        "Ouvre-le",
+        "Ferme-la.",
+        "Montre-les !",
+    ],
 )
 def test_phrase_complete(texte):
     assert not francais.reste_en_suspens(texte)

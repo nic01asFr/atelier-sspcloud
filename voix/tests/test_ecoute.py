@@ -249,6 +249,18 @@ def test_mots_courts_relus_une_seconde_de_silence_apres_une_demi():
     essai(scenario)
 
 
+@pytest.mark.parametrize("relectures", [["Стоп", "Стоп", "Стоп"], ["", "Ну", ""]])
+def test_mot_court_le_provisoire_francais_vaut_mieux_qu_une_relecture_etrangere(relectures):
+    async def scenario(creer):
+        banc = creer(flux=[(["stop"], "stop")], relecture=relectures)
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie("stop", 12.0)]
+        assert len(banc.relecteur.recus) == 3
+
+    essai(scenario)
+
+
 @pytest.mark.parametrize("texte", ["Стоп", "Ну"])
 def test_texte_etranger_court(texte):
     async def scenario(creer):
@@ -522,6 +534,38 @@ def test_conclure_une_amorce_sans_rien_leve_la_voix():
     essai(scenario)
 
 
+def test_conclure_ne_laisse_pas_de_fin_de_bloc():
+    async def scenario(creer):
+        banc = creer(detecteur=FauxDetecteur(defaut=PAROLE), relecture=["Ouvre le fichier."])
+        trame = b"\x07\x00" * 320  # 20 ms
+        for _ in range(11):  # 7 040 octets : six blocs et 896 octets
+            await banc.oreille.ajouter(trame)
+        await banc.oreille.conclure()
+        await banc.oreille.attendre()
+        assert [p.texte for p in banc.phrases()] == ["Ouvre le fichier."]
+        assert banc.relecteur.recus == [trame * 11 + bytes(128)]
+        assert sons_gardes(banc.oreille) == []
+
+    essai(scenario)
+
+
+def test_conclure_sans_phrase_oublie_le_son():
+    async def scenario(creer):
+        banc = creer(relecture=["Ouvre le fichier."])
+        await banc.taire(30)
+        await banc.parler(2)
+        await banc.oreille.conclure()
+        await banc.oreille.attendre()
+        assert sons_gardes(banc.oreille) == []
+        await banc.parler(1)
+        assert banc.evenements == []
+        await banc.parler(19)
+        await banc.taire()
+        assert numeros(banc.relecteur.recus[0])[0] == 33
+
+    essai(scenario)
+
+
 # --- La reprise ------------------------------------------------------------------------------------------------------
 
 
@@ -686,6 +730,28 @@ def test_fermer_pendant_qu_un_moteur_travaille():
     essai(scenario)
 
 
+def test_fermer_annulee_a_deja_oublie_le_son():
+    async def scenario(creer):
+        detecteur = DetecteurRetenu()
+        detecteur.porte.set()
+        banc = creer(detecteur=detecteur)
+        await banc.parler()
+        assert sons_gardes(banc.oreille)
+        detecteur.porte.clear()
+        detecteur.entre.clear()
+        await banc.oreille.ajouter(son(21))
+        assert await asyncio.to_thread(detecteur.entre.wait, 5)
+        fermeture = asyncio.create_task(banc.oreille.fermer())
+        await asyncio.sleep(0)
+        fermeture.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await fermeture
+        assert sons_gardes(banc.oreille) == []
+        detecteur.porte.set()
+
+    essai(scenario)
+
+
 class RelecteurEnPanne(FauxRelecteur):
     def relire(self, pcm: bytes) -> str:
         if not self.recus:
@@ -738,6 +804,58 @@ def test_une_panne_apres_la_voix_nette_la_declare_perdue(caplog):
         await banc.parler()
         await banc.taire()
         assert voix(banc) == [VoixPresente(), VoixNette(), VoixPerdue()]
+
+    with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
+        essai(scenario)
+
+
+def test_une_tache_d_ecoute_morte_est_recreee():
+    async def scenario(creer):
+        recus = []
+
+        async def annulee_une_fois(evenement):
+            recus.append(evenement)
+            if len(recus) == 1:
+                raise asyncio.CancelledError
+
+        banc = creer(relecture=["Ouvre le fichier."], sortie=annulee_une_fois)
+        for numero in range(1, 4):
+            banc.detecteur.probabilites.append(PAROLE)
+            await banc.oreille.ajouter(son(numero))
+        morte = banc.oreille._tache
+        finies, _ = await asyncio.wait([morte], timeout=5)
+        assert finies == {morte}
+        await banc.parler()
+        await banc.taire()
+        assert banc.oreille._tache is not morte
+        await banc.parler()
+        await banc.taire()
+        assert [type(e) for e in recus if isinstance(e, PhraseFinie)] == [PhraseFinie]
+
+    essai(scenario)
+
+
+class DetecteurEnPanne(FauxDetecteur):
+    def __init__(self) -> None:
+        super().__init__()
+        self.erreur: type[Exception] = RuntimeError
+
+    def parole(self, bloc: bytes) -> float:
+        raise self.erreur("panne")
+
+
+def test_une_panne_qui_dure_n_est_dite_qu_une_fois(caplog):
+    async def scenario(creer):
+        detecteur = DetecteurEnPanne()
+        banc = creer(detecteur=detecteur)
+        await banc.parler(20)
+        assert len(caplog.records) == 1
+        detecteur.erreur = ValueError
+        await banc.parler(20)
+        assert len(caplog.records) == 2
+        # Un nouvel échange la redit.
+        await creer(detecteur=DetecteurEnPanne()).parler(3)
+        assert len(caplog.records) == 3
 
     with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
         essai(scenario)
