@@ -161,6 +161,9 @@ class Manifeste(BaseModel):
     acces: Literal["proprietaire"] = "proprietaire"
     # L'application garde-t-elle des données d'une version à l'autre ?
     donnees: bool = False
+    # A-t-elle besoin d'Internet ? Sans effet dans l'Atelier : c'est ce qu'elle
+    # demande quand on la diffuse, dans un pod qui n'a sinon aucun réseau.
+    internet: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -265,8 +268,8 @@ class Manifeste(BaseModel):
                 raise ValueError("un artefact `statique` n'a pas de `commande`")
             if self.secrets or self.env:
                 raise ValueError("un artefact `statique` n'a ni `env` ni `secrets`")
-            if self.donnees:
-                raise ValueError("`donnees` est réservé aux artefacts `service`")
+            if self.donnees or self.internet:
+                raise ValueError("`donnees` et `internet` sont réservés aux artefacts `service`")
         doubles = set(self.env) & set(self.secrets)
         if doubles:
             raise ValueError("variables à la fois dans env et secrets : " + ", ".join(sorted(doubles)))

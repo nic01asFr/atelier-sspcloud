@@ -119,6 +119,9 @@ autonome reste lisible à l'adresse de secours `/v1/artifacts/<projet>/<nom>/`.
   la racine du dossier, où vivent la clé owner et celle du modèle.
 - `acces` : `proprietaire` seul en v1 ; le partage sera un geste du
   propriétaire, jamais un champ de manifeste.
+- `internet: true` : l'application a besoin d'Internet. Sans effet dans
+  l'Atelier ; quand on la diffuse, la personne le voit et l'accepte, sinon
+  son pod n'a aucun réseau ([`vision/diffusion.md`](vision/diffusion.md)).
 - `donnees: true` : l'application garde des données. Elle les écrit dans le
   dossier que donne `ATELIER_APP_DONNEES` (`artifacts/<nom>/donnees/`, hors de
   git), jamais à côté de son code : le code d'une version est en lecture seule.

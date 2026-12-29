@@ -1,8 +1,9 @@
 # Mettre une création à disposition : la diffusion
 
 > **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
-> SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le reste
-> (installateur, réglage « Diffusion ») est à faire.
+> SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le service de
+> diffusion (`diffusion/service.py`, `installateur.py`, `pages.py`) est écrit et testé devant un faux cluster : il n'a encore
+> rien installé pour de vrai. Restent son chart et son rôle, puis la commande de l'Atelier qui propose.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -85,6 +86,26 @@ Ce rôle n'est étroit qu'en apparence : **qui crée un pod choisit les secrets 
 sûreté vient donc de ce que l'installateur ne fait pas : pas d'agent, pas de code tiers, un seul modèle de pod dont seuls
 quelques champs varient, pas d'adresse publique autre que sa page.
 
+### Ce qu'il fait, dans l'ordre
+
+1. L'Atelier dépose une archive du commit figé et la propose. Son jeton est lisible par ses agents : il permet de déposer,
+   proposer, lire l'état et **couper**, rien d'autre.
+2. La page montre à la personne ce que la version demande, relu **dans l'archive**, à part de ce que l'Atelier déclare
+   (résumé, tests). La page a sa propre clé, que le pod de l'Atelier n'a pas. Les secrets se saisissent là et ne reviennent
+   jamais à l'écran, ni dans l'état gardé, ni vers l'Atelier.
+3. Un pod de **préparation** (Internet, aucun secret) reprend l'archive avec un jeton d'une seule lecture et vérifie son
+   empreinte. Un pod d'**application** (ses secrets, réseau fermé sauf demande acceptée, code en lecture seule) prend la suite.
+4. Sans données, la nouvelle version est prête avant que l'ancienne parte. Avec des données, l'ancienne s'arrête, les données
+   sont sauvegardées, puis la nouvelle démarre. Dans les deux cas, un échec remet la précédente, avec ses données et ses
+   secrets, et sa raison se lit sur la page.
+5. Mise en service ne veut pas dire ouverte : personne n'entre tant que la personne n'a pas créé un accès ou ouvert à tous.
+
+Les deux versions précédentes sont gardées, prêtes à reprendre. Y revenir ne ramène pas les données en arrière.
+
+**Limites connues.** Les données ne sont remises dans leur état d'avant qu'en cas d'échec de la bascule, pas quand la personne
+revient plus tard à une version ; la sauvegarde existe, le geste pour la reprendre n'est pas écrit. Rien n'efface encore un service entier
+(volumes compris).
+
 ## Ce que SSPCloud demande
 
 Les [conditions d'utilisation](https://datalab.sspcloud.fr/custom-resources/tos_fr.md) visent l'expérimentation sur données
@@ -147,8 +168,8 @@ L'Assistant du projet répond de l'état du service et peut proposer une version
    (CORS) avec une clé n'est pas prévu.
 2. **Versions**, dans l'Atelier : écrit (`apps/versions.py`). Figer une création, la mettre en service, y revenir ; le
    brouillon reste ouvert à côté. Usage : [`atelier-applications.md`](../atelier-applications.md).
-3. **Diffusion** : la page de confirmation, le modèle de pod, le pod d'essai, la bascule. Touche `charts/**`, zone protégée :
-   relu par la personne.
+3. **Diffusion** : la page de confirmation, le modèle de pod et la bascule sont écrits et testés. Restent le chart et le rôle
+   (`charts/**`, zone protégée : relu par la personne), et le pod d'essai.
 4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.
 5. **Réglage « Diffusion »** dans l'Atelier : proposer, voir l'usage, révoquer, tout couper. Les agents proposent, avec ce
    dont l'application a besoin (réseau, secrets, envois), montré en une page.
