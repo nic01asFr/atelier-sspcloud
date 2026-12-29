@@ -348,7 +348,7 @@ def application(r: Reglages, v: Version) -> dict[str, Any]:
             montages=[{"name": "donnees", "mountPath": "/volume"}],
         )]
     secrets = [
-        {"name": k, "valueFrom": {"secretKeyRef": {"name": v.service, "key": k}}} for k in sorted(m.secrets)
+        {"name": k, "valueFrom": {"secretKeyRef": {"name": v.nom_versionne, "key": k}}} for k in sorted(m.secrets)
     ]
     # Par le relais, comme un visiteur. Sans chemin de santé, on ne sait que
     # voir le port s'ouvrir : dans le pod, puisqu'il n'écoute que là.
@@ -514,7 +514,7 @@ class Installateur:
             if v.manifeste.ecoute == "unix":
                 raise ErreurInstallation("une application qui écoute sur un socket unix ne se diffuse pas : utilisez {port}")
             dossier_de_travail(v)
-            valeurs = await self._secrets(v, secrets or {})
+            valeurs = await self._secrets(v, secrets or {}, precedente)
             for objet in reseaux(self.reglages, v):
                 await self.kube.appliquer(objet)
             if not preparee:
@@ -523,7 +523,8 @@ class Installateur:
             if v.manifeste.donnees:
                 await self.kube.appliquer(volume(f"{v.service}-donnees", v.service, self.reglages.volume_donnees))
             if valeurs:
-                secret = _objet("Secret", v.service, v.service)
+                # Un par version : la précédente garde les siens, qu'on y revienne ou que celle-ci échoue.
+                secret = _objet("Secret", v.nom_versionne, v.service)
                 await self.kube.appliquer({**secret, "type": "Opaque", "data": valeurs})
             # Un volume ne s'attache qu'à un pod à la fois, et deux versions
             # n'écrivent pas ensemble dans les mêmes données.
@@ -545,10 +546,19 @@ class Installateur:
                 raise
 
     async def retirer(self, v: Version, *, code: bool) -> None:
-        """Retire une version qui ne sert plus ; `code` : son volume aussi."""
+        """Retire une version qui ne sert plus ; `code` : de quoi y revenir aussi."""
         await self.kube.effacer("Deployment", v.nom_versionne)
         if code:
             await self.kube.effacer("PersistentVolumeClaim", v.nom_versionne)
+            await self.kube.effacer("Secret", v.nom_versionne)
+
+    async def reprendre(self, v: Version, precedente: Version | None, *, preparee: bool, ecrivait: bool) -> None:
+        """Défait l'installation de `v` coupée par un arrêt ; `ecrivait` : elle a pu toucher aux données."""
+        async with self._verrou:
+            for suffixe in ("preparation", "sauvegarde"):
+                await self.kube.effacer("Job", f"{v.nom_versionne}-{suffixe}")
+            donnees = precedente is not None and precedente.manifeste.donnees and v.manifeste.donnees
+            await self._defaire(v, precedente, coupe=True, sauvegarde=donnees and ecrivait, preparee=preparee)
 
     async def fermer(self, v: Version) -> None:
         """Ferme l'adresse et arrête l'application ; les données restent."""
@@ -557,14 +567,16 @@ class Installateur:
 
     # ── Étapes ────────────────────────────────────────────────────────
 
-    async def _secrets(self, v: Version, donnes: dict[str, str]) -> dict[str, str]:
-        """Les secrets demandés, encodés : ceux qu'on donne, sinon ceux déjà posés."""
+    async def _secrets(self, v: Version, donnes: dict[str, str], precedente: Version | None) -> dict[str, str]:
+        """Les secrets demandés, encodés : ceux qu'on donne, sinon les siens, sinon ceux de la version en service."""
         demandes = set(v.manifeste.secrets)
         if en_trop := set(donnes) - demandes:
             raise ErreurInstallation(f"secret que cette version ne demande pas : {', '.join(sorted(en_trop))}")
         connus: dict[str, str] = {}
         if demandes - set(donnes):
-            connus = ((await self.kube._le_notre("Secret", v.service)) or {}).get("data") or {}  # noqa: SLF001
+            for version in (precedente, v):
+                if version is not None:
+                    connus |= ((await self.kube._le_notre("Secret", version.nom_versionne)) or {}).get("data") or {}  # noqa: SLF001
         valeurs = {k: base64.b64encode(donnes[k].encode()).decode() if k in donnes else connus.get(k, "") for k in demandes}
         if vides := sorted(k for k, x in valeurs.items() if not x):
             raise ErreurInstallation(f"secret à fournir : {', '.join(vides)}")
@@ -626,6 +638,7 @@ class Installateur:
             await self.kube.effacer("Deployment", v.nom_versionne)
             if not preparee:
                 await self.kube.effacer("PersistentVolumeClaim", v.nom_versionne)
+                await self.kube.effacer("Secret", v.nom_versionne)
         if precedente is None:
             return
         if sauvegarde:

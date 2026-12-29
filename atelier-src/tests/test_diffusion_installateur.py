@@ -85,11 +85,14 @@ class Cluster:
         return sorted(n for g, n in self.objets if g == genre)
 
     def installer(self, v: Version, **k: Any) -> None:
+        self.conduire(lambda i: i.installer(v, **k))
+
+    def conduire(self, geste: Any) -> None:
         async def tout() -> None:
             client = httpx.AsyncClient(transport=httpx.MockTransport(self.repondre), base_url="https://k8s")
             async with client:
                 kube = Kubernetes("user-essai", client, lambda: "jeton-du-pod")
-                await Installateur(REGLAGES, kube, pas_s=0.001, delai_demarrage_s=0.05).installer(v, **k)
+                await geste(Installateur(REGLAGES, kube, pas_s=0.001, delai_demarrage_s=0.05))
 
         asyncio.run(tout())
 
@@ -149,7 +152,7 @@ def test_la_preparation_a_internet_mais_pas_les_secrets_et_l_application_l_inver
     assert "CLE_API" not in preparation and "valeur-secrete" not in preparation
     application = json.dumps(cluster.objets[("deployments", f"{SERVICE}-v1")])
     assert "CLE_API" in application and "valeur-secrete" not in application
-    pose = cluster.objets[("secrets", SERVICE)]["data"]
+    pose = cluster.objets[("secrets", f"{SERVICE}-v1")]["data"]
     assert {k: base64.b64decode(v).decode() for k, v in pose.items()} == {"CLE_API": "valeur-secrete"}
 
     ferme = cluster.objets[("networkpolicies", SERVICE)]["spec"]
@@ -262,7 +265,49 @@ def test_un_secret_deja_pose_n_est_pas_redemande(cluster: Cluster) -> None:
     v = version(secrets={"CLE_API": "ref"})
     cluster.installer(v, secrets={"CLE_API": "valeur"})
     cluster.installer(version(2, secrets={"CLE_API": "ref"}), precedente=v)
-    assert base64.b64decode(cluster.objets[("secrets", SERVICE)]["data"]["CLE_API"]) == b"valeur"
+    assert _secret(cluster, 2) == {"CLE_API": "valeur"}
+
+
+def _secret(cluster: Cluster, numero: int) -> dict[str, str]:
+    donnees = cluster.objets[("secrets", f"{SERVICE}-v{numero}")]["data"]
+    return {k: base64.b64decode(v).decode() for k, v in donnees.items()}
+
+
+def test_chaque_version_garde_ses_secrets(cluster: Cluster) -> None:
+    v1 = version(secrets={"ANCIEN": "ref", "CLE": "ref"})
+    cluster.installer(v1, secrets={"ANCIEN": "a", "CLE": "un"})
+    v2 = version(2, secrets={"CLE": "ref"})
+    cluster.installer(v2, precedente=v1, secrets={"CLE": "deux"})
+    assert (_secret(cluster, 1), _secret(cluster, 2)) == ({"ANCIEN": "a", "CLE": "un"}, {"CLE": "deux"})
+    # Y revenir ne redemande rien, et rend les siens.
+    cluster.installer(v1, precedente=v2, preparee=True)
+    assert _secret(cluster, 1) == {"ANCIEN": "a", "CLE": "un"}
+    env = _pod(cluster, "deployments", f"{SERVICE}-v1")["containers"][0]["env"]
+    assert {e["valueFrom"]["secretKeyRef"]["name"] for e in env if "valueFrom" in e} == {f"{SERVICE}-v1"}
+
+
+def test_les_secrets_d_une_version_partent_avec_elle(cluster: Cluster) -> None:
+    v1 = version(secrets={"CLE": "ref"})
+    cluster.installer(v1, secrets={"CLE": "un"})
+    cluster.echouent.add(f"{SERVICE}-v2")
+    with pytest.raises(ErreurInstallation):
+        cluster.installer(version(2, secrets={"CLE": "ref"}), precedente=v1, secrets={"CLE": "deux"})
+    assert cluster.noms("secrets") == [f"{SERVICE}-v1"] and _secret(cluster, 1) == {"CLE": "un"}
+    cluster.conduire(lambda i: i.retirer(v1, code=True))
+    assert cluster.noms("secrets") == []
+
+
+@pytest.mark.parametrize("ecrivait", [False, True])
+def test_reprendre_apres_une_coupure(cluster: Cluster, ecrivait: bool) -> None:
+    v1, v2 = version(donnees=True), version(2, donnees=True)
+    cluster.installer(v1)
+    cluster.installer(v2, precedente=v1)
+    cluster.poses.clear()
+    cluster.conduire(lambda i: i.reprendre(v2, v1, preparee=False, ecrivait=ecrivait))
+    assert cluster.noms("deployments") == [f"{SERVICE}-v1"]
+    assert cluster.objets[("services", SERVICE)]["spec"]["selector"]["atelier-diffusion/version"] == "1"
+    # Les données ne reviennent en arrière que si la nouvelle a pu y écrire.
+    assert (("jobs", f"{SERVICE}-v2-restauration") in cluster.poses) is ecrivait
 
 
 def test_le_relais_porte_une_vraie_requete() -> None:

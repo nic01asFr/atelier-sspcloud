@@ -587,8 +587,8 @@ grisé.
 
 ### 7.1 bis Partager une création avec d'autres
 
-**Pas branché.** La porte des partages est écrite et testée (`mcp_gateway/diffusion/porte.py`), rien ne l'installe encore :
-aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
+**Pas branché.** La porte des partages et le service qui installe une version dans son propre pod, avec la page où la personne
+confirme, sont écrits et testés (`mcp_gateway/diffusion/`). Rien ne les installe encore : aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
 
 ### 7.2 Panneau
 

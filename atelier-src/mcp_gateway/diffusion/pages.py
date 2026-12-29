@@ -16,6 +16,9 @@ from starlette.responses import HTMLResponse, Response
 STYLE = """
 body{margin:0;background:var(--kit-fond);color:var(--kit-texte);font:var(--fs-2)/var(--interligne) var(--ff-texte)}
 main{max-width:46rem;margin:0 auto;padding:var(--espace-5) var(--espace-4) var(--espace-6)}
+summary,.seul{display:flex;align-items:center;min-height:var(--cible-bureau);cursor:pointer}
+summary::before{content:"▸";margin-right:var(--espace-2)}details[open]>summary::before{content:"▾"}
+.fiche>h2:first-child{margin-top:0}.fiche form+form{margin-top:var(--espace-3)}
 h1,h2{font-family:var(--ff-titre);line-height:1.2}h1{font-size:var(--fs-5)}h2{font-size:var(--fs-4);margin-top:var(--espace-6)}
 a{color:var(--kit-accent)}.leger{color:var(--kit-texte-2)}
 .fiche{border:var(--trait-fin) solid var(--kit-bord);border-radius:var(--rayon-grand);padding:var(--espace-4);margin:var(--espace-4) 0}
@@ -110,7 +113,7 @@ def accueil(services: dict[str, dict[str, Any]], sceau: str) -> Response:
         if attend:
             etat += f", version {max(map(int, attend))} attend votre accord"
         lignes.append(
-            f'<div class="fiche"><a href="/s/{e(ident)}">{e(s["titre"])}</a>'
+            f'<div class="fiche"><a class="seul" href="/s/{e(ident)}">{e(s["titre"])}</a>'
             f'<div class="leger">projet {e(s["projet"])} : {e(etat)}</div></div>'
         )
     return page("Diffusion", "".join(lignes) + _bouton("/sortir", sceau, "Se déconnecter"))
@@ -122,10 +125,13 @@ def _acces_demandes(v: dict[str, Any], avant: dict[str, Any] | None) -> str:
     def neuf(champ: str) -> str:
         return " <strong>(nouveau)</strong>" if avant is not None and m.get(champ) and m.get(champ) != a.get(champ) else ""
 
-    secrets_demandes = ", ".join(m.get("secrets") or {}) or "aucun"
+    connus = a.get("secrets") or {}
+    secrets_demandes = ", ".join(
+        e(nom) + (" <strong>(nouveau)</strong>" if avant is not None and nom not in connus else "") for nom in m.get("secrets") or {}
+    )
     return (
         f"<dt>Internet</dt><dd>{'oui' if m.get('internet') else 'non'}{neuf('internet')}</dd>"
-        f"<dt>Secrets</dt><dd>{e(secrets_demandes)}{neuf('secrets')}</dd>"
+        f"<dt>Secrets</dt><dd>{secrets_demandes or 'aucun'}</dd>"
         f"<dt>Garde des données</dt><dd>{'oui' if m.get('donnees') else 'non'}{neuf('donnees')}</dd>"
     )
 
@@ -149,8 +155,11 @@ def _proposition(ident: str, numero: str, v: dict[str, Any], s: dict[str, Any], 
         else ""
     )
     changements = "".join(f"<li>{e(c)}</li>" for c in v["changements"])
+    rate = v["etat"] == "echec"
     return (
-        f'<section class="fiche"><h2>Version {e(numero)}, à valider</h2><p>{e(v["resume"] or "Aucun résumé donné.")}</p>'
+        f'<section class="fiche"><h2>Version {e(numero)}, {"installation échouée" if rate else "à valider"}</h2>'
+        + (f'<div class="erreur" role="alert"><pre>{e(v["raison"])}</pre></div>' if rate else "")
+        + f'<p>{e(v["resume"] or "Aucun résumé donné.")}</p>'
         f"<h3>Ce qu'elle demande</h3><dl>{_acces_demandes(v, avant)}</dl>"
         f"<h3>Ce que l'Atelier déclare</h3><dl><dt>Tests</dt><dd>{e(v['tests'] or 'non précisé')}</dd>"
         f"<dt>Proposée par</dt><dd>{e(v['par'] or 'non précisé')}</dd><dt>Commit</dt><dd><code>{e(v['commit'][:12])}</code></dd></dl>"
@@ -162,9 +171,9 @@ def _proposition(ident: str, numero: str, v: dict[str, Any], s: dict[str, Any], 
             f"/s/{ident}/installer", sceau,
             f'<input type="hidden" name="numero" value="{e(numero)}">{champs}'
             f'<label>Mémoire<select name="memoire_mo">{memoires}</select></label>'
-            '<button class="principal" type="submit">Mettre en service</button>',
+            f'<button class="principal" type="submit">{"Réessayer" if rate else "Mettre en service"}</button>',
         )
-        + _bouton(f"/s/{ident}/refuser", sceau, "Refuser", numero=numero)
+        + ("" if rate else _bouton(f"/s/{ident}/refuser", sceau, "Refuser", numero=numero))
         + "</section>"
     )
 
@@ -208,7 +217,7 @@ def _partage(ident: str, s: dict[str, Any], sceau: str) -> str:
 
 def service(ident: str, s: dict[str, Any], sceau: str, *, adresse: str, secret_cree: str = "") -> Response:
     versions = sorted(s["versions"].items(), key=lambda x: -int(x[0]))
-    corps = f'<p><a href="/">Toutes les applications</a></p><p class="leger">projet {e(s["projet"])}, création {e(s["nom"])}</p>'
+    corps = f'<a class="seul" href="/">Toutes les applications</a><p class="leger">projet {e(s["projet"])}, création {e(s["nom"])}</p>'
     if secret_cree:
         corps += (
             '<div class="fiche"><h2>Accès créé</h2><p>Copiez-le maintenant : il ne sera plus affiché.</p>'
@@ -218,11 +227,16 @@ def service(ident: str, s: dict[str, Any], sceau: str, *, adresse: str, secret_c
     if en_cours:
         corps += f'<p class="avis" role="status">Installation en cours : {e(en_cours[0]["etape"])}…</p>'
     if s["en_service"]:
-        corps += f'<p>Version {s["en_service"]} en service : <a href="{e(adresse)}">{e(adresse)}</a></p>'
+        corps += f'<p>Version {s["en_service"]} en service :</p><a class="seul" href="{e(adresse)}">{e(adresse)}</a>'
     else:
         corps += "<p>Pas encore en service.</p>"
     if not en_cours:
-        corps += "".join(_proposition(ident, n, v, s, sceau) for n, v in versions if v["etat"] == "proposee")
+        # Une version qui a échoué se réessaie, tant qu'aucune plus récente n'est en service.
+        corps += "".join(
+            _proposition(ident, n, v, s, sceau)
+            for n, v in versions
+            if v["etat"] == "proposee" or (v["etat"] == "echec" and int(n) > (s["en_service"] or 0))
+        )
     if s["en_service"]:
         corps += _partage(ident, s, sceau)
     corps += "<h2>Versions</h2><ul>"
@@ -230,7 +244,7 @@ def service(ident: str, s: dict[str, Any], sceau: str, *, adresse: str, secret_c
         corps += f"<li>Version {e(n)} : {ETATS[v['etat']]}"
         if v["etat"] == "gardee" and not en_cours:
             corps += " " + _bouton(f"/s/{ident}/installer", sceau, "Y revenir", numero=n, memoire_mo=v["memoire_mo"])
-        if v["raison"]:
+        if v["raison"] and v["etat"] != "echec":
             corps += f'<div class="erreur"><pre>{e(v["raison"])}</pre></div>'
         corps += "</li>"
     return page(s["titre"], corps + "</ul>", rafraichir=bool(en_cours))

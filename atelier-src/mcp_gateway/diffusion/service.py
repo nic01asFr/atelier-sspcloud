@@ -26,7 +26,6 @@ import re
 import secrets
 import tarfile
 import time
-from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -156,7 +155,6 @@ class Diffusion:
         self._jeton_atelier, self._cle, self._jeton_porte = jeton_atelier, cle_personne, jeton_porte
         self._porte = porte
         self._signature = secrets.token_bytes(32)
-        self._echecs: deque[float] = deque(maxlen=5)
         self._jetons: dict[str, str] = {}  # empreinte de l'archive -> jeton d'une seule lecture
         self._taches: set[asyncio.Task[None]] = set()
         self.services: dict[str, dict[str, Any]] = self._relire()
@@ -204,19 +202,25 @@ class Diffusion:
     async def reprendre(self) -> None:
         """Après un arrêt au milieu d'une installation : ce qui était en service doit l'être."""
         for ident, s in self.services.items():
-            coupees = [n for n, v in s["versions"].items() if v["etat"] == "installation"]
-            for n in coupees:
-                s["versions"][n].update(etat="echec", raison="interrompue par un redémarrage du service de diffusion")
-            if coupees and s["en_service"]:
-                self._lancer(self._remettre(ident, s["en_service"]))
+            for n, v in s["versions"].items():
+                if v["etat"] == "installation":
+                    self._lancer(self._defaire(ident, n, ecrivait=v["etape"] in ("démarrage", "bascule")))
+                    v.update(
+                        etat="gardee" if v["preparee"] else "echec", etape="",
+                        raison="interrompue par un redémarrage du service de diffusion",
+                    )
         self._garder()
         await self._prevenir_la_porte()
 
-    async def _remettre(self, ident: str, numero: int) -> None:
+    async def _defaire(self, ident: str, numero: str, *, ecrivait: bool) -> None:
+        s = self.services[ident]
+        avant = self._version(ident, s["en_service"]) if s["en_service"] else None
         try:
-            await self.installateur.installer(self._version(ident, numero), preparee=True)
-        except ErreurInstallation as exc:
-            log.error("remise en service de %s : %s", ident, exc)
+            await self.installateur.reprendre(
+                self._version(ident, numero), avant, preparee=s["versions"][numero]["preparee"], ecrivait=ecrivait
+            )
+        except (ErreurInstallation, httpx.HTTPError) as exc:
+            log.error("reprise de %s : %s", ident, exc)
 
     async def _entretenir(self) -> None:
         while True:
@@ -240,12 +244,17 @@ class Diffusion:
                     continue
                 v["tourne"] = False
                 if code:
-                    v["etat"] = "retiree"
+                    v.update(etat="retiree", preparee=False)
         self._garder()
         self._menage_des_archives()
 
     def _menage_des_archives(self) -> None:
-        utiles = {v["empreinte"] for s in self.services.values() for v in s["versions"].values() if v["etat"] in ("proposee", "installation")}
+        utiles = {
+            v["empreinte"]
+            for s in self.services.values()
+            for n, v in s["versions"].items()
+            if v["etat"] in ("proposee", "installation") or (v["etat"] == "echec" and int(n) > (s["en_service"] or 0))
+        }
         for f in self._archives.iterdir():
             # Une archive déposée il y a peu attend peut-être sa proposition.
             if f.stem not in utiles and f.stat().st_mtime < time.time() - 3600:
@@ -384,7 +393,7 @@ class Diffusion:
         version = {
             "etat": "proposee", "commit": commit, "empreinte": empreinte, "manifeste": manifeste, "preparer": preparer,
             "changements": [c[:200] for c in changements], "propose_le": time.time(), "memoire_mo": MEMOIRES[0],
-            "raison": "", "etape": "", "tourne": False, "vider_le": 0.0, **textes,
+            "raison": "", "etape": "", "preparee": False, "tourne": False, "vider_le": 0.0, **textes,
         }
         if s is None:
             pris = {autre["sous_domaine"] for autre in self.services.values()}
@@ -462,12 +471,11 @@ class Diffusion:
             return RedirectResponse("/", 303) if self._session(requete) else pages.entrer()
         if not self._meme_origine(requete):
             return pages.entrer("Demande refusée : elle ne vient pas de cette page.", 403)
-        if len(self._echecs) == 5 and time.time() - self._echecs[0] < 60:
-            return pages.entrer("Trop d'essais. Attendez une minute.", 429)
         async with requete.form(max_files=0, max_fields=2) as champs:
             cle = str(champs.get("cle") or "").strip()
+        # Pas de blocage après N essais : la clé (32 caractères au moins) ne se devine pas,
+        # et un inconnu pourrait s'en servir pour enfermer la personne dehors.
         if not _egal(cle, self._cle):
-            self._echecs.append(time.time())
             return pages.entrer("Cette clé n'est pas la bonne.", 401)
         fin = str(int(time.time()) + SESSION_S)
         reponse = RedirectResponse("/", 303)
@@ -530,17 +538,23 @@ class Diffusion:
 
     async def _installer(self, ident: str, champs: dict[str, str]) -> str | None:
         s = self.services[ident]
-        numero, v = self._version_nommee(ident, champs, "proposee", "gardee")
+        numero, v = self._version_nommee(ident, champs, "proposee", "gardee", "echec")
+        if v["etat"] == "echec" and not (self._archives / f"{v['empreinte']}.tar").is_file():
+            raise Refus("l'archive de cette version n'est plus gardée : figez-en une autre")
         if any(x["etat"] == "installation" for x in s["versions"].values()):
             raise Refus("une installation est déjà en cours")
         if champs.get("memoire_mo") not in map(str, MEMOIRES):
             raise Refus("mémoire : choisissez dans la liste")
         donnes = {k.removeprefix("secret:"): x.strip() for k, x in champs.items() if k.startswith("secret:") and x.strip()}
-        preparee = v["etat"] == "gardee"
+        actuelle = s["versions"][str(s["en_service"])]["manifeste"]["secrets"] if s["en_service"] else {}
+        preparee = v["preparee"]
+        manquants = sorted(set(v["manifeste"]["secrets"]) - set(donnes) - set(actuelle))
+        if manquants and not preparee:
+            raise Refus(f"secret à fournir : {', '.join(manquants)}")
         jeton = secrets.token_urlsafe(32)
         if not preparee:
             self._jetons[v["empreinte"]] = jeton
-        v.update(etat="installation", etape="démarrage", raison="", memoire_mo=int(champs["memoire_mo"]))
+        v.update(etat="installation", etape="mise en route", raison="", memoire_mo=int(champs["memoire_mo"]))
         self._garder()
         self._lancer(self._mener(ident, numero, donnes, jeton, preparee))
         return None
@@ -561,6 +575,8 @@ class Diffusion:
 
         def noter(etape: str) -> None:
             v["etape"] = etape
+            # Gardée : au redémarrage, c'est elle qui dit où l'on s'est arrêté.
+            self._garder()
 
         try:
             await self.installateur.installer(
@@ -576,7 +592,7 @@ class Diffusion:
         else:
             if avant:
                 s["versions"][str(avant)].update(etat="gardee", tourne=True, vider_le=time.time() + VIDAGE_S)
-            v.update(etat="en_service", tourne=True)
+            v.update(etat="en_service", tourne=True, preparee=True)
             s.update(en_service=numero, titre=v["manifeste"]["titre"] or s["nom"])
         finally:
             v["etape"] = ""
@@ -630,4 +646,40 @@ class Diffusion:
         return None
 
 
+def main() -> None:  # pragma: no cover - lancement
+    """Deux adresses dans un seul processus : 8090 dans l'espace, 8091 pour la personne."""
+    import uvicorn
+
+    from mcp_gateway.diffusion.installateur import Kubernetes, Reglages
+
+    logging.basicConfig(level=logging.INFO)
+    os.umask(0o077)
+    e = os.environ
+    reglages = Reglages(
+        espace=e["DIFFUSION_ESPACE"], image=e["DIFFUSION_IMAGE"], hotes=e["DIFFUSION_HOTES"], adresse=e["DIFFUSION_ADRESSE"],
+        selecteur=json.loads(e["DIFFUSION_SELECTEUR"]), selecteur_porte=json.loads(e["PORTE_SELECTEUR"]),
+        service_porte=e["PORTE_SERVICE"], classe_ingress=e.get("DIFFUSION_CLASSE_INGRESS", "onyxia"),
+        resolveur=e.get("DIFFUSION_RESOLVEUR", "169.254.25.10/32"),
+    )
+    diffusion = Diffusion(
+        Path(e.get("DIFFUSION_DOSSIER", "/donnees")), Installateur(reglages, Kubernetes.du_pod(reglages.espace)),
+        jeton_atelier=e["DIFFUSION_JETON_ATELIER"], cle_personne=e["DIFFUSION_CLE"], jeton_porte=e["PORTE_ADMIN"],
+        porte=httpx.AsyncClient(base_url=f"http://{e['PORTE_SERVICE']}:8081", timeout=10, trust_env=False),
+    )
+    commun: dict[str, Any] = {"host": "0.0.0.0", "access_log": False, "server_header": False, "proxy_headers": False}
+
+    async def deux() -> None:
+        serveurs = [
+            uvicorn.Server(uvicorn.Config(diffusion.interne, port=8090, **commun)),
+            uvicorn.Server(uvicorn.Config(diffusion.publique, port=8091, **commun)),
+        ]
+        await asyncio.gather(*(s.serve() for s in serveurs))
+
+    asyncio.run(deux())
+
+
 __all__ = ["Diffusion", "Refus", "lire_l_archive"]
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
