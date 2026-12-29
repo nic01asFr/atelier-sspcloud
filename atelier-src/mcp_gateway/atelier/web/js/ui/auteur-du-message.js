@@ -29,6 +29,19 @@ export function nomDeLAuteur({ assistant, nom = "", modele = "", catalogue = nul
   return connu ? descriptionDuModele(connu).nom : id;
 }
 
+const SMS_RECU = /^\[SMS reçu à ([^\]]+)\] /gm;
+
+/**
+ * Un message venu par SMS, tel qu'il se montre : sans les crochets, ni la consigne que l'Atelier y joint pour l'Assistant
+ * (`ligne_sms.py`). Tout autre texte revient inchangé.
+ */
+export function texteDUnSms(texte) {
+  const brut = String(texte || "");
+  if (!brut.startsWith("[SMS reçu à ")) return brut;
+  const consigne = brut.lastIndexOf("\n\n[Atelier] ");
+  return (consigne > 0 ? brut.slice(0, consigne) : brut).replace(SMS_RECU, "SMS, $1 : ");
+}
+
 /** Ce qui ne coupe pas la parole de l'agent : ses appels d'outils et les notes du système. */
 const TRANSPARENTS = new Set(["tool", "system"]);
 

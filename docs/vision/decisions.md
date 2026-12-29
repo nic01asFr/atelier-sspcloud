@@ -57,6 +57,7 @@ Statut :
 | A-9 | Mémoire : recherche par le sens (`qwen3-embedding-8b`) sur les fiches de conversation, **en complément** de la recherche lexicale (fusion des rangs) : vecteurs calculés à l'écriture d'une fiche, depuis son texte filtré, rangés à côté de l'index ; mêmes portées (profil `code` : son projet) ; lexical seul si le point d'accès ne répond pas. Les appels passent par l'Atelier (`POST /v1/memoire/vecteurs`), qui tient le point d'accès, la clé et le filtre (S5) | N (26/09) | équipe R |
 | A-10 | **Un Assistant par projet**, en plus du général : le même Assistant, borné à un projet, nommé « Assistant » suivi du titre du projet. Il en répond et en pilote les agents ; il ne lit pas les autres projets. Revient sur « sans second fil » (`assistant-role.md` §3.4) : un fil général et un par projet | N (27 et 28/12) | `profils-acces.md`, « Assistant d'un projet » |
 | A-11 | Un agent qui a besoin de la personne passe par l'Assistant de son projet, ou par le général si le projet n'en a pas. Le téléphone est aux sessions Assistant et à elles seules, chacune son tour ; un agent lancé n'en est pas une | N (27/12) | `reserve_assistant.py` |
+| A-12 | L'Assistant répond seul aux SMS que la personne lui envoie, et seulement à elle. Il n'écrit pas le premier : tout autre envoi demanderait un accord à l'écran. Un SMS reçu ne vaut jamais accord | N (29/12) | `ligne_sms.py` ; `fonctionnalites.md` §6.3 |
 
 ## Plus tard (non bloquant)
 

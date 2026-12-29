@@ -4,6 +4,7 @@ import { renderMarkdown } from "./markdown.js";
 import { reconcilier } from "./reconcilier.js";
 import { highlightElement } from "./code-highlight.js";
 import { icone } from "./icones.js";
+import { texteDUnSms } from "./auteur-du-message.js";
 import {
   etapeEnCours,
   iconeEtape,
@@ -1041,6 +1042,7 @@ export function piecesJointesDuTexte(texte) {
 }
 
 export function appendMessageBody(parent, m) {
+  if (m.role === "user") m = { ...m, text: texteDUnSms(m.text) };
   if (m.role === "user" && !m.attachments?.length) {
     const lu = piecesJointesDuTexte(m.text);
     if (lu.pieces.length) m = { ...m, text: lu.texte, attachments: lu.pieces };

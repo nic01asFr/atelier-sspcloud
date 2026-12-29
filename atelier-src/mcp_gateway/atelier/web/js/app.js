@@ -344,7 +344,16 @@ function createApp() {
     naviguer: (v) => (v === "a-valider" ? ouvrirLesPropositions() : navigateView(v)),
   });
   const memoire = { render: () => rendreMemoire($("memoire-corps"), state, memoireActions) };
-  const reglagesActions = createReglagesActions({ state, api, render });
+  const reglagesActions = createReglagesActions({
+    state,
+    api,
+    render,
+    // La conversation des SMS est une conversation de l'Assistant général.
+    voirConversation: (id) => {
+      navigateView("assistant");
+      return sessionActions.selectSession(id);
+    },
+  });
   const historique = creerHistorique({ rerender: () => reglages.render() });
   const reglages = {
     render: () => {

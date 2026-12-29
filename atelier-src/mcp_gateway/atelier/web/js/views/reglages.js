@@ -16,6 +16,7 @@
 
 import { createAbonnementActions, relireLesModeles, rendreAbonnement } from "./abonnement.js";
 import { createGithubActions, rendreGithub } from "./github.js";
+import { createLigneActions, rendreLigne } from "./ligne.js";
 import { createSecretsActions, rendreSecrets } from "./secrets.js";
 
 const ETATS = {
@@ -328,6 +329,7 @@ export function rendreReglages(corps, state, actions) {
     corps.appendChild(section);
     if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
     if (actions.github) rendreGithub(corps, state, actions.github);
+    if (actions.ligne) rendreLigne(corps, state, actions.ligne);
     if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
     return corps;
   }
@@ -339,6 +341,7 @@ export function rendreReglages(corps, state, actions) {
   corps.appendChild(section);
   if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
   if (actions.github) rendreGithub(corps, state, actions.github);
+  if (actions.ligne) rendreLigne(corps, state, actions.ligne);
   if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
   return corps;
 }
@@ -352,7 +355,7 @@ function formulaireVide() {
  * l'interface vaut « la personne » : la clé du propriétaire n'écrit pas ici).
  * @param {{ state: object, api: object, render: Function }} deps
  */
-export function createReglagesActions({ state, api, render }) {
+export function createReglagesActions({ state, api, render, voirConversation }) {
   const r = () => {
     if (!state.reglages) {
       state.reglages = {
@@ -399,16 +402,19 @@ export function createReglagesActions({ state, api, render }) {
   const abonnement = createAbonnementActions({ state, api, render });
   const github = createGithubActions({ state, api, render });
   const secrets = createSecretsActions({ state, api, render });
+  const ligne = createLigneActions({ state, api, render, voir: voirConversation });
 
   return {
     abonnement,
     github,
     secrets,
+    ligne,
     charger: () => {
       r();
       abonnement.charger();
       github.charger();
       secrets.charger();
+      ligne.charger();
       return lire(false);
     },
     actualiser: async () => {
