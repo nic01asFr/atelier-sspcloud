@@ -531,9 +531,9 @@ services de poussée (FCM, Mozilla, Apple) — c'est ce que vérifie « Envoyer 
 
 ### 6.3 Messages par SMS
 
-*Écrit et essayé avec un faux relais ; pas encore avec un vrai téléphone ni un vrai modèle.* La personne écrit au numéro d'un
-téléphone dédié, l'Assistant général lui répond par SMS. Le téléphone est relié à un relais à part, que l'Atelier interroge :
-rien n'entre dans l'Atelier depuis l'extérieur.
+*Essayé avec un vrai téléphone et un vrai modèle (Qwen 4) sur quelques messages ; pas encore téléphone verrouillé longtemps,
+ni avec un accord à donner.* La personne écrit au numéro d'un téléphone dédié, l'Assistant général lui répond par SMS. Le
+téléphone est relié à un relais à part, que l'Atelier interroge : rien n'entre dans l'Atelier depuis l'extérieur.
 
 - **Relier** : Réglages, « Messages par SMS » : l'adresse du relais et un jeton de droit « ligne », puis « Ouvrir les SMS ».
   Coupé au départ, et réservé à la personne : un agent qui a la clé peut lire l'état, pas le régler ;
@@ -542,6 +542,9 @@ rien n'entre dans l'Atelier depuis l'extérieur.
   l'Assistant répond à un SMS, la réponse peut rester à l'écran, et un SMS vous le dit ;
 - **La réponse** part seule : texte simple, 480 caractères au plus (coupée proprement au-delà), 30 par jour. Plusieurs SMS
   arrivés pendant que l'Assistant travaille reçoivent une seule réponse ;
+- **La forme** : la réponse d'abord, puis trois points au plus, un par ligne, une ligne vide entre les parties, et l'heure de la
+  personne (celle des notifications). L'Atelier le demande à l'Assistant, et remet lui-même en texte simple ce qui arriverait
+  mis en forme : titres, gras, puces, tableaux. Si le texte est trop long, les lignes vides cèdent la place avant qu'il soit coupé ;
 - **Un SMS ne vaut jamais accord** : le numéro affiché se falsifie. Un « oui » par SMS ne confirme aucun aperçu, et le tour se
   joue en mode `default` même si la conversation est réglée autrement. Ce que vous avez accordé pour toute cette conversation,
   à l'écran, vaut en revanche aussi pour un SMS. Si l'Assistant attend un accord, il s'arrête et sa réponse le dit ; les SMS
