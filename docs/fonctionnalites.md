@@ -534,13 +534,19 @@ rien n'entre dans l'Atelier depuis l'extérieur.
 - **Relier** : Réglages, « Messages par SMS » : l'adresse du relais et un jeton de droit « ligne », puis « Ouvrir les SMS ».
   Coupé au départ, et réservé à la personne : un agent qui a la clé peut lire l'état, pas le régler ;
 - **La conversation** : « Messages du téléphone », dans la vue Assistant. Elle prend le modèle de votre dernière conversation
-  d'Assistant et se règle comme une autre. Ce que vous y tapez à l'écran ne part pas par SMS ;
+  d'Assistant et se règle comme une autre. Ce que vous y tapez à l'écran ne part pas par SMS ; si vous y écrivez pendant que
+  l'Assistant répond à un SMS, la réponse peut rester à l'écran, et un SMS vous le dit ;
 - **La réponse** part seule : texte simple, 480 caractères au plus (coupée proprement au-delà), 30 par jour. Plusieurs SMS
   arrivés pendant que l'Assistant travaille reçoivent une seule réponse ;
 - **Un SMS ne vaut jamais accord** : le numéro affiché se falsifie. Un « oui » par SMS ne confirme aucun aperçu, et le tour se
-  joue en mode `default` même si la conversation est réglée autrement. Si l'Assistant attend un accord, sa réponse le dit ;
+  joue en mode `default` même si la conversation est réglée autrement. Ce que vous avez accordé pour toute cette conversation,
+  à l'écran, vaut en revanche aussi pour un SMS. Si l'Assistant attend un accord, il s'arrête et sa réponse le dit ; les SMS
+  suivants attendent que vous ayez répondu à l'écran, et l'Atelier vous le dit ;
+- **Couper** agit tout de suite : plus rien n'est relevé ni envoyé. Une réponse en cours se termine dans l'Atelier ; elle part
+  par SMS si vous rouvrez la ligne dans la journée ;
 - **Un redémarrage ne perd rien** : un message est gardé sur disque avant d'être accusé, une réponse garde le même identifiant
-  d'un essai à l'autre, et le téléphone ne l'envoie qu'une fois. Après deux tours coupés, l'Atelier le dit par SMS.
+  d'un essai à l'autre, et le téléphone ne l'envoie qu'une fois. Après deux essais sans succès, l'Atelier abandonne le message
+  et demande par SMS de le renvoyer.
 
 **Ce que ça ne fait pas.** L'Assistant n'écrit pas le premier : pas de SMS quand un agent attend. Pas d'image ni de pièce
 jointe. Un message vieux de plus d'un jour n'est pas traité. Quand vous donnez à l'écran l'accord attendu, la suite se lit à

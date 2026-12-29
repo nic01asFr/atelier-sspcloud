@@ -9,8 +9,12 @@ Ce qui est tenu ici :
 
 - **Un SMS ne vaut jamais accord.** Le numéro affiché se falsifie. Le message
   n'entre pas dans `messages_humains` : un « oui » reçu par SMS ne confirme aucun
-  aperçu. Le tour se joue en mode `default`, sans les accords donnés d'avance :
-  ce qui demande une autorisation la demande, à l'écran.
+  aperçu. Le tour se joue en mode `default`, sans les accords donnés d'avance à
+  un agent lancé : ce qui demande une autorisation la demande, à l'écran. Seul
+  vaut ce que la personne a accordé pour de bon, à l'écran, dans cette
+  conversation (`decisions.regles`).
+- **Ce qui se tape à l'écran ne part pas par SMS.** Un message entré dans le tour
+  d'un SMS n'est jamais dans la réponse envoyée.
 - **Rien ne se perd, rien ne part deux fois.** Un message est écrit sur disque
   avant d'être accusé ; il est reconnu à son identifiant s'il revient. Une
   réponse garde le sien d'un essai à l'autre : le téléphone ne l'envoie qu'une
@@ -33,7 +37,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -50,14 +54,17 @@ DELAI_COURT_S = 15.0
 PEREMPTION_S = 24 * 3600
 ESSAIS_D_UN_MESSAGE = 2
 REDEMANDES_MAX = 12
+ACCUSES_PAR_DEMANDE = 100  # le relais en refuse davantage
 GARDES = 200
 
 NOM_DU_JETON = "atelier_ligne_jeton"  # le préfixe le réserve à l'Atelier : ni listé, ni accordé à un connecteur
 _JETON = re.compile(r"^[!-~]{8,4096}$")
 
-ECHEC = f"Je n'ai pas réussi à traiter votre message. Il est dans l'Atelier, conversation « {TITRE} »."
+ECHEC = "Je n'ai pas réussi à traiter votre message. Renvoyez-le, ou ouvrez l'Atelier."
 SANS_TEXTE = f"C'est fait, sans texte à vous envoyer : voyez la conversation « {TITRE} » dans l'Atelier."
 ATTEND_UN_ACCORD = "J'attends votre accord dans l'Atelier."
+ATTEND_D_ABORD = "Votre message attend : j'ai d'abord besoin de votre accord dans l'Atelier."
+A_L_ECRAN = f"Vous m'avez aussi écrit dans l'Atelier pendant ma réponse : elle est là-bas, conversation « {TITRE} »."
 SUITE = "… Suite dans l'Atelier."
 
 _RANG = {"a_envoyer": 0, "demande": 1, "envoye": 2, "remis": 3, "echec": 3, "plafond": 3}
@@ -86,8 +93,12 @@ def lire_les_reglages(settings: Any) -> dict[str, Any]:
     except (OSError, ValueError):
         lu = {}
     lu = lu if isinstance(lu, dict) else {}
-    adresse = lu.get("adresse")
-    return {"sms": lu.get("sms") is True, "adresse": adresse if isinstance(adresse, str) else ""}
+    try:
+        # Contrôlée ici aussi : le fichier peut avoir été écrit autrement que par l'interface.
+        adresse = adresse_valide(lu["adresse"]) if isinstance(lu.get("adresse"), str) else ""
+    except ValueError:
+        adresse = ""
+    return {"sms": lu.get("sms") is True, "adresse": adresse}
 
 
 def ecrire_les_reglages(settings: Any, patch: dict[str, Any]) -> dict[str, Any]:
@@ -264,8 +275,19 @@ class Boite:
         self._pas(idents, "en_cours", 1)
 
     def remettre(self, idents: list[str]) -> None:
-        """Le tour n'est pas parti : ces messages attendent comme avant."""
+        """La conversation était prise : ces messages attendent comme avant."""
         self._pas(idents, "recu", -1)
+
+    def reposer(self, idents: list[str]) -> None:
+        """Le tour n'a pas pu partir : ces messages attendent, et l'essai compte."""
+        self._pas(idents, "recu", 0)
+
+    def prevenir(self, idents: list[str], texte: str, *, jour: str) -> None:
+        """Dit une fois que ces messages attendent ; ils restent à traiter."""
+        with self._verrou:
+            for ident in idents:
+                self._donnees["messages"][ident]["prevenu"] = True
+            self.preparer_l_envoi(texte, idents, jour=jour)
 
     def _pas(self, idents: list[str], etat: str, essai: int) -> None:
         with self._verrou:
@@ -349,21 +371,53 @@ class Boite:
 # ── un seul Atelier tient la ligne ──────────────────────────────────────────
 
 
-@contextlib.contextmanager
-def _tenir_la_ligne(chemin: Path, arret: threading.Event, pas_s: float) -> Iterator[bool]:
-    """Attend son tour, et rend vrai une fois la ligne tenue ; faux si l'on s'arrête avant.
+class _Prise:
+    """La ligne, tenue par cet Atelier tant qu'un de ses fils s'en sert.
 
-    Le système libère le verrou si le processus meurt : rien à nettoyer.
+    Couper rend la main aussitôt, mais un tour déjà parti finit : l'autre
+    Atelier, qui lit le même fichier, attend qu'il soit écrit. Le système libère
+    le verrou si le processus meurt : rien à nettoyer.
     """
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    with chemin.open("a+b") as fichier:
-        while not (tenue := _essayer_le_verrou(fichier)) and not arret.wait(pas_s):
-            pass
-        try:
-            yield tenue
-        finally:
-            if tenue:
-                _rendre_le_verrou(fichier)
+
+    def __init__(self, chemin: Path) -> None:
+        self.chemin = chemin
+        self._garde = threading.Lock()
+        self._fichier: Any = None
+        self._tenants = 0
+
+    def essayer(self) -> bool:
+        """Prend la ligne ; faux si un autre Atelier la tient."""
+        with self._garde:
+            if not self._tenants:
+                self.chemin.parent.mkdir(parents=True, exist_ok=True)
+                fichier = self.chemin.open("a+b")
+                tenue = False
+                try:
+                    tenue = _essayer_le_verrou(fichier)
+                finally:
+                    if not tenue:
+                        fichier.close()
+                if not tenue:
+                    return False
+                self._fichier = fichier
+            self._tenants += 1
+            return True
+
+    def garder(self) -> bool:
+        """Un fil de plus s'en sert ; faux si elle a déjà été rendue."""
+        with self._garde:
+            self._tenants += 1 if self._tenants else 0
+            return self._tenants > 0
+
+    def rendre(self) -> None:
+        with self._garde:
+            self._tenants -= 1
+            if not self._tenants:
+                try:
+                    _rendre_le_verrou(self._fichier)
+                finally:
+                    self._fichier.close()
+                    self._fichier = None
 
 
 if os.name == "nt":  # pragma: no cover — le pod est sous Linux ; ceci sert aux essais sur un poste
@@ -388,8 +442,8 @@ else:
         try:
             fcntl.flock(fichier.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
-        except OSError:
-            return False
+        except BlockingIOError:
+            return False  # tenue ailleurs ; toute autre erreur met la ligne en panne, et se lit
 
     def _rendre_le_verrou(fichier: Any) -> None:
         fcntl.flock(fichier.fileno(), fcntl.LOCK_UN)
@@ -405,8 +459,8 @@ class AccesRefuse(Exception):
 class LigneSMS:
     """Relève les messages, les fait traiter par l'Assistant, envoie ses réponses.
 
-    Deux fils : la relève attend le relais pendant que l'autre joue les tours et
-    envoie. `store` est celui de l'Atelier (`sessions.SessionStore`).
+    Trois fils : la relève attend le relais, un autre envoie, et chaque tour a le
+    sien, un seul à la fois. `store` est celui de l'Atelier (`sessions.SessionStore`).
     """
 
     def __init__(
@@ -424,7 +478,13 @@ class LigneSMS:
         self.reculs_s = reculs_s
         self.redemander_s = redemander_s
         self.boite = Boite.de(settings)
+        self._prise = _Prise(self.boite.chemin.with_name("ligne.verrou"))
         self._gestes = threading.Lock()
+        self._un_tour = threading.Lock()
+        self._tour: threading.Thread | None = None
+        self._pas_avant = 0.0
+        # Vrai quand l'Atelier s'éteint ; couper la ligne n'arrête pas l'Atelier.
+        self._extinction = False
         self._arret = threading.Event()
         self._arret.set()
         self._reveil = threading.Event()
@@ -443,6 +503,7 @@ class LigneSMS:
             if not (reglages["sms"] and reglages["adresse"] and jeton) or not self._arret.is_set():
                 return False
             self._arret = threading.Event()
+            self._extinction = False
             self._connexion = "ouverture"
             self._telephone = {}
             self._fil = threading.Thread(
@@ -452,25 +513,33 @@ class LigneSMS:
             return True
 
     def arreter(self, attendre_s: float = 0.0) -> None:
+        """L'Atelier s'éteint. Attend au plus `attendre_s` que ce qui est en cours soit écrit."""
+        self._extinction = True
+        self._couper()
+        limite = time.monotonic() + attendre_s
+        for fil in (self._fil, self._tour):
+            if fil is not None and attendre_s > 0:
+                fil.join(max(0.0, limite - time.monotonic()))
+
+    def _couper(self) -> None:
         with self._gestes:
             self._arret.set()
             self._reveil.set()
             self._connexion = "coupee"
-            fil = self._fil
-        if fil is not None and attendre_s > 0:
-            fil.join(attendre_s)
 
     def appliquer(self) -> None:
-        """Les réglages ont changé."""
-        self.arreter()
+        """Les réglages ont changé. Un tour en cours finit dans l'Atelier ; rien ne part tant que la ligne est coupée."""
+        self._couper()
         self.demarrer()
 
     def etat(self) -> dict[str, Any]:
         jour = self.jour()
+        conversation = self.store.get(self.boite.conversation) if self.boite.conversation else None
+        ouverte = conversation is not None and conversation.state != "archived"
         return {
             "connexion": self._connexion,
             "telephone": dict(self._telephone),
-            "conversation": self.boite.conversation,
+            "conversation": self.boite.conversation if ouverte else "",
             "envois_du_jour": self.boite.envois_du_jour(jour),
             "envois_par_jour": ENVOIS_PAR_JOUR,
             "en_attente": len(self.boite.a_traiter()) + len(self.boite.a_envoyer()),
@@ -483,18 +552,21 @@ class LigneSMS:
             self._connexion = connexion
 
     def _vivre(self, arret: threading.Event, adresse: str, jeton: str) -> None:
-        verrou = self.boite.chemin.with_name("ligne.verrou")
+        def client() -> httpx.Client:
+            return httpx.Client(base_url=adresse, headers={"Authorization": f"Bearer {jeton}"}, timeout=DELAI_COURT_S)
+
         try:
-            with _tenir_la_ligne(verrou, arret, self.pas_s) as tenue, httpx.Client(
-                base_url=adresse, headers={"Authorization": f"Bearer {jeton}"}, timeout=DELAI_COURT_S
-            ) as client:
-                if not tenue:
+            while not self._prise.essayer():
+                if arret.wait(self.pas_s):
                     return
+            try:
                 self.boite.relire()
-                releve = threading.Thread(target=self._relever, args=(arret, client), name="ligne-releve", daemon=True)
-                releve.start()
-                self._travailler(arret, client)
-                releve.join()
+                # Une relève en vol dure 25 s : on ne l'attend pas pour s'arrêter, elle ne touchera plus à rien.
+                threading.Thread(target=self._relever, args=(arret, client()), name="ligne-releve", daemon=True).start()
+                with client() as pour_envoyer:
+                    self._travailler(arret, pour_envoyer)
+            finally:
+                self._prise.rendre()
         except Exception:  # noqa: BLE001 — la ligne tombe seule, pas l'Atelier
             log.exception("ligne téléphonique arrêtée")
             self._dire(arret, "en_panne")
@@ -508,13 +580,24 @@ class LigneSMS:
         return reponse
 
     def _relever(self, arret: threading.Event, client: httpx.Client) -> None:
+        with client:
+            self._relever_sans_fin(arret, client)
+
+    def _relever_sans_fin(self, arret: threading.Event, client: httpx.Client) -> None:
         echecs = 0
         while not arret.is_set():
             try:
                 reponse = self._demander(client, "/ligne/releve", {}, DELAI_DE_RELEVE_S)
                 reponse.raise_for_status()
                 recu = reponse.json()
-                complet = self._ranger(client, recu if isinstance(recu, dict) else {})
+                if not self._prise.garder():
+                    return
+                try:
+                    if arret.is_set():
+                        return  # non accusé : le relais le représentera
+                    complet = self._ranger(client, recu if isinstance(recu, dict) else {})
+                finally:
+                    self._prise.rendre()
                 absent = not self._telephone.get("connecte")
                 self._dire(arret, "telephone_absent" if absent else "connectee")
                 # Un événement qu'on n'a pas pu accuser reviendrait aussitôt : on souffle.
@@ -551,7 +634,9 @@ class LigneSMS:
             cles.append(cle)
         if cles:
             self._reveil.set()
-            self._demander(client, "/ligne/accuser", {"cles": cles}).raise_for_status()
+        for debut in range(0, len(cles), ACCUSES_PAR_DEMANDE):
+            lot = cles[debut : debut + ACCUSES_PAR_DEMANDE]
+            self._demander(client, "/ligne/accuser", {"cles": lot}).raise_for_status()
         return complet
 
     def _prendre(self, evenement: dict[str, Any]) -> None:
@@ -568,7 +653,7 @@ class LigneSMS:
     def _travailler(self, arret: threading.Event, client: httpx.Client) -> None:
         while not arret.is_set():
             self._reveil.clear()
-            for geste in (lambda: self._traiter(arret), lambda: self._envoyer(client)):
+            for geste in (lambda: self._traiter(arret), lambda: self._envoyer(arret, client)):
                 try:
                     geste()
                 except AccesRefuse:
@@ -579,6 +664,31 @@ class LigneSMS:
                 self._reveil.wait(self.pas_s)
 
     def _traiter(self, arret: threading.Event) -> None:
+        """Lance le tour des messages qui attendent, un seul à la fois."""
+        with self._un_tour:
+            if arret.is_set() or (self._tour is not None and self._tour.is_alive()):
+                return
+            if time.monotonic() < self._pas_avant:
+                return
+            lot = self._lot()
+            if not lot:
+                return
+            session_id = self._conversation()
+            if self.store.occupee(session_id):
+                return  # la personne y parle à l'écran : le SMS attend son tour
+            if getattr(self.store.get(session_id), "en_attente_de", ""):
+                # Un tour de plus effacerait la question posée : le SMS attend la réponse, et la personne le sait.
+                a_prevenir = [i for i, f in lot if not f.get("prevenu")]
+                if a_prevenir:
+                    self.boite.prevenir(a_prevenir, ATTEND_D_ABORD, jour=self.jour())
+                return
+            if not self._prise.garder():
+                return
+            self._tour = threading.Thread(target=self._jouer, args=(lot, session_id), name="ligne-tour", daemon=True)
+            self._tour.start()
+
+    def _lot(self) -> list[tuple[str, dict[str, Any]]]:
+        """Ce qui est à traiter, une fois écartés les messages trop vieux et ceux qu'on a assez essayés."""
         lot = self.boite.a_traiter()
         perimes = [i for i, f in lot if time.time() - f["recu_a"] > PEREMPTION_S]
         if perimes:
@@ -586,32 +696,57 @@ class LigneSMS:
         epuises = [i for i, f in lot if i not in perimes and f["essais"] >= ESSAIS_D_UN_MESSAGE]
         if epuises:
             self.boite.finir(epuises, ECHEC, jour=self.jour())
-        lot = [(i, f) for i, f in lot if i not in perimes and i not in epuises]
-        if not lot:
-            return
-        session_id = self._conversation()
-        if not self.store.attendre_la_fin_du_tour(session_id, 0):
-            return  # la personne y parle à l'écran : le SMS attend son tour
+        return [(i, f) for i, f in lot if i not in perimes and i not in epuises]
+
+    def _jouer(self, lot: list[tuple[str, dict[str, Any]]], session_id: str) -> None:
+        """Le tour, dans son fil : ni la relève, ni les envois, ni la coupure ne l'attendent."""
+        try:
+            self._jouer_le_tour(lot, session_id)
+        except Exception:  # noqa: BLE001 — un message qui tombe n'emporte pas les suivants
+            log.exception("message de la ligne")
+            self._souffler()
+        finally:
+            self._prise.rendre()
+            self._reveil.set()
+
+    def _souffler(self) -> None:
+        self._pas_avant = time.monotonic() + self.reculs_s[0]
+
+    def _jouer_le_tour(self, lot: list[tuple[str, dict[str, Any]]], session_id: str) -> None:
         idents = [i for i, _ in lot]
+        ecrit_avant = self._deja_ecrit(session_id)
         self.boite.commencer(idents)
         try:
-            # `default`, sans accord d'avance : le numéro d'un SMS se falsifie.
-            resultat = self.store.jouer_si_libre(
-                session_id, self._message(lot), peut_attendre=True, mode="default", autonome=False
+            # `default`, sans accord d'avance : le numéro d'un SMS se falsifie. Une question
+            # endort le tour aussitôt (`peut_attendre=False`) : personne ne regarde celui-ci.
+            joue = self.store.jouer_si_libre(
+                session_id, self._message(lot), peut_attendre=False, mode="default", autonome=False
             )
         except Exception as exc:  # noqa: BLE001 — la raison est dans la conversation, pas dans le SMS
             log.warning("tour d'un SMS : %s", type(exc).__name__)
-            self._conclure(arret, idents, None, session_id)
+            if self._deja_ecrit(session_id) == ecrit_avant:
+                # L'agent n'a rien reçu : le message n'est que dans la boîte, on l'y laisse pour un autre essai.
+                self.boite.reposer(idents)
+                self._souffler()
+            else:
+                self._conclure(idents, None, "failed", "")
             return
-        if resultat is None:
+        if joue is None:
             self.boite.remettre(idents)
             return
-        self._conclure(arret, idents, resultat, session_id)
+        resultat, fiche = joue
+        self._conclure(idents, resultat, fiche.state, fiche.en_attente_de)
 
-    def _conclure(self, arret: threading.Event, idents: list[str], resultat: Any, session_id: str) -> None:
+    def _deja_ecrit(self, session_id: str) -> int:
+        """La taille du fil : elle ne bouge pas tant que l'agent n'a pas reçu le message."""
         rec = self.store.get(session_id)
-        etat = getattr(rec, "state", "") if resultat is not None else "failed"
-        if etat in ("interrupted", "failed", "timeout") and arret.is_set():
+        try:
+            return Path(rec.transcript_path).stat().st_size if rec is not None else 0
+        except OSError:
+            return 0
+
+    def _conclure(self, idents: list[str], resultat: Any, etat: str, attend: str) -> None:
+        if etat in ("interrupted", "failed", "timeout") and self._extinction:
             return  # l'Atelier s'arrête : le message reste en cours, le prochain démarrage le reprend
         if etat == "interrupted":
             self.boite.finir(idents, "")  # la personne l'a arrêté à l'écran : elle y est
@@ -621,9 +756,24 @@ class LigneSMS:
             return
         from mcp_gateway.atelier.filtre_transcripts import filtre_pour
 
-        propre = filtre_pour(self.settings).texte(str(resultat.text or ""))
-        fin = ATTEND_UN_ACCORD if getattr(rec, "en_attente_de", "") else ""
-        self.boite.finir(idents, texte_pour_sms(propre, fin), jour=self.jour())
+        propre = filtre_pour(self.settings).texte(self._reponse(resultat))
+        self.boite.finir(idents, texte_pour_sms(propre, ATTEND_UN_ACCORD if attend else ""), jour=self.jour())
+
+    def _reponse(self, resultat: Any) -> str:
+        """Ce qui répond au SMS, sans rien de ce qui répond à un message tapé à l'écran pendant le tour."""
+        suivant = next(
+            (n for n, e in enumerate(resultat.events) if e.kind == "systeme" and e.cause == "message_suivant"), None
+        )
+        if suivant is None:
+            return str(resultat.text or "")
+        if resultat.events[suivant].raw_type == "pendant_le_tour":
+            return A_L_ECRAN  # lu en plein travail : la réponse mêle les deux
+        from mcp_gateway.atelier.harness import retenir_le_texte
+
+        dits: list[str] = []
+        for evenement in resultat.events[:suivant]:
+            retenir_le_texte(dits, evenement)
+        return "".join(dits)
 
     def _conversation(self) -> str:
         """La conversation des SMS ; une neuve si la précédente a été rangée ou supprimée."""
@@ -639,9 +789,9 @@ class LigneSMS:
         return neuve.session_id
 
     def _message(self, lot: list[tuple[str, dict[str, Any]]]) -> str:
-        recus = "\n".join(f"[SMS reçu à {self._heure(f['recu_a'])}] {f['texte']}" for _, f in lot)
+        recus = "\n".join(f"[SMS reçu à {self._heure(f['recu_a'])}] {self._cite(f['texte'])}" for _, f in lot)
         reprise = ""
-        if any(f["essais"] for _, f in lot):
+        if any(f["etat"] == "en_cours" for _, f in lot):
             reprise = (
                 "L'Atelier a redémarré pendant ta réponse à ce message : vérifie ce qui est déjà fait avant de reprendre, "
                 "et ne le refais pas. "
@@ -652,10 +802,17 @@ class LigneSMS:
             "confirme à l'écran de l'Atelier, dis-le-lui. N'envoie ni secret ni mot de passe."
         )
 
+    @staticmethod
+    def _cite(texte: str) -> str:
+        """Le texte d'un SMS n'imite ni la consigne de l'Atelier, ni un autre SMS."""
+        return re.sub(r"\[(?=\s*(?:atelier|sms reçu))", "(", texte, flags=re.IGNORECASE)
+
     # -- les envois -------------------------------------------------------
 
-    def _envoyer(self, client: httpx.Client) -> None:
+    def _envoyer(self, arret: threading.Event, client: httpx.Client) -> None:
         for ident, fiche in self.boite.a_envoyer():
+            if arret.is_set():
+                return
             essais, prochain = self._reprises.get(ident, (0, 0.0))
             if time.monotonic() < prochain:
                 continue

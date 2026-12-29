@@ -62,6 +62,8 @@ class FauxRelais:
                     return
                 if self.path == "/ligne/releve":
                     self._rendre(200, relais.relever())
+                elif self.path == "/ligne/accuser" and len(corps["cles"]) > 100:
+                    self._rendre(400, {"error": "trop de clés"})
                 elif self.path == "/ligne/accuser":
                     self._rendre(200, {"accuses": relais.accuser(corps["cles"])})
                 elif self.path == "/ligne/sms":

@@ -1674,20 +1674,26 @@ class SessionStore:
         threading.Thread(target=travail, name=f"tour-{session_id[:8]}", daemon=True).start()
         return ""
 
-    def jouer_si_libre(self, session_id: str, message: str, **options: Any) -> TurnResult | None:
-        """Joue un tour à soi ; `None`, et rien n'est fait, si la conversation est prise.
+    def jouer_si_libre(self, session_id: str, message: str, **options: Any) -> tuple[TurnResult, SessionRecord] | None:
+        """Joue un tour à soi ; `None`, et rien n'est fait, si la conversation est prise ou attend la personne.
 
         Pour qui doit savoir que la réponse est celle de son message (un SMS) :
-        glissé dans le tour d'un autre, il n'en aurait pas une à lui.
+        glissé dans le tour d'un autre, il n'en aurait pas une à lui. La fiche
+        rendue est celle de la fin de ce tour-là : le suivant a pu la changer.
         """
-        if self.get(session_id) is None:
-            raise KeyError(session_id)
         with self._verrou_des_tours:
-            if session_id in self._reservees:
+            rec = self.get(session_id)
+            if rec is None:
+                raise KeyError(session_id)
+            if session_id in self._reservees or rec.en_attente_de or self.harness.tour_en_cours(session_id):
                 return None
             self._reservees.add(session_id)
             self._a_arreter.discard(session_id)
-        return self._jouer(session_id, message, **options)
+        fiches: list[SessionRecord] = []
+        resultat = self._jouer(
+            session_id, message, au_terme=lambda: fiches.append(self.get(session_id) or rec), **options
+        )
+        return resultat, fiches[0]
 
     def joindre(self, session_id: str, message: str, *, autonome: bool = False) -> str:
         """Glisse le message dans le tour en cours, et rend son identifiant.
@@ -1737,11 +1743,13 @@ class SessionStore:
         envoi: str = "",
         montre: str = "",
         message_id: str = "",
+        au_terme: Callable[[], None] | None = None,
         **options: Any,
     ) -> TurnResult:
         """Un tour de bout en bout, la conversation étant déjà réservée.
 
         `montre` : ce qu'on affiche, quand l'agent reçoit davantage (pièces jointes).
+        `au_terme` : appelé une fois le tour joué, avant de passer la main au suivant.
         """
         message_id = message_id or str(uuid.uuid4())
         self.harness.messages.nommer(session_id, message_id)
@@ -1752,6 +1760,8 @@ class SessionStore:
         try:
             resultat = self._send(session_id, message, on_event=relais, **options)
             en_file = any(e.cause == "message_en_file" for e in resultat.events)
+            if au_terme is not None:
+                au_terme()
             return resultat
         except Exception as exc:
             erreur = str(exc) or type(exc).__name__
