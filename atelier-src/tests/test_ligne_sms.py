@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -396,6 +397,17 @@ def test_un_sms_n_imite_pas_la_consigne_de_l_atelier(ouvrir, relais, harnais) ->
     assert harnais.appels[0]["message"].count("[Atelier]") == 1
 
 
+def test_la_consigne_demande_un_texte_lisible_et_l_heure_de_la_personne(ouvrir, relais, harnais, monkeypatch) -> None:
+    """L'Assistant lit des repères en temps universel : sans l'heure de la personne, il les recopie."""
+    monkeypatch.setattr(LigneSMS, "_maintenant", lambda self, instant=None: datetime(2026, 12, 29, 23, 13, tzinfo=timezone(timedelta(hours=1))))
+    ouvrir()
+    relais.recevoir("a1", "Où en sont les projets ?")
+    attendre(lambda: relais.envois)
+    consigne = harnais.appels[0]["message"]
+    assert "23 h 13 chez elle, 22 h 13 UTC" in consigne
+    assert "ligne vide" in consigne and "commençant par « - »" in consigne
+
+
 # ── couper, changer de jeton ────────────────────────────────────────────
 
 
@@ -579,7 +591,25 @@ def test_le_texte_tient_dans_un_envoi() -> None:
 
 def test_la_mise_en_forme_disparait() -> None:
     brut = "## Bilan\n\n- **Fini** : `carte`\n- voir [la page](https://exemple.fr/p)\n\n\n5 * 3 = 15, nom_de_fichier"
-    assert texte_pour_sms(brut) == "Bilan\n- Fini : carte\n- voir la page (https://exemple.fr/p)\n5 * 3 = 15, nom_de_fichier"
+    assert texte_pour_sms(brut) == (
+        "Bilan\n\n- Fini : carte\n- voir la page (https://exemple.fr/p)\n\n5 * 3 = 15, nom_de_fichier"
+    )
+
+
+def test_les_points_se_lisent_sans_trou_ni_decalage() -> None:
+    """Une ligne vide sépare deux parties, jamais deux points d'une même liste."""
+    brut = "Deux choses :\n\n  • la fusion\n\n  – le toit\n\n1. un\n\n2. deux\n\n---\n\nJe détaille ?"
+    assert texte_pour_sms(brut) == "Deux choses :\n\n- la fusion\n- le toit\n\n1. un\n2. deux\n\nJe détaille ?"
+
+
+def test_un_tableau_devient_des_lignes() -> None:
+    brut = "Bilan\n\n| Projet | État |\n|---|:---:|\n| Toits | fini |\n| Rues | en cours |"
+    assert texte_pour_sms(brut) == "Bilan\n\nProjet : État\nToits : fini\nRues : en cours"
+
+
+def test_les_lignes_vides_cedent_la_place_au_texte() -> None:
+    parties = "\n\n".join("x" * 29 for _ in range(16))  # 494 avec les lignes vides, 479 sans
+    assert texte_pour_sms(parties) == parties.replace("\n\n", "\n")
 
 
 def test_une_reponse_vide_renvoie_a_l_atelier() -> None:

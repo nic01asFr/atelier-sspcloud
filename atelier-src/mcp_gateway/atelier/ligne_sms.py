@@ -35,7 +35,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -66,6 +66,22 @@ ATTEND_UN_ACCORD = "J'attends votre accord dans l'Atelier."
 ATTEND_D_ABORD = "Votre message attend : j'ai d'abord besoin de votre accord dans l'Atelier."
 A_L_ECRAN = f"Vous m'avez aussi écrit dans l'Atelier pendant ma réponse : elle est là-bas, conversation « {TITRE} »."
 SUITE = "… Suite dans l'Atelier."
+
+# Sans exemple de contenu : un petit modèle l'a rendu à la personne comme un fait.
+CONSIGNE = """\
+Ta réponse finale part par SMS à la personne : elle la lit sur son téléphone, sans l'Atelier sous les yeux. \
+Il est {heures} : donne les heures de chez elle, et vouvoie-la.
+- Réponds à ce qui est demandé, et à rien d'autre. À un message simple, une phrase suffit : pas de point sur les projets.
+- S'il faut détailler : la réponse d'abord, en une phrase courte, puis trois points au plus, un par ligne, chacun \
+commençant par « - ». Une ligne vide sépare deux parties.
+- Si la question porte sur des projets : nomme chaque sujet et dis de quoi il s'agit, au lieu de compter. Le résumé de \
+l'Atelier que tu as déjà donne des nombres, pas les sujets : appelle `atelier_a_valider` (ce qui attend la personne), \
+puis `atelier_carte` avec `forme=projet` pour chaque projet que tu vas citer. Mets d'abord ce qui attend une action de \
+sa part, et ne cite une alerte que si elle doit y faire quelque chose. Ce que tu n'as pas lu, ne le dis pas.
+- Des mots de tous les jours : ni nom de fichier, ni identifiant, ni terme technique, ni mise en forme.
+- 300 caractères environ, {longueur} au plus. S'il reste à dire, propose-le en une question à la fin.
+Un SMS ne vaut jamais accord : ce qui demande un « Oui » se confirme à l'écran de l'Atelier, dis-le-lui quand le cas se \
+présente. N'envoie ni secret ni mot de passe."""
 
 _RANG = {"a_envoyer": 0, "demande": 1, "envoye": 2, "remis": 3, "echec": 3, "plafond": 3}
 
@@ -159,21 +175,41 @@ def _couper(texte: str, limite: int) -> str:
     return texte
 
 
+def _ligne_de_tableau(trouve: re.Match[str]) -> str:
+    premiere, *autres = (c.strip() for c in trouve.group(1).split("|"))
+    if re.fullmatch(r":?-+:?", premiere):
+        return ""
+    suite = ", ".join(c for c in autres if c)
+    return f"{premiere} : {suite}\n" if suite else f"{premiere}\n"
+
+
+def _aerer(t: str) -> str:
+    """Une ligne vide entre deux parties, aucune entre deux points d'une même liste."""
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    for point in (r"- ", r"\d{1,2}[.)] "):
+        t = re.sub(rf"^({point}.*)\n\n(?={point})", r"\1\n", t, flags=re.MULTILINE)
+    return t
+
+
 def texte_pour_sms(texte: str, fin: str = "") -> str:
-    """La réponse en texte simple, en un envoi. `fin` est toujours gardée entière."""
+    """La réponse en texte simple et aéré, en un envoi. `fin` est toujours gardée entière."""
     t = str(texte or "").replace("\r\n", "\n")
     t = re.sub(r"^```.*$", "", t, flags=re.MULTILINE)
     t = re.sub(r"!?\[([^\]\n]*)\]\((\S+?)\)", r"\1 (\2)", t)
     t = re.sub(r"^#{1,6}\s+", "", t, flags=re.MULTILINE)
-    t = re.sub(r"^(\s*)[*+]\s+", r"\1- ", t, flags=re.MULTILINE)
+    t = re.sub(r"^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$", "", t, flags=re.MULTILINE)
+    t = re.sub(r"^[ \t]*[*+•–—-][ \t]+", "- ", t, flags=re.MULTILINE)
+    t = re.sub(r"^[ \t]*\|(.+)\|[ \t]*(?:\n|$)", _ligne_de_tableau, t, flags=re.MULTILINE)
     t = re.sub(r"\*\*(.+?)\*\*", r"\1", t)
     t = re.sub(r"(?<!\w)\*(\S(?:[^*\n]*\S)?)\*(?!\w)", r"\1", t)
     t = t.replace("`", "")
     t = re.sub(r"[ \t]+\n", "\n", t)
-    t = re.sub(r"\n{2,}", "\n", t).strip()
+    t = _aerer(t)
     if not t:
         t = "" if fin else SANS_TEXTE
-    queue = f"\n{fin}" if fin and t else fin
+    queue = f"\n\n{fin}" if fin and t else fin
+    if longueur_sms(t + queue) > LONGUEUR_SMS:
+        t = t.replace("\n\n", "\n")  # la place va au texte
     if longueur_sms(t + queue) <= LONGUEUR_SMS:
         return t + queue
     garde = _couper(t, LONGUEUR_SMS - longueur_sms(SUITE + queue))
@@ -796,11 +832,9 @@ class LigneSMS:
                 "L'Atelier a redémarré pendant ta réponse à ce message : vérifie ce qui est déjà fait avant de reprendre, "
                 "et ne le refais pas. "
             )
-        return (
-            f"{recus}\n\n[Atelier] {reprise}Ta réponse finale part par SMS à la personne : texte simple, sans mise en "
-            f"forme, {LONGUEUR_SMS} caractères au plus. Un SMS ne vaut jamais accord : ce qui demande un « Oui » se "
-            "confirme à l'écran de l'Atelier, dis-le-lui. N'envoie ni secret ni mot de passe."
-        )
+        ici = self._maintenant()
+        heures = f"{ici:%H h %M} chez elle, {ici.astimezone(timezone.utc):%H h %M} UTC"
+        return f"{recus}\n\n[Atelier] {reprise}{CONSIGNE.format(heures=heures, longueur=LONGUEUR_SMS)}"
 
     @staticmethod
     def _cite(texte: str) -> str:

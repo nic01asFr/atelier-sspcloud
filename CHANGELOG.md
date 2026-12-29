@@ -16,8 +16,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais
-  accord : ce qui demande un « Oui » se confirme à l'écran. Coupé au départ. *Essayé avec un faux relais ; pas encore avec un
-  vrai téléphone ni un vrai modèle.*
+  accord : ce qui demande un « Oui » se confirme à l'écran. Coupé au départ. *Essayé avec un vrai téléphone et un vrai modèle
+  (Qwen 4) sur quelques messages ; pas encore téléphone verrouillé longtemps, ni avec un accord à donner.*
+- **Des réponses par SMS qui se lisent d'un coup d'œil** : la réponse d'abord, puis trois points au plus, un par ligne, avec une
+  ligne vide entre les parties ; les sujets sont nommés au lieu d'être comptés, et les heures sont les vôtres. *Consigne
+  essayée avec Qwen 4 ; un petit modèle peut encore s'en écarter.*
 
 - **Partager une création hors de l'Atelier** : vos agents la tiennent (versions, mises à jour, invitations, retour en
   arrière, journal), et vous répondez « Oui » dans la conversation ou dans le nouvel onglet « Partage » du panneau. Une mise à
