@@ -632,3 +632,41 @@ def test_une_page_n_ecrit_que_dans_un_artefact_en_edition(hote: Hote) -> None:
     cookie = entrer(hote, "demo")
     with client(cookie) as c:
         assert c.put(f"{hote.base}/demo/notes/c.md", content=b"x").status_code == 401
+
+
+# ── Une version en service, et le brouillon à côté ─────────────────────
+
+
+def test_la_version_et_le_brouillon_ont_chacun_leur_adresse(hote: Hote) -> None:
+    import shutil
+
+    versions = hote.service.versions
+    projet = hote.service.settings.projects_dir / "demo"
+    copie = versions.copie("demo", "amont", 1)
+    shutil.copytree(projet / "artifacts", copie / "artifacts")
+    versions._ecrire("demo", "amont", {"numero": 1, "etat": "prete", "commit": "a" * 40, "empreinte": ""})
+    fichiers = versions._empreintes(copie, ["artifacts/amont/artefact.json"])
+    from mcp_gateway.atelier.apps.versions import _resume
+
+    versions._ecrire("demo", "amont", {"numero": 1, "etat": "prete", "commit": "a" * 40, "empreinte": _resume(fichiers)})
+    (copie.parent / "v1.fichiers.json").write_text(json.dumps(fichiers), encoding="utf-8")
+    versions.noter_en_service("demo", "amont", 1)
+
+    cookie = entrer(hote, "demo")
+    attendre_pret(hote, cookie)
+    attendre_pret(hote, cookie, "amont/~brouillon")
+    pids = {n: hote.service.superviseur.etat("demo", n).pid for n in ("amont", "amont~brouillon")}
+    assert None not in pids.values() and len(set(pids.values())) == 2
+    with client(cookie) as c:
+        r = c.get(f"{hote.base}/demo/amont/~brouillon")
+        assert r.status_code == 308 and r.headers["location"] == "/demo/amont/~brouillon/"
+        # Sans version en service, l'adresse du brouillon n'a rien à part à montrer.
+        c.get(f"{hote.base}/demo/petit/~brouillon/")
+        assert hote.service.superviseur.etat("demo", "petit~brouillon") is None
+
+    async def echanger() -> str:
+        async with _ws(hote, cookie, "/demo/amont/~brouillon/ws") as ws:
+            await ws.send("allo")
+            return str(await ws.recv())
+
+    assert "allo" in asyncio.run(echanger())

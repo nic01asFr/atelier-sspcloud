@@ -202,6 +202,9 @@ Manque, par lots :
 
 1. **Brouillon / production** : worktree figé par étiquette, promotion,
    retour arrière, sauvegarde avant bascule, adresses `~brouillon`.
+   **Écrit le 29/12/2026** (copie du commit plutôt que worktree, étiquettes
+   `service/<nom>/<n>`) : [`atelier-applications.md`](atelier-applications.md),
+   « Versions ». La promotion se demande à l'Assistant ; pas encore de bouton.
 2. **Données et sauvegardes** : `donnees/` hors git, sauvegardes S3 et
    restauration.
 3. **Panneau et propositions** : cartes, file de propositions,

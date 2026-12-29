@@ -56,7 +56,13 @@ from mcp_gateway.atelier import artifacts as art
 from mcp_gateway.atelier.apps import proxy as px
 from mcp_gateway.atelier.apps import bureaux as bx
 from mcp_gateway.atelier.apps.cadrage import CadrageDesReponses
-from mcp_gateway.atelier.apps.manifeste import Manifeste, ManifesteInvalide, nom_valide
+from mcp_gateway.atelier.apps.manifeste import (
+    SUFFIXE_BROUILLON,
+    Manifeste,
+    ManifesteInvalide,
+    nom_valide,
+    prefixe_de_l_instance,
+)
 from mcp_gateway.atelier.apps.passage import (
     COOKIE_APPS,
     DUREE_SESSION_S,
@@ -221,6 +227,10 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
         slug = request.path_params["slug"]
         return RedirectResponse(f"/{quote(slug, safe='')}/", 308)
 
+    def instance_visee(slug: str, nom: str, suite: str) -> str:
+        """`<nom>/~brouillon/…` : les fichiers du projet, quand une version tient l'adresse."""
+        return service.instance_de_travail(slug, nom) if suite.split("/", 1)[0] == SUFFIXE_BROUILLON else nom
+
     async def projet(request: Request) -> Response:
         """Tout ce qui est sous `/<slug>/` : fichiers, jeton, ou service."""
         slug = request.path_params["slug"]
@@ -234,13 +244,14 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             return vers_l_entree(request)
         if nom_valide(tete):
             try:
-                manifeste = service.superviseur.manifeste(slug, tete) or service.manifeste(slug, tete)
+                nom = instance_visee(slug, tete, reste[len(tete) + 1 :])
+                manifeste = service.superviseur.manifeste(slug, nom) or service.manifeste(slug, nom)
             except ApplicationInconnue:
                 manifeste = None
-            except ManifesteInvalide as exc:
-                return Response(_page("Manifeste invalide", str(exc)), 502, media_type="text/html; charset=utf-8")
+            except (ManifesteInvalide, ErreurApplication) as exc:
+                return Response(_page("Application indisponible", str(exc)), 502, media_type="text/html; charset=utf-8")
             if manifeste is not None and manifeste.service:
-                return await application(request, slug, tete, manifeste)
+                return await application(request, slug, nom, manifeste)
         return await fichiers(request, slug, reste)
 
     async def fichiers(request: Request, slug: str, chemin: str) -> Response:
@@ -288,7 +299,7 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
         refus = px.refus_meme_site(request.method, request.headers, service.origine)
         if refus:
             return JSONResponse({"detail": refus}, status_code=403)
-        prefixe = f"/{slug}/{nom}"
+        prefixe = prefixe_de_l_instance(slug, nom)
         if request.url.path == prefixe:
             suite = f"?{request.url.query}" if request.url.query else ""
             return RedirectResponse(prefixe + "/" + suite, 308)
@@ -317,7 +328,7 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
         return JSONResponse({"detail": "application en démarrage"}, status_code=503, headers=entetes)
 
     async def relayer_http(request: Request, slug: str, nom: str, manifeste: Manifeste, cible: Any) -> Response:
-        prefixe = f"/{slug}/{nom}"
+        prefixe = prefixe_de_l_instance(slug, nom)
         chemin = request.url.path
         if manifeste.chemin == "retire":
             chemin = chemin[len(prefixe):] or "/"
@@ -396,8 +407,9 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
             await websocket.close(code=px.FERME_NON_AUTHENTIFIE)
             return
         try:
+            nom = instance_visee(slug, nom, websocket.path_params.get("reste", ""))
             manifeste = service.superviseur.manifeste(slug, nom) or service.manifeste(slug, nom)
-        except (ApplicationInconnue, ManifesteInvalide):
+        except (ApplicationInconnue, ManifesteInvalide, ErreurApplication):
             await websocket.close(code=px.FERME_NON_DECLARE)
             return
         if manifeste is None or not manifeste.service or "ws" not in manifeste.protocoles:
@@ -413,7 +425,7 @@ def construire_app_apps(service: ServiceApps, *, origine_atelier: Callable[[], s
                     pass
             await websocket.close(code=px.FERME_PAS_PRETE)
             return
-        prefixe = f"/{slug}/{nom}"
+        prefixe = prefixe_de_l_instance(slug, nom)
         chemin = websocket.url.path
         if manifeste.chemin == "retire":
             chemin = chemin[len(prefixe):] or "/"

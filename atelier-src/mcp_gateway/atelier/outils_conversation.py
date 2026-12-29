@@ -427,7 +427,9 @@ class OutilsAtelier:
                 "description": (
                     "Démarre un artefact serveur et attend qu'il réponde à sa sonde (`attendre`, défaut "
                     "vrai). L'Atelier choisit le port. Refusé sur l'artefact d'une autre conversation "
-                    "sans `forcer`."
+                    "sans `forcer`. Quand une version figée est en service, c'est le brouillon (les "
+                    "fichiers du projet) qui démarre, à l'adresse suivie de ~brouillon/ ; de même pour "
+                    "arrêter, vérifier et lire le journal."
                 ),
                 "inputSchema": {
                     "type": "object",
@@ -449,7 +451,14 @@ class OutilsAtelier:
                 "description": "Les dernières lignes du journal d'un artefact serveur (défaut 200).",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {**artefact, "lignes": {"type": "integer"}},
+                    "properties": {
+                        **artefact,
+                        "lignes": {"type": "integer"},
+                        "en_service": {
+                            "type": "boolean",
+                            "description": "Le journal de la version en service, au lieu du brouillon.",
+                        },
+                    },
                     "required": ["projet", "nom"],
                 },
             },
@@ -1025,6 +1034,14 @@ class OutilsAtelier:
         return projet, nom
 
     @staticmethod
+    def _instance(service: Any, projet: str, nom: str) -> str:
+        """L'instance sur laquelle un agent agit : jamais une version en service."""
+        try:
+            return service.instance_de_travail(projet, nom)
+        except (LookupError, ValueError, RuntimeError) as exc:
+            raise _Refus(str(exc)) from None
+
+    @staticmethod
     def _auteur(args: dict[str, Any]) -> str:
         """La conversation qui appelle : l'en-tête de sa session MCP, sinon ce qu'elle dit."""
         return CONVERSATION_APPELANTE.get() or str(args.get("auteur") or "").strip()
@@ -1084,6 +1101,7 @@ class OutilsAtelier:
     async def _outil_artefact_demarrer(self, args: dict[str, Any]) -> Any:
         service = self._service_apps()
         projet, nom = self._artefact(args)
+        nom = self._instance(service, projet, nom)
         attendre = args.get("attendre")
         try:
             fiche = await service.demarrer(
@@ -1103,6 +1121,7 @@ class OutilsAtelier:
     async def _outil_artefact_arreter(self, args: dict[str, Any]) -> Any:
         service = self._service_apps()
         projet, nom = self._artefact(args)
+        nom = self._instance(service, projet, nom)
         try:
             return await service.arreter(
                 projet, nom, auteur=self._auteur(args), forcer=bool(args.get("forcer"))
@@ -1113,6 +1132,8 @@ class OutilsAtelier:
     def _outil_artefact_journal(self, args: dict[str, Any]) -> Any:
         service = self._service_apps()
         projet, nom = self._artefact(args)
+        if not args.get("en_service"):
+            nom = self._instance(service, projet, nom)
         lignes = max(1, min(int(args.get("lignes") or 200), 2000))
         try:
             return {"projet": projet, "nom": nom, "journal": service.journal(projet, nom, lignes)}
@@ -1141,8 +1162,9 @@ class OutilsAtelier:
         }
         nom = (args.get("nom") or "").strip()
         if nom:
-            fiche = service.fiche(projet, nom, valides.get(nom), erreurs.get(nom, ""))
-            cible = service.superviseur.cible(projet, nom)
+            instance = self._instance(service, projet, nom)
+            fiche = service.fiche(projet, instance, valides.get(nom), erreurs.get(nom, ""))
+            cible = service.superviseur.cible(projet, instance)
             m = valides.get(nom)
             if not erreurs.get(nom):
                 verif = verifier_serveur if (m is not None and m.service) else verifier_references
@@ -1208,7 +1230,7 @@ class OutilsAtelier:
         return rec is not None and self._est_assistant(rec)
 
     def _outil_montrer(self, args: dict[str, Any]) -> Any:
-        from mcp_gateway.atelier.apps.manifeste import dossier_artefact
+        from mcp_gateway.atelier.apps.manifeste import SUFFIXE_BROUILLON, dossier_artefact
         from mcp_gateway.atelier.apps.verification import verifier_references, verifier_serveur
         from mcp_gateway.atelier.panneau import VueInvalide
 
@@ -1240,12 +1262,16 @@ class OutilsAtelier:
             ) from None
         except ValueError:
             pass  # un manifeste invalide se montre quand même : la page le dira
+        chemin = str(args.get("chemin") or "")
+        if self._instance(service, projet, nom) != nom:
+            # Une version tient l'adresse : ce que l'agent vient de faire est à côté.
+            chemin = f"{SUFFIXE_BROUILLON}/{chemin.lstrip('/')}"
         try:
             vue = panneau.montrer(
                 rec.session_id,
                 projet=projet,
                 nom=nom,
-                chemin=str(args.get("chemin") or ""),
+                chemin=chemin,
                 titre=str(args.get("titre") or ""),
                 tout_projet=assistant,
             )

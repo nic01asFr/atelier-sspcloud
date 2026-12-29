@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 
 from mcp_gateway.atelier.apps.bureaux import DeclarationInvalide
-from mcp_gateway.atelier.apps.manifeste import ManifesteInvalide
+from mcp_gateway.atelier.apps.manifeste import ManifesteInvalide, prefixe_de_l_instance
 from mcp_gateway.atelier.apps.passage import (
     connecteur_de_portee,
     conversation_de_portee,
@@ -145,6 +145,10 @@ def enregistrer_routes_apps(
             return forcer
         return session_de(request) is not None
 
+    def instance_visee(request: Request, slug: str, nom: str) -> str:
+        # La personne agit sur ce qu'elle voit ; un client à la clé, sur les fichiers du projet.
+        return nom if session_de(request) else service.instance_de_travail(slug, nom)
+
     @router.get("/apps/entree", response_model=None)
     def apps_entree(request: Request, suite: str = "", _owner: str = Depends(require_owner_nav)):
         """Retour de l'hôte des applications, sans session : on émet un code."""
@@ -232,7 +236,7 @@ def enregistrer_routes_apps(
     ) -> dict[str, Any]:
         try:
             return await service.demarrer(
-                slug, nom, attendre=attendre, auteur=auteur, forcer=forcer_par_defaut(request, forcer)
+                slug, instance_visee(request, slug, nom), attendre=attendre, auteur=auteur, forcer=forcer_par_defaut(request, forcer)
             )
         except ERREURS as exc:
             raise _erreur(exc) from None
@@ -247,6 +251,7 @@ def enregistrer_routes_apps(
         _owner: str = Depends(require_owner),
     ) -> dict[str, Any]:
         try:
+            nom = instance_visee(request, slug, nom)
             return await service.arreter(slug, nom, auteur=auteur, forcer=forcer_par_defaut(request, forcer))
         except ERREURS as exc:
             raise _erreur(exc) from None
@@ -312,7 +317,7 @@ def enregistrer_routes_apps(
                 await service.demarrer(slug, nom, attendre=False)
             except ERREURS as exc:
                 log.info("ouverture de %s/%s : %s", slug, nom, exc)
-        destination = f"/{slug}/{nom}/" + chemin.lstrip("/")
+        destination = prefixe_de_l_instance(slug, nom) + "/" + chemin.lstrip("/")
         if not destination_valide(destination, slug):
             raise HTTPException(400, "chemin invalide")
         return renvoi_par_code(service, sid, slug, destination)

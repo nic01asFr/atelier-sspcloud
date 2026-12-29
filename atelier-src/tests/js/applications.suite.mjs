@@ -274,4 +274,23 @@ function panneauSuivi(etats, h, conteneur = berceau()) {
   verifier(lectures.n < 400, "sans marteler le service (" + lectures.n + " lectures)");
 }
 
+{
+  // Une version figée tient l'adresse : la fiche le dit, et ouvre aussi le brouillon.
+  const conteneur = berceau();
+  const fiche = {
+    ...FICHES[1],
+    version: 3,
+    brouillon: { nom: "carte~brouillon", etat: "arrete", ouvrir: "/v1/apps/demo/carte~brouillon/ouvrir" },
+  };
+  rendrePanneauApplications(
+    conteneur,
+    { slug: "demo", expose: true, artefacts: [fiche, FICHES[0]], artefactsUrl: "/v1/artifacts/demo/" },
+    actionsNotees(),
+  );
+  porte(texte(ligne(conteneur, "carte")), "version 3 en service", "le numéro servi est écrit");
+  const liens = ligne(conteneur, "carte").querySelectorAll("a").map((a) => a.getAttribute("href"));
+  verifier(liens.includes("/v1/apps/demo/carte~brouillon/ouvrir"), "le brouillon s'ouvre à côté");
+  nePorte(texte(ligne(conteneur, "voix")), "brouillon", "sans version, rien de plus");
+}
+
 bilan("applications");

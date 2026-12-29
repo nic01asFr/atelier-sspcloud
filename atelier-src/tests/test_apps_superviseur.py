@@ -216,7 +216,7 @@ def test_environnement_construit_sans_rien_du_service(
 
     env = asyncio.run(scenario())
     atelier = {k for k in env if k.startswith("ATELIER_")}
-    assert atelier == {"ATELIER_APP_PREFIX", "ATELIER_APP_URL", "ATELIER_APP_NOM"}
+    assert atelier == {"ATELIER_APP_PREFIX", "ATELIER_APP_URL", "ATELIER_APP_NOM", "ATELIER_APP_VERSION"}
     assert "SECRET_DU_SERVICE" not in env
     assert "cle-du-proprietaire" not in json.dumps(env)
     assert env["PORT"] == str(env["_port"])

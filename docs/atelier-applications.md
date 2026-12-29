@@ -119,6 +119,47 @@ autonome reste lisible à l'adresse de secours `/v1/artifacts/<projet>/<nom>/`.
   la racine du dossier, où vivent la clé owner et celle du modèle.
 - `acces` : `proprietaire` seul en v1 ; le partage sera un geste du
   propriétaire, jamais un champ de manifeste.
+- `donnees: true` : l'application garde des données. Elle les écrit dans le
+  dossier que donne `ATELIER_APP_DONNEES` (`artifacts/<nom>/donnees/`, hors de
+  git), jamais à côté de son code : le code d'une version est en lecture seule.
+
+## Versions (`apps/versions.py`)
+
+Sans version, l'adresse montre les fichiers du projet : ce qu'un agent modifie
+change aussitôt ce que la personne utilise. Pour un artefact serveur, on peut
+**figer** un commit, puis le **mettre en service** à cette adresse.
+
+- `atelier_version_figer(projet, nom, resume?, commit?)` copie le commit dans
+  `~/work/.atelier-prod/<projet>/<nom>/v<n>/`, y lance `commandes.preparer`
+  puis `commandes.tests` de `.atelier/projet.json`, et pose l'étiquette git
+  `service/<nom>/<n>`. Ces commandes n'ont aucun secret dans leur
+  environnement et sont coupées après 30 minutes. La commande rend la main
+  tout de suite ; `hors_version` liste ce qui n'était pas commité.
+- `atelier_versions(projet, nom)` : l'état de chaque version (`en_cours`,
+  `prete`, `echec` avec la fin de la sortie), et laquelle est en service.
+- `atelier_version_servir(projet, nom, version)` montre un aperçu (commits,
+  réglages changés, tests), attend l'accord de la personne, puis arrête
+  l'application, sauvegarde ses données et démarre la version. Si elle ne
+  répond pas à sa sonde, ce qui était servi reprend, avec ses données. Revenir
+  en arrière est la même commande ; `version="brouillon"` rend l'adresse aux
+  fichiers du projet.
+- **Le brouillon** : tant qu'une version est en service, les fichiers du projet
+  tournent à `…/<projet>/<nom>/~brouillon/`, avec leurs propres données
+  (`donnees-brouillon/`). Les outils d'un agent (démarrer, arrêter, vérifier,
+  montrer) visent toujours le brouillon : il ne peut pas arrêter la version en
+  service. Les deux comptent dans `ATELIER_APPS_MAX`.
+- L'application lit laquelle elle est dans `ATELIER_APP_VERSION` :
+  `3 1a2b3c4d5e6f`, ou `brouillon`.
+- Chaque fichier du commit a son empreinte, relue avant chaque lancement : une
+  copie retouchée n'est pas servie. Ce n'est pas une barrière contre un agent,
+  qui tourne sous le même compte ; les dépendances installées sont en lecture
+  seule, sans empreinte.
+- Restent les cinq dernières copies, celle en service et la précédente ; les
+  étiquettes restent toutes, et un commit se fige à nouveau.
+
+Pas fait : relire une sauvegarde de données par une commande ; figer une page
+autonome ; ces commandes dans le profil `code` et chez l'Assistant de projet
+(`profils.py`, zone protégée).
 
 ## Variables d'un projet : `.atelier/env.json`
 
@@ -136,7 +177,8 @@ ce fichier s'ajoute par `git add -f` (il ne porte que des références).
 - `create_subprocess_exec`, `start_new_session=True`, journaux
   `~/work/logs/apps/<slug>/<nom>.log` (rotation 5 Mo × 2).
 - Environnement : `PATH`, `HOME`, `LANG`, venv du projet, `env`, `secrets`,
-  `PORT`, `ATELIER_APP_PREFIX`, `ATELIER_APP_URL`, `ATELIER_APP_NOM`.
+  `PORT`, `ATELIER_APP_PREFIX`, `ATELIER_APP_URL`, `ATELIER_APP_NOM`,
+  `ATELIER_APP_VERSION`, et `ATELIER_APP_DONNEES` si `donnees` est déclaré.
 - Démarrage à la demande, sonde `sante` toutes les 0,5 s pendant
   `demarrage_s` ; page « Démarrage… » pour une navigation, 503 +
   `Retry-After: 2` pour un appel.

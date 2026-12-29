@@ -376,6 +376,9 @@ session de l'interface est « la personne ».
 | création | `atelier_artefacts`, `atelier_artefact_verifier`, `atelier_artefact_journal` | lecture | | oui |
 | | `atelier_artefact_creer` | reversible | | oui |
 | | `atelier_artefact_demarrer` / `_arreter` | reversible | l'une l'autre | oui |
+| | `atelier_version_figer` | reversible | | copie numérotée d'un commit, préparée et testée à part ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
+| | `atelier_versions` | lecture | | les versions d'une création serveur, et celle en service ; hors profil `code`, de même |
+| | `atelier_version_servir` | engageante | `atelier_version_servir` | met une version en service ou revient à une autre, données sauvegardées avant |
 | vue, accès | `atelier_montrer` | lecture | | oui |
 | | `atelier_navigateur_ouvrir` | reversible | | oui |
 | application de bureau | `atelier_app_deposer`, `atelier_app_rapatrier` | reversible | | oui (son projet) |
@@ -567,13 +570,17 @@ d'application (`secret:<réf>` d'un connecteur), Réglages > Secrets propose « 
 applications » : la valeur est écrite dans `~/work/.secrets/apps/`, là où les vues la lisent, et
 l'écran annonce les secrets que des vues déclarées attendent encore, avec un geste pour les créer.
 
-**Ce que ça ne fait pas.** Pas de brouillon, d'installation ni de partage à d'autres (J8, pas
-fait) : `acces` vaut `proprietaire` seulement. Sans hôte des applications déclaré, « Ouvrir » est
+**Versions** : une application serveur peut être figée à partir d'un commit, mise en service à son
+adresse, puis remplacée ou ramenée à une version précédente ; les fichiers du projet restent ouverts
+à côté, à l'adresse suivie de `~brouillon/`. Voir [`atelier-applications.md`](atelier-applications.md).
+
+**Ce que ça ne fait pas.** Pas de version pour une page autonome, pas d'installation ni de partage à
+d'autres : `acces` vaut `proprietaire` seulement. Sans hôte des applications déclaré, « Ouvrir » est
 grisé.
 
 **Code** : `atelier/artifacts.py`, `artefacts_servis.py`, `outils_conversation.py`, `apps/`
 (`manifeste.py`, `superviseur.py`, `proxy.py`, `passage.py`, `serveur.py`, `cadrage.py`,
-`telechargement.py`),
+`telechargement.py`, `versions.py`),
 `bin/atelier-app` ; `web/js/views/applications.js`.
 **Doc** : [`atelier-applications.md`](atelier-applications.md),
 [`atelier-hebergement.md`](atelier-hebergement.md).

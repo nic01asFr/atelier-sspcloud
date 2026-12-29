@@ -182,6 +182,11 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
       meta.appendChild(statut);
     }
     meta.appendChild(el("span", "apps-mode", f.mode === "serveur" ? "serveur" : "page autonome"));
+    if (f.version) {
+      const version = el("span", "apps-mode", `version ${f.version} en service`);
+      version.setAttribute("title", "Une copie figée : modifier les fichiers du projet ne la change pas");
+      meta.appendChild(version);
+    }
     if (f.auteur) {
       const auteur = el("span", "apps-auteur", f.auteur);
       auteur.setAttribute("title", "Conversation qui l'a créé");
@@ -210,6 +215,15 @@ export function rendrePanneauApplications(conteneur, etat, actions) {
       gestes.appendChild(
         bouton("Ouvrir", () => {}, { desactive: true, titre: "Pas d'hôte des applications" }),
       );
+    }
+
+    if (f.brouillon?.ouvrir) {
+      const lien = el("a", "session-face-link apps-ouvrir", "Ouvrir le brouillon");
+      lien.setAttribute("href", f.brouillon.ouvrir);
+      lien.setAttribute("target", "_blank");
+      lien.setAttribute("rel", "noopener");
+      lien.setAttribute("title", "Les fichiers du projet, tels que les agents les modifient");
+      gestes.appendChild(lien);
     }
 
     // Un geste qui échoue le dit sur la fiche, sans la redessiner : le bouton se rend.

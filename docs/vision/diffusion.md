@@ -1,7 +1,8 @@
 # Mettre une création à disposition : la diffusion
 
 > **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
-> SSPCloud devant une application factice, supprimée depuis. Le reste (versions, installateur, réglage « Diffusion ») est à faire.
+> SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le reste
+> (installateur, réglage « Diffusion ») est à faire.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -144,7 +145,8 @@ L'Assistant du projet répond de l'état du service et peut proposer une version
 
 1. **Porte** : écrite, testée, éprouvée. Elle ne relaie pas encore les WebSocket ; un appel depuis la page d'un autre site
    (CORS) avec une clé n'est pas prévu.
-2. **Versions**, dans l'Atelier : figer une création, la mettre en service, y revenir ; l'essai reste ouvert à côté.
+2. **Versions**, dans l'Atelier : écrit (`apps/versions.py`). Figer une création, la mettre en service, y revenir ; le
+   brouillon reste ouvert à côté. Usage : [`atelier-applications.md`](../atelier-applications.md).
 3. **Diffusion** : la page de confirmation, le modèle de pod, le pod d'essai, la bascule. Touche `charts/**`, zone protégée :
    relu par la personne.
 4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.

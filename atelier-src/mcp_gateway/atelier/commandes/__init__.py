@@ -181,6 +181,7 @@ def enregistrer(app: Any) -> Catalogue:
     from mcp_gateway.atelier.commandes.instance import inscrire_l_instance, noter_apres_commande
     from mcp_gateway.atelier.commandes.deploiement import inscrire_le_deploiement
     from mcp_gateway.atelier.commandes.routes import construire_le_routeur
+    from mcp_gateway.atelier.commandes.versions import inscrire_les_versions
     from mcp_gateway.atelier.commandes.apps_projets import inscrire_l_echange_des_apps
     from mcp_gateway.atelier.commandes.interroger_modele import inscrire_l_appel_de_modele
     from mcp_gateway.atelier.apps.apres_outil import brancher_le_crochet
@@ -191,6 +192,7 @@ def enregistrer(app: Any) -> Catalogue:
     brancher_le_crochet(app)
     inscrire_l_appel_de_modele(app, catalogue)
     inscrire_les_creations(app, catalogue)
+    inscrire_les_versions(app, catalogue)
     inscrire_la_carte(app, catalogue)
     inscrire_le_repertoire(app, catalogue)
     inscrire_la_memoire(app, catalogue)
