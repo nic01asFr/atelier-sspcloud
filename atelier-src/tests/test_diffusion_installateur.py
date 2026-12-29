@@ -313,6 +313,12 @@ def test_un_socket_unix_ne_se_diffuse_pas(cluster: Cluster) -> None:
         cluster.installer(v)
 
 
+def test_un_dossier_de_travail_hors_du_projet_est_refuse(cluster: Cluster) -> None:
+    with pytest.raises(ErreurInstallation, match="sort du projet"):
+        cluster.installer(version(repertoire="../../.."))
+    assert cluster.objets == {}
+
+
 def test_le_nom_reste_un_nom_kubernetes_et_distingue_les_projets() -> None:
     long = nom_du_service("p" * 90, "a" * 40)
     assert len(f"{long}-v9999-restauration") <= 63

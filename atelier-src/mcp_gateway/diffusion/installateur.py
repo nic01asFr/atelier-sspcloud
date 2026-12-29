@@ -152,6 +152,8 @@ class Version:
     manifeste: Manifeste
     preparer: str | None = None
     memoire_mo: int = 1024
+    # Le nom dans l'adresse publique ; diffère de `nom` si deux projets ont le même.
+    sous_domaine: str = ""
 
     @property
     def nom_versionne(self) -> str:
@@ -302,8 +304,21 @@ def tache_de_donnees(r: Reglages, v: Version, suffixe: str, commande: str) -> di
     return _tache(v, suffixe, pod, PREPARATION_MAX_S)
 
 
+def dossier_de_travail(v: Version) -> str:
+    """`repertoire` du manifeste, dans la copie ; jamais au-dessus d'elle."""
+    dossier: list[str] = []
+    for morceau in PurePosixPath(DOSSIER_ARTEFACTS, v.nom, v.manifeste.repertoire).parts:
+        if morceau != "..":
+            dossier.append(morceau)
+        elif dossier:
+            dossier.pop()
+        else:
+            raise ErreurInstallation(f"le dossier {v.manifeste.repertoire!r} sort du projet")
+    return "/".join([CODE, *dossier])
+
+
 def hote(r: Reglages, v: Version) -> str:
-    return r.hotes.format(nom=v.nom)
+    return r.hotes.format(nom=v.sous_domaine or v.nom)
 
 
 def application(r: Reglages, v: Version) -> dict[str, Any]:
@@ -335,14 +350,6 @@ def application(r: Reglages, v: Version) -> dict[str, Any]:
     secrets = [
         {"name": k, "valueFrom": {"secretKeyRef": {"name": v.service, "key": k}}} for k in sorted(m.secrets)
     ]
-    # Le chemin est celui de la copie dans le pod, déjà vérifié à la lecture de l'archive.
-    depart = PurePosixPath(CODE, DOSSIER_ARTEFACTS, v.nom, m.repertoire)
-    dossier: list[str] = []
-    for morceau in depart.parts[1:]:
-        if morceau == "..":
-            dossier.pop()
-        else:
-            dossier.append(morceau)
     # Par le relais, comme un visiteur. Sans chemin de santé, on ne sait que
     # voir le port s'ouvrir : dans le pod, puisqu'il n'écoute que là.
     sonde: dict[str, Any] = (
@@ -354,7 +361,7 @@ def application(r: Reglages, v: Version) -> dict[str, Any]:
         "application", r.image,
         m.arguments(port=PORT_APPLICATION, prefixe="", projet=PurePosixPath(CODE)),  # type: ignore[arg-type]
         env=[*_variables(env), *secrets], memoire_mo=v.memoire_mo, montages=montages,
-        workingDir="/" + "/".join(dossier),
+        workingDir=dossier_de_travail(v),
     )
     relais = _conteneur(
         "relais", r.image, ["python3", "-c", RELAIS, str(PORT), str(PORT_APPLICATION)], memoire_mo=128,
@@ -506,6 +513,7 @@ class Installateur:
         async with self._verrou:
             if v.manifeste.ecoute == "unix":
                 raise ErreurInstallation("une application qui écoute sur un socket unix ne se diffuse pas : utilisez {port}")
+            dossier_de_travail(v)
             valeurs = await self._secrets(v, secrets or {})
             for objet in reseaux(self.reglages, v):
                 await self.kube.appliquer(objet)
