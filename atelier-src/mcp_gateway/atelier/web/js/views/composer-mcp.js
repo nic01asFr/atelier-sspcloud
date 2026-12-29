@@ -1,6 +1,7 @@
 /** Popover connecteurs conversation (composer +). */
 
 import { $ } from "../core/dom.js";
+import * as S from "../state.js";
 import { fusionnerLesChoix } from "../ui/connecteurs-avant-envoi.js";
 
 function healthBadgeClass(health) {
@@ -55,6 +56,14 @@ export function createComposerMcpView(ctx) {
     const sessionReady =
       state.view === "code" && !!state.token && (!!state.sessionId || avantEnvoi);
     btn.disabled = !sessionReady || state.busy;
+    // Ceux d'un Assistant de projet viennent de son profil : il n'y a rien à choisir ici.
+    const sansChoix = !!S.assistantDeProjetOuvert(state);
+    btn.hidden = sansChoix;
+    if (sansChoix) {
+      pop.hidden = true;
+      open = false;
+      return;
+    }
 
     const connectors = avantEnvoi
       ? fusionnerLesChoix(state.sessionMcp?.connectors || [], state.mcpEnAttente)

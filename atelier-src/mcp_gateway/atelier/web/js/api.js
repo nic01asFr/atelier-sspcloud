@@ -1790,6 +1790,17 @@ export async function lireAssistant() {
   return res.json();
 }
 
+/** L'Assistant d'un projet : sa conversation en cours, ou une neuve qui range la précédente. */
+export async function ouvrirAssistantDuProjet(slug, neuve = false) {
+  const res = await fetch(`/v1/projects/${encodeURIComponent(slug)}/assistant`, {
+    method: "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ neuve: !!neuve }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
 /** « Ouvrir l'Atelier sur l'Assistant » : un choix de la personne, depuis l'interface. */
 export async function reglerAccueilAssistant(actif) {
   const res = await fetch("/v1/assistant/reglages", {

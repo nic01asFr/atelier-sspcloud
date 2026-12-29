@@ -13,13 +13,24 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
-- **Un Assistant par projet, côté serveur** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
+- **Le connecteur dit la vérité d'un message envoyé en plein travail** : il annonçait « Tour lancé » alors que le message
+  avait rejoint le tour en cours, puis perdait la vue de ce tour. Il répond maintenant « en file », garde la vue, et
+  montre le moment où l'agent lit le message. La fin d'un tour n'y est plus répétée.
+- **L'écran de connexion au design system maison** : une carte, la marque, l'étiquette du champ, et où trouver la clé. Une
+  clé refusée se dit en clair et le curseur revient dans le champ. Un Atelier qui redémarre dit qu'il ne répond pas, au
+  lieu d'accuser la clé, et une session expirée dit qu'elle a expiré.
+- **Un Assistant par projet** : il répond de son projet, en suit et en lance les agents (toujours un aperçu,
   puis votre « Oui »), et garde ses engagements envers vous dans une page de notes. Il ne lit ni les fichiers ni les
   conversations des autres projets, et n'écrit rien dans le sien. Il se sert du téléphone de l'Atelier à son tour, et
-  de la recherche web si elle est branchée. *Rien n'est encore visible à l'écran* : il s'ouvre pour l'instant par
-  `POST /v1/projects/<projet>/assistant`.
+  de la recherche web si elle est branchée. Il est la première ligne de son projet, « Assistant du projet », et un bouton
+  de sa fiche. *Essayé à l'écran avec un vrai modèle (Qwen 4), sur un seul projet.*
+- **La vue Assistant montre aussi ceux des projets** : une recherche par nom ou par sujet, les Assistants ouverts, puis les
+  conversations du général. Quand le général trouve le projet dont vous parlez, un bouton « Ouvrir » vous mène à son Assistant ;
+  rien ne bascule seul, et le général ne lui transmet pas encore ce qui vient d'être dit.
 - **Trouver le bon Assistant** : dites à l'Assistant général « celui qui s'occupe des panoramas », ou un nom mal écrit ; il
   retrouve le projet, et vous demande lequel si deux se ressemblent.
+- **Une conversation rangée, ouverte par son adresse, garde son nom et son interlocuteur** : l'Assistant s'y affichait comme
+  « Claude », avec des réglages qui ne sont pas les siens.
 - **Un agent lancé sans projet n'atteint plus un connecteur réservé** : il naît dans le dossier de l'Assistant et passait
   pour lui. Le téléphone est désormais aux seules sessions Assistant, pas aux agents qu'elles lancent.
 - **Une adresse de messagerie par conversation, même pour un nom de projet long** : au-delà de 32 caractères, wikichat

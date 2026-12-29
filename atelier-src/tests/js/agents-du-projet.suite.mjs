@@ -88,6 +88,8 @@ const vue = createCodeTreeView({
   },
 });
 const dans = (classe) => arbre.querySelectorAll(classe);
+// L'Assistant du projet a sa propre ligne, en tête : ce n'est pas une de ses conversations.
+const conversations = () => dans(".session-btn").filter((b) => b.dataset.session);
 {
   state.sessions = [session("s1"), session("s2", { ...DE_L_AGENT, attend_une_decision: true })];
   vue.renderProjectTree();
@@ -99,16 +101,16 @@ const dans = (classe) => arbre.querySelectorAll(classe);
   verifier(titre.querySelectorAll(".icone-agent").length === 1, "son icône le distingue d'une conversation");
   porte(titre.getAttribute("aria-label"), "Agent Relecteur", "et son libellé le dit aussi");
   porte(titre.getAttribute("aria-label"), "autorisation demandée", "replié, il dit qu'on l'attend");
-  egal(dans(".session-btn").map((b) => b.dataset.session), ["s1"], "ses conversations ne se mêlent pas à celles du projet");
+  egal(conversations().map((b) => b.dataset.session), ["s1"], "ses conversations ne se mêlent pas à celles du projet");
 
   titre.click();
   dans(".agent-head")[0].querySelector(".project-new").click();
   egal(appels.splice(0), ["agent:agent-relecteur", "parler:agent-relecteur"], "le nom ouvre l'agent, le « + » lui parle");
 
   dans(".agent-head")[0].querySelector(".chevron").click();
-  egal(dans(".session-btn").map((b) => b.dataset.session), ["s2", "s1"], "déplié, il montre les siennes");
+  egal(conversations().map((b) => b.dataset.session), ["s2", "s1"], "déplié, il montre les siennes");
   verifier(!dans(".agent-title")[0].querySelector(".status-dot"), "la pastille passe alors sur la conversation");
-  dans(".session-btn")[0].click();
+  conversations()[0].click();
   egal(appels.splice(0), ["session:s2"], "une conversation d'avant se rouvre");
 }
 {

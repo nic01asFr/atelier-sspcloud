@@ -92,6 +92,14 @@ def test_deux_candidats_se_disent() -> None:
     assert (reponse["fiches"][0]["projet"], reponse["a_preciser"]) == ("atelier-local-2", False)
 
 
+def test_une_reponse_nette_dit_qui_ouvre() -> None:
+    """Vu le 28/12 avec Qwen 4 : « je vous le passe », l'adresse technique, et une seconde recherche pour rien."""
+    suite = chercher(_carte(), "bigmoteur")["suite"]
+    assert "« Ouvrir »" in suite and "c'est elle qui l'ouvre" in suite
+    assert "ne lui donne pas l'adresse" in suite
+    assert "ne relance pas la recherche" in suite
+
+
 @pytest.mark.parametrize("dit", ["xylophone", "assistant", "le projet", "?!"])
 def test_rien_ne_ressemble_se_dit(dit: str) -> None:
     reponse = chercher(_carte(), dit)

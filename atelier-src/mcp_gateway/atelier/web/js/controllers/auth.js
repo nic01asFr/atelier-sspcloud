@@ -20,6 +20,14 @@ import {
 export function createAuthController(ctx) {
   const { state, render, writeQuery, sessionActions, connectorActions } = ctx;
 
+  /** Le message de l'écran de connexion ; vide, il s'efface. `faux` : c'est la clé qui est en cause. */
+  function direAuSeuil(texte, faux = false) {
+    $("login-error").textContent = texte;
+    $("login-message").hidden = !texte;
+    if (faux) $("owner-key").setAttribute("aria-invalid", "true");
+    else $("owner-key").removeAttribute("aria-invalid");
+  }
+
   function logout(msg) {
     // La session de navigation vit côté serveur : l'oublier ici ne
     // l'invaliderait pas. On la ferme sans attendre — se déconnecter ne doit
@@ -36,10 +44,7 @@ export function createAuthController(ctx) {
     S.setError(state, msg || "");
     closeModal(state);
     history.replaceState(null, "", "/");
-    if (msg) {
-      $("login-error").hidden = false;
-      $("login-error").textContent = msg;
-    }
+    direAuSeuil(msg || "");
     render();
   }
 
@@ -105,18 +110,27 @@ export function createAuthController(ctx) {
     // La clé ne sert qu'à ouvrir la session : on la retire du champ tout de
     // suite, et on ne la garde nulle part — ni état, ni stockage.
     champ.value = "";
-    if (!key) return;
-    $("login-error").hidden = true;
+    if (!key) {
+      direAuSeuil("Saisissez la clé du propriétaire.", true);
+      champ.focus();
+      return;
+    }
+    direAuSeuil("");
+    const bouton = $("login-entrer");
+    bouton.disabled = true;
     try {
       await api.ouvrirSession(key);
       S.setToken(state, S.SESSION_OUVERTE);
       await enterHub();
     } catch (err) {
       S.setToken(state, "");
-      $("login-error").hidden = false;
-      $("login-error").textContent =
-        err.status === 401 ? "Clé invalide" : err.message || String(err);
+      if (err.status === 401) direAuSeuil("Cette clé n’est pas la bonne.", true);
+      else if (!err.status || err.status >= 500) direAuSeuil("L’Atelier ne répond pas. Réessayez dans un instant.");
+      else direAuSeuil(err.message || String(err));
       render();
+      champ.focus();
+    } finally {
+      bouton.disabled = false;
     }
   }
 

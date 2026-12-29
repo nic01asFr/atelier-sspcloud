@@ -35,6 +35,16 @@ def _carte_ouvrir(args: dict[str, Any], charge: Any) -> Effet:
 def _carte_envoyer(args: dict[str, Any], charge: Any) -> Effet:
     c = charge if isinstance(charge, dict) else {}
     ident = str(c.get("conversation") or args.get("conversation") or "")
+    if c.get("etat") == "en_file":
+        # Pas d'inverse : interrompre couperait le travail déjà en cours, pas ce message.
+        return Effet(
+            charge=charge,
+            objet_id=ident,
+            titre="Message remis au tour en cours",
+            resume="L'agent le lira à sa prochaine étape.",
+            voir=_lien_conversation("", ident),
+            preuve={"etat": "en_file", "message": c.get("message_id"), "curseur": c.get("curseur")},
+        )
     return Effet(
         charge=charge,
         objet_id=ident,

@@ -194,7 +194,7 @@ export function createConnectorActions(ctx) {
     try {
       await api.reconfirmerLaSource(state.token, comp.id);
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       if (err.status === 409) {
         S.setReconfirmation(state, {
           id: comp.id,
@@ -229,7 +229,7 @@ export function createConnectorActions(ctx) {
       S.setError(state, "");
       await fn();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
     }
     render();
@@ -287,7 +287,7 @@ export function createConnectorActions(ctx) {
       await api.setMcpEnabled(state.token, name, enabled);
       await refreshAll();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
       render();
     }
@@ -300,7 +300,7 @@ export function createConnectorActions(ctx) {
       S.setShellMode(state, "connecteurs", "list");
       await refreshAll();
     } catch (err) {
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
       render();
     }
@@ -384,7 +384,7 @@ export function createConnectorActions(ctx) {
     } catch (err) {
       S.setMcpTravail(state, "");
       if (err.status === 401) {
-        logout("Clé invalide");
+        logout("Session expirée : saisissez à nouveau la clé.");
         return false;
       }
       // Le refus se dit dans le formulaire, à côté de ce qui l'a causé.
@@ -403,7 +403,7 @@ export function createConnectorActions(ctx) {
       await refreshAll();
     } catch (err) {
       S.setMcpTravail(state, "");
-      if (err.status === 401) return logout("Clé invalide");
+      if (err.status === 401) return logout("Session expirée : saisissez à nouveau la clé.");
       S.setError(state, err.message || String(err));
       render();
     }

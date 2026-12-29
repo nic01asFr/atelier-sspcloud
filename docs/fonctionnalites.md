@@ -74,7 +74,7 @@ Chacun lit l'autre par API, aucun ne recopie les données de l'autre.
 | Vue | Ce qu'on y fait |
 |---|---|
 | Code | les conversations, rangées par projet ; le fil, le composeur, le mode, le panneau |
-| Assistant | les conversations de l'Assistant, même fil et même panneau que Code |
+| Assistant | la recherche et la liste des Assistants de projet, puis les conversations de l'Assistant ; même fil et même panneau que Code |
 | Connecteurs | le pool de connecteurs, leurs outils, les compositions, l'accord d'un secret |
 | Agents | agents planifiés, gardiens, tâches automatiques, agents lancés en cours et récents |
 | À valider | la file unique de ce qui attend l'accord de la personne (badge du nombre en attente) |
@@ -294,11 +294,15 @@ avec « Oui ». Un « fait » annoncé sans carte est marqué « non vérifié �
   résumés et thèmes des projets, sans accents et malgré les fautes ; cinq fiches au plus ; si deux projets se valent,
   `a_preciser` lui demande de poser la question.
 
-**L'Assistant d'un projet** (`assistant_projet.py`). *Côté serveur seulement : pas encore d'écran.* Un projet peut avoir
+**L'Assistant d'un projet** (`assistant_projet.py`). Un projet peut avoir
 le sien, nommé « Assistant » suivi du titre du projet. Une seule conversation est active par projet ; en ouvrir une neuve
 range la précédente.
 
-- *Ouvrir* : `POST /v1/projects/<projet>/assistant` (`{"neuve": true}` pour une neuve ; 409 s'il répond encore ou si le
+- *À l'écran* : la première ligne du projet, « Assistant du projet », et un bouton de sa fiche ; le menu « … » en commence
+  une neuve. La vue Assistant liste ceux qui sont ouverts, au-dessus du général, et cherche les autres par nom ou par sujet.
+  Quand le général a trouvé un projet, une carte offre « Ouvrir » (un bouton par projet s'il hésite). Le bouton Connecteurs
+  et « Ouvrir dans VS Code » n'y sont pas : ses outils sont fixés, et ses limites n'ont pas été vérifiées dans VS Code.
+- *Ouvrir par l'API* : `POST /v1/projects/<projet>/assistant` (`{"neuve": true}` pour une neuve ; 409 s'il répond encore ou si le
   projet est rangé) ; `GET` rend la conversation active, 404 s'il n'y en a pas.
 - *Ce qu'il fait* : suivre les agents du projet, leur écrire, répondre à leurs demandes, en lancer un (aperçu, puis « Oui »,
   toujours supervisé), montrer une création, se servir du téléphone à son tour.
@@ -309,7 +313,8 @@ range la précédente.
   ouvert une fois. Elle suit l'Assistant quand on ouvre une conversation neuve, comme les demandes et la fin des agents qu'il a lancés.
 - *Limites* : un projet créé pendant un de ses tours ne lui est fermé qu'au suivant (en « bypass » seulement ; sinon le lire
   demande l'accord). Ses échanges entrent dans la mémoire du projet : les agents du projet les retrouvent par
-  `atelier_rappel`. Il ne consulte pas encore l'Assistant d'un autre projet.
+  `atelier_rappel`. Il ne consulte pas encore l'Assistant d'un autre projet. Passer du général à lui ne transmet rien de
+  ce qui vient d'être dit. Son écran a été essayé avec Qwen 4 seulement, sur un projet.
 
 **Ce que ça ne fait pas.** Il n'écrit pas dans les projets (seulement dans son dossier `notes/`),
 n'active pas d'agent, n'accorde pas de secret, ne publie pas. Il n'a pas de voix aujourd'hui
@@ -317,7 +322,7 @@ n'active pas d'agent, n'accorde pas de secret, ne publie pas. Il n'a pas de voix
 `passerelle-atelier`, pas sous celui de la conversation.
 
 **Code** : `atelier/assistant.py`, `commandes/`, `mcp/gateway.py`, `tool_search.py`
-(mots d'intention), `lancements.py` ; `web/js/views/assistant*.js`.
+(mots d'intention), `lancements.py` ; `web/js/views/assistant*.js`, `web/js/{ui,controllers}/assistant-du-projet.js`.
 **Doc** : [`vision/assistant-synthese.md`](vision/assistant-synthese.md),
 [`vision/assistant-role.md`](vision/assistant-role.md),
 [`vision/assistant-contexte.md`](archives/vision/assistant-contexte.md).

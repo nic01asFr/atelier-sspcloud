@@ -3,6 +3,7 @@
 import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { agentDe, cleDeLAgent, rangerParAgent, resumeDeLAgent, titreSousLAgent } from "../ui/agents-du-projet.js";
+import { ligneDAssistant, NOM_DE_LA_LIGNE, precisionDeLAssistant } from "../ui/assistant-du-projet.js";
 import { showContextMenu } from "../ui/context-menu.js";
 import { icone } from "../ui/icones.js";
 import { openModal } from "../ui/modal.js";
@@ -18,7 +19,7 @@ import { creerSuivi } from "./suivi-atelier.js";
  * perdu : le bouton pressé n'existait plus au relâchement. Le survol et le
  * focus clavier sautaient de même.
  */
-export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
+export function empreinteDeLArbre(state, projets, orphelines, sessionsDe, assistantDe = () => null) {
   const lignes = [
     state.montrerArchives ? "A" : "",
     state.editingProjectSlug || "",
@@ -34,10 +35,21 @@ export function empreinteDeLArbre(state, projets, orphelines, sessionsDe) {
     for (const a of state.agentsDeclares || []) {
       if (a.projet === p.slug) lignes.push(["A", a.id, a.nom, a.actif ? 1 : 0, a.horaire || ""].join("~"));
     }
+    const assistant = assistantDe(p.slug);
+    if (assistant) lignes.push("AP" + session(assistant));
     for (const x of sessionsDe(p.slug)) lignes.push(session(x));
   }
   for (const x of orphelines) lignes.push("O" + session(x));
   return lignes.join("|");
+}
+
+/** Ce qu'on peut faire de l'Assistant d'un projet, une fois ouvert. */
+export function menuDeLAssistant(session, actions) {
+  return [
+    { label: "Nouvelle conversation (range l'actuelle)", action: () => actions.ouvrirAssistant(session.slug, { neuve: true }) },
+    { label: "Copier l'id", action: () => actions.copySessionId(session.session_id) },
+    { label: "Ranger", action: () => actions.archiveSession(session.session_id) },
+  ];
 }
 
 /**
@@ -267,6 +279,31 @@ ${project?.title || s.slug} · ${S.sessionMetaLine(s)}`;
     return li;
   }
 
+  /** La première ligne du projet : son Assistant, à ouvrir ou à reprendre. */
+  function renderAssistantDuProjet(project) {
+    const s = S.assistantDuProjet(state, project.slug);
+    const ul = document.createElement("ul");
+    ul.className = "session-list liste-assistant";
+    ul.setAttribute("aria-label", `Assistant du projet ${project.title || project.slug}`);
+    ul.appendChild(
+      ligneDAssistant({
+        nom: NOM_DE_LA_LIGNE,
+        precision: precisionDeLAssistant(s),
+        ton: s ? sessionTone(s) : null,
+        sessionId: s?.session_id || "",
+        active: !!s && s.session_id === state.sessionId,
+        ouvrir: () => actions.ouvrirAssistant(project.slug),
+        menu: s
+          ? {
+              libelle: `Actions de l'Assistant du projet ${project.title || project.slug}`,
+              montrer: (x, y) => showContextMenu(state, x, y, menuDeLAssistant(s, actions)),
+            }
+          : undefined,
+      }),
+    );
+    return ul;
+  }
+
   function renderProjectBlock(project) {
     const block = document.createElement("div");
     block.className = "project-block";
@@ -367,6 +404,7 @@ ${project.path} (${project.slug})`;
     head.appendChild(plus);
     block.appendChild(head);
 
+    if (expanded && !project.archived) block.appendChild(renderAssistantDuProjet(project));
     if (expanded && project.systeme) block.appendChild(suivi.bloc(project));
 
     if (expanded) {
@@ -464,7 +502,8 @@ ${project.path} (${project.slug})`;
     const projetsVus = S.codeProjects(state);
     const orphelinesVues = S.orphanCodeSessions(state);
     const empreinte = empreinteDeLArbre(state, projetsVus, orphelinesVues, (slug) =>
-      S.sessionsForSlug(state, slug)
+      S.sessionsForSlug(state, slug),
+      (slug) => S.assistantDuProjet(state, slug),
     );
     if (!forcer && empreinte === empreinteRendue && root.dataset.arbre === "code") {
       marquerActive(root);
