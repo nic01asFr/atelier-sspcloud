@@ -81,6 +81,12 @@ def test_ce_que_le_service_ecrit() -> None:
         assert json.loads(contrat.ecrire(type_))["type"] == type_
 
 
+def test_qui_parle_et_ce_que_porte_une_etape() -> None:
+    assert contrat.QUI == ("vous", "assistant")
+    etape = contrat.ecrire("etape", texte="Je cherche sur le web.")
+    assert json.loads(etape) == {"type": "etape", "texte": "Je cherche sur le web."}
+
+
 def test_le_service_n_ecrit_que_les_types_du_contrat() -> None:
     with pytest.raises(ValueError):
         contrat.ecrire("etats")

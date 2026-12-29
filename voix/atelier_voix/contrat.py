@@ -6,7 +6,7 @@ Les messages sont des objets JSON avec un champ « type ».
 Du client : « ouvrir » (`mode`, `canal`, `cadence_sortie`), « couper », « fin_de_parole »,
 « joue » (`actif`, `generation`), « fermer ».
 
-Du service : « etat » (`etat` parmi ETATS), « texte » (`qui`, `texte`, `definitif`), « etape »,
+Du service : « etat » (`etat` parmi ETATS), « texte » (`qui` parmi QUI, `texte`, `definitif`), « etape » (`texte`),
 « baisser » (`actif`), « accord_attendu » (`outil`, `objet`), « vider » (`generation`), « erreur » (`code`, `phrase`).
 
 Le son sorti est précédé de 4 octets : la génération, petit-boutiste. Le client jette une trame
@@ -29,6 +29,8 @@ CADENCES_SORTIE = (16000, 24000)
 MODES = ("conversation", "dictee")
 CANAUX = ("page", "telephone")
 ETATS = ("prepare", "ecoute", "reflechit", "parle")
+# Qui parle, dans un message « texte » : la personne, ou l'agent.
+QUI = ("vous", "assistant")
 TYPES_SORTANTS = ("etat", "texte", "etape", "baisser", "accord_attendu", "vider", "erreur")
 
 TAILLE_TEXTE_MAX = 8 * 1024

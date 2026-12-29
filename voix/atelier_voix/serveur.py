@@ -45,6 +45,14 @@ class Sortie(Protocol):
 
     async def son(self, generation: int, pcm: bytes) -> None: ...
 
+    async def terminer(self) -> None:
+        """Met fin à l'échange, comme un « fermer » du client ; depuis n'importe quelle tâche.
+
+        Rend la main sans attendre la fermeture. Plus rien n'est remis ensuite à la séance, et un
+        `recevoir_son` ou un `recevoir` en cours est annulé. Répété ou tardif, l'appel est sans effet.
+        """
+        ...
+
 
 class Seance(Protocol):
     """Un échange. `recevoir_son` et `recevoir` rendent vite : rien d'autre n'est lu pendant ce temps."""
@@ -112,7 +120,7 @@ def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
         code = FERME_NORMAL
         try:
             seance = fabrique(ouverture, acces, sortie)
-            if not await _tenir(websocket, seance, place):
+            if not await _tenir(websocket, seance, place, sortie.fin_demandee):
                 await sortie.message(
                     "erreur", code="duree_depassee", phrase="L'échange a atteint sa durée maximale."
                 )
@@ -164,12 +172,12 @@ def _lire_texte(brut: str) -> contrat.Message | None:
         raise
 
 
-async def _lire(websocket: WebSocket, seance: Seance) -> None:
-    """Remet à la séance ce qui arrive, jusqu'à « fermer » ou la coupure."""
+async def _lire(websocket: WebSocket, seance: Seance, fin: asyncio.Event) -> None:
+    """Remet à la séance ce qui arrive, jusqu'à « fermer », la coupure ou la fin demandée."""
     reste = b""  # l'octet d'un échantillon coupé en deux, qui attend la trame suivante
     while True:
         recu = await websocket.receive()
-        if recu["type"] == "websocket.disconnect":
+        if recu["type"] == "websocket.disconnect" or fin.is_set():
             return
         trame = recu.get("bytes")
         if trame is not None:
@@ -193,20 +201,22 @@ async def _attendre_echeance(place: Place) -> None:
         await asyncio.sleep(min(reste, PAS_VEILLE_S))
 
 
-async def _tenir(websocket: WebSocket, seance: Seance, place: Place) -> bool:
+async def _tenir(websocket: WebSocket, seance: Seance, place: Place, fin: asyncio.Event) -> bool:
     """Lit jusqu'à la fin de l'échange. Faux si c'est la durée qui y met fin."""
-    lecture = asyncio.ensure_future(_lire(websocket, seance))
+    lecture = asyncio.ensure_future(_lire(websocket, seance, fin))
     veille = asyncio.ensure_future(_attendre_echeance(place))
+    demande = asyncio.ensure_future(fin.wait())
+    taches = (lecture, veille, demande)
     try:
-        await asyncio.wait({lecture, veille}, return_when=asyncio.FIRST_COMPLETED)
-        if not lecture.done():
-            return False
-        lecture.result()
-        return True
+        await asyncio.wait(taches, return_when=asyncio.FIRST_COMPLETED)
+        if lecture.done():
+            lecture.result()
+            return True
+        return fin.is_set()
     finally:
-        lecture.cancel()
-        veille.cancel()
-        await asyncio.gather(lecture, veille, return_exceptions=True)
+        for tache in taches:
+            tache.cancel()
+        await asyncio.gather(*taches, return_exceptions=True)
 
 
 # Les fermetures en cours, pour que la boucle ne les perde pas si la connexion est annulée.
@@ -249,6 +259,11 @@ class _SortieWebSocket:
         self._websocket = websocket
         self._verrou = asyncio.Lock()  # la séance envoie depuis plusieurs tâches
         self._fermee = False
+        self.fin_demandee = asyncio.Event()
+
+    async def terminer(self) -> None:
+        # Un signal seulement : attendre la fermeture bloquerait la séance qui attend elle-même cette tâche.
+        self.fin_demandee.set()
 
     async def message(self, type: str, **champs: Any) -> None:
         await self._envoyer(self._websocket.send_text, contrat.ecrire(type, **champs))

@@ -34,11 +34,28 @@ class FausseSeance:
         self.messages: list[contrat.Message] = []
         self.fermetures = 0
         self.fermeture_commencee = threading.Event()
+        self.son_bloque = threading.Event()
+        self.son_annule = False
+        self.son_annule_avant_fermeture = False
+        self.taches: list[asyncio.Task[None]] = []
+
+    def en_fond(self, coroutine) -> None:
+        self.taches.append(asyncio.get_running_loop().create_task(coroutine))
 
     async def recevoir_son(self, pcm: bytes) -> None:
+        if self.consignes.bloquer_son:
+            self.son_bloque.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.son_annule = True
+                raise
         if self.consignes.echec_son:
             raise RuntimeError("phrase secrète entendue")
         self.blocs.append(pcm)
+        if self.consignes.terminer_au_son:
+            await self.sortie.terminer()
+            return
         await self.sortie.son(0, pcm)
 
     async def recevoir(self, message: contrat.Message) -> None:
@@ -47,6 +64,7 @@ class FausseSeance:
 
     async def fermer(self) -> None:
         self.fermetures += 1
+        self.son_annule_avant_fermeture = self.son_annule
         self.fermeture_commencee.set()
         while self.consignes.retenir_fermeture:
             await asyncio.sleep(0.005)
@@ -61,12 +79,17 @@ class Fabrique:
         self.echec_son = False
         self.echec_fermeture: BaseException | None = None
         self.retenir_fermeture = False
+        self.bloquer_son = False
+        self.terminer_d_emblee = False
+        self.terminer_au_son = False
 
     def __call__(self, ouverture: contrat.Ouvrir, acces: str, sortie: serveur.Sortie) -> FausseSeance:
         if self.echec_fabrique:
             raise RuntimeError("moteur absent")
         seance = FausseSeance(ouverture, acces, sortie, self)
         self.seances.append(seance)
+        if self.terminer_d_emblee:
+            seance.en_fond(sortie.terminer())
         return seance
 
 
@@ -98,6 +121,15 @@ class Monde:
         while self.place.occupee:
             assert time.monotonic() < limite, "la place n'a pas été rendue"
             time.sleep(0.005)
+
+    def seance_fermee(self) -> FausseSeance:
+        """Attend deux secondes au plus que la séance soit fermée et la place rendue."""
+        limite = time.monotonic() + 2
+        while not (self.fabrique.seances and self.fabrique.seances[-1].fermeture_commencee.is_set()):
+            assert time.monotonic() < limite, "la séance n'a pas été fermée"
+            time.sleep(0.005)
+        self.place_libre()
+        return self.fabrique.seances[-1]
 
     def un_autre_passe(self) -> None:
         with self.echange() as ws:
@@ -407,6 +439,116 @@ def test_apres_la_fin_les_envois_sont_ignores(monde: Monde) -> None:
     sortie = monde.fabrique.seances[0].sortie
     monde.client.portal.call(sortie.son, 1, b"\x00\x00")
     monde.client.portal.call(functools.partial(sortie.message, "etat", etat="parle"))
+
+
+# --- la séance met fin à l'échange ---
+
+
+async def retirer_l_acces(seance: FausseSeance) -> None:
+    await seance.sortie.message("erreur", code="acces_retire", phrase="La conversation n'est plus accessible")
+    await seance.sortie.terminer()
+
+
+def test_la_seance_termine_depuis_une_tache_de_fond(monde: Monde) -> None:
+    with monde.echange() as ws:
+        seance = monde.fabrique.seances[0]
+
+        async def lancer() -> None:
+            seance.en_fond(retirer_l_acces(seance))
+
+        monde.client.portal.call(lancer)  # rien n'arrive du client pendant ce temps
+        assert monde.seance_fermee() is seance
+        # L'erreur envoyée juste avant part avant la fermeture.
+        assert ws.receive_json()["code"] == "acces_retire"
+        assert code_de_fermeture(ws) == 1000
+    assert seance.fermetures == 1
+    monde.un_autre_passe()
+
+
+def test_terminer_deux_fois_ou_trop_tard_est_sans_effet(monde: Monde) -> None:
+    with monde.echange() as ws:
+        seance = monde.fabrique.seances[0]
+
+        async def deux_fois() -> None:
+            await asyncio.gather(seance.sortie.terminer(), seance.sortie.terminer())
+
+        monde.client.portal.call(deux_fois)
+        monde.seance_fermee()
+        assert code_de_fermeture(ws) == 1000
+    assert seance.fermetures == 1
+
+    with monde.echange() as ws:
+        monde.client.portal.call(seance.sortie.terminer)  # la sortie de l'échange précédent
+        time.sleep(0.05)
+        pret(ws)
+        assert monde.fabrique.seances[1].fermetures == 0
+
+
+def test_terminer_pendant_que_le_son_est_bloque(monde: Monde) -> None:
+    monde.fabrique.bloquer_son = True
+    with monde.echange() as ws:
+        ws.send_bytes(b"\x00\x00")
+        seance = monde.fabrique.seances[0]
+        assert seance.son_bloque.wait(2)
+        monde.client.portal.call(seance.sortie.terminer)
+        monde.seance_fermee()
+        assert code_de_fermeture(ws) == 1000
+    assert seance.fermetures == 1
+    assert seance.son_annule_avant_fermeture, "la séance ne doit pas être fermée pendant qu'elle reçoit"
+
+
+def jouer_sans_ceder(app, *trames: bytes) -> list[dict]:
+    """Un échange au niveau ASGI, tout déjà en file : `receive` rend sans céder la main, comme sous uvicorn.
+
+    Le client d'essai, lui, la cède à chaque lecture et laisserait la fin arriver à temps de toute façon.
+    """
+    ouverture = json.dumps({"type": "ouvrir", "mode": "conversation", "canal": "page", "cadence_sortie": 24000})
+    arrivees = [{"type": "websocket.connect"}, {"type": "websocket.receive", "text": ouverture}]
+    arrivees += [{"type": "websocket.receive", "bytes": trame} for trame in trames]
+    envoyes: list[dict] = []
+    scope = {
+        "type": "websocket",
+        "path": "/echange",
+        "root_path": "",
+        "scheme": "ws",
+        "query_string": b"",
+        "headers": [(b"authorization", f"Bearer {JETON}".encode()), (b"x-atelier-acces", b"acces-1")],
+        "subprotocols": [],
+    }
+
+    async def receive() -> dict:
+        if not arrivees:
+            await asyncio.Event().wait()
+        return arrivees.pop(0)
+
+    async def send(message: dict) -> None:
+        envoyes.append(message)
+
+    async def jouer() -> None:
+        await asyncio.wait_for(app(scope, receive, send), 2)
+
+    asyncio.run(jouer())
+    return envoyes
+
+
+@pytest.mark.parametrize(
+    "consigne, remis",
+    [
+        ("terminer_d_emblee", []),  # la fabrique, synchrone, passe par une tâche
+        ("terminer_au_son", [b"\x01\x00"]),
+    ],
+)
+def test_apres_terminer_rien_n_est_plus_remis_a_la_seance(consigne: str, remis: list[bytes]) -> None:
+    """Même ce qui attendait déjà d'être lu."""
+    fabrique = Fabrique()
+    setattr(fabrique, consigne, True)
+    app = serveur.creer(fabrique, JETON)
+    envoyes = jouer_sans_ceder(app, b"\x01\x00", b"\x02\x00")
+    assert envoyes[-1]["type"] == "websocket.close" and envoyes[-1]["code"] == 1000
+    [seance] = fabrique.seances
+    assert seance.blocs == remis
+    assert seance.fermetures == 1
+    assert not app.state.place.occupee
 
 
 # --- santé ---
