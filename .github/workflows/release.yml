@@ -54,7 +54,13 @@ jobs:
 
       # Helm 3 joint le cluster même en --dry-run=client : un kind éphémère
       # permet de rendre les notes comme lors d'une vraie installation.
+      # Deux machines : entre un pod et sa propre machine, le réseau de kind ne
+      # filtre rien, et l'essai de la diffusion doit voir l'API fermée.
+      - name: Décrire le cluster
+        run: printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n  - role: control-plane\n  - role: worker\n' > /tmp/kind.yaml
       - uses: helm/kind-action@v1
+        with:
+          config: /tmp/kind.yaml
 
       - name: Lint
         run: helm lint charts/atelier --set ingress.hostname=atelier.example.org

@@ -228,6 +228,9 @@ def main() -> None:
         dire("préparée avec Internet, sans le secret", vu["prepare"], "internet, secret False")
         dire("sans jeton Kubernetes ni privilège", (vu["jeton_k8s"], vu["uid"]), (False, 10002))
 
+        visiter("/?code=confidentiel", cle[0])
+        dire("le journal de la porte ne garde pas les paramètres", "confidentiel" in kubectl("logs", "deployment/atelier-porte"), False)
+
         api = kubectl("get", "endpoints", "kubernetes", "-n", "default", "-o", "jsonpath={.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}")
         ip = {s: kubectl("get", "service", s, "-o", "jsonpath={.spec.clusterIP}") for s in (service, "atelier-diffusion", "atelier-porte")}
         interdits = [f"{ip['atelier-diffusion']}:8090", f"{ip['atelier-porte']}:8081", api, "1.1.1.1:443"]
@@ -240,16 +243,18 @@ def main() -> None:
         )
 
         a.proposer(2, "casse")
+        debut = time.time()
         etat = a.installer(service, 2)
+        dire("sa panne se voit en moins de deux minutes", time.time() - debut < 120, True)
         dire("la version ratée est refusée", (etat["en_service"], etat["versions"]["2"]["etat"]), (1, "echec"))
         dire("et sa raison se lit", "s'arrete" in etat["versions"]["2"]["raison"], True)
         vu = visiter_quand_c_est_pret(cle[0])
-        dire("la précédente a repris, avec ses données et son secret", (vu["texte"], vu["compte"], vu["secret"]), ("un", 2, "valeur"))
+        dire("la précédente a repris, avec ses données et son secret", (vu["texte"], vu["compte"], vu["secret"]), ("un", 3, "valeur"))
 
         a.proposer(3, "trois")
         dire("la version 3 est en service", a.installer(service, 3)["en_service"], 3)
         vu = visiter_quand_c_est_pret(cle[0])
-        dire("avec les données et le secret d'avant", (vu["texte"], vu["compte"], vu["secret"]), ("trois", 3, "valeur"))
+        dire("avec les données et le secret d'avant", (vu["texte"], vu["compte"], vu["secret"]), ("trois", 4, "valeur"))
         dire("revenir à la version 1", a.installer(service, 1)["en_service"], 1)
         dire("elle répond", visiter_quand_c_est_pret(cle[0])["texte"], "un")
 

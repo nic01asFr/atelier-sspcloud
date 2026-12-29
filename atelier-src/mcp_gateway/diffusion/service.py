@@ -659,6 +659,8 @@ def main() -> None:  # pragma: no cover - lancement
     from mcp_gateway.diffusion.installateur import Kubernetes, Reglages
 
     logging.basicConfig(level=logging.INFO)
+    # httpx note chaque adresse qu'il appelle, paramètres compris.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     os.umask(0o077)
     e = os.environ
     reglages = Reglages(
