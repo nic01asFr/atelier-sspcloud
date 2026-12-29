@@ -3,7 +3,8 @@
 > **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
 > SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le service de
 > diffusion (`diffusion/service.py`, `installateur.py`, `pages.py`) est écrit et testé devant un faux cluster : il n'a encore
-> rien installé pour de vrai. L'Atelier sait proposer une version (`commandes/diffusion.py`). Restent le chart et le rôle.
+> rien installé sur SSPCloud. L'Atelier sait proposer une version (`commandes/diffusion.py`). Le chart `diffusion` installe
+> l'ensemble, éprouvé sur un cluster jetable.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -106,6 +107,21 @@ Les deux versions précédentes sont gardées, prêtes à reprendre. Y revenir n
 revient plus tard à une version ; la sauvegarde existe, le geste pour la reprendre n'est pas écrit. Rien n'efface encore un service entier
 (volumes compris).
 
+### L'installer
+
+Un chart à part, [`charts/diffusion`](../../charts/diffusion/values.yaml), un par espace, à côté de l'Atelier. Il pose la porte,
+le service de diffusion, son rôle et leurs règles réseau. Ses notes donnent la page et sa clé. L'Atelier le trouve de lui-même
+à son redémarrage suivant : le chart pose un Secret `atelier-diffusion-acces`, le seul que lit le pod de l'Atelier.
+
+- **Adresses** : `pub-<création>`, avec un mot propre à la diffusion ; sans lui, une création nommée « atelier » prendrait
+  l'adresse de l'Atelier.
+- **Rôle** : créer, modifier et effacer déploiements, tâches, services, volumes, adresses, règles réseau et secrets de
+  l'espace. Il ne liste pas les secrets, ne crée pas de pod directement et n'entre dans aucun.
+- **Le supprimer** ferme la porte : les applications tournent encore, plus personne n'y entre. Son volume reste.
+
+`scripts/essai-diffusion/essai.py` rejoue tout le parcours sur un cluster jetable à chaque changement : droits, réseau fermé,
+version ratée, données gardées, retour en arrière, redémarrage.
+
 ## Ce que SSPCloud demande
 
 Les [conditions d'utilisation](https://datalab.sspcloud.fr/custom-resources/tos_fr.md) visent l'expérimentation sur données
@@ -168,8 +184,8 @@ L'Assistant du projet répond de l'état du service et peut proposer une version
    (CORS) avec une clé n'est pas prévu.
 2. **Versions**, dans l'Atelier : écrit (`apps/versions.py`). Figer une création, la mettre en service, y revenir ; le
    brouillon reste ouvert à côté. Usage : [`atelier-applications.md`](../atelier-applications.md).
-3. **Diffusion** : la page de confirmation, le modèle de pod et la bascule sont écrits et testés. Restent le chart et le rôle
-   (`charts/**`, zone protégée : relu par la personne), et le pod d'essai.
+3. **Diffusion** : la page de confirmation, le modèle de pod, la bascule et le chart sont écrits et testés. Restent une première
+   installation sur SSPCloud et le pod d'essai.
 4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.
 5. **Diffusion vue de l'Atelier** : proposer, lire l'état et couper sont écrits, pour les agents. Reste l'écran : la diffusion
    sur la fiche d'une création, avec son usage.

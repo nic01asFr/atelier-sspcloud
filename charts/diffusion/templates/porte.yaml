@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atelier-porte
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atelier-porte
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  replicas: {{ if .Values.global.suspend }}0{{ else }}1{{ end }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "diffusion.selecteurPorte" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "diffusion.selecteurPorte" . | nindent 8 }}
+    spec:
+      # Tout le trafic du dehors passe ici : aucun droit dans le cluster.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "diffusion.pod" . | nindent 6 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: donnees
+          persistentVolumeClaim:
+            claimName: atelier-porte
+      containers:
+        - name: porte
+          {{- include "diffusion.conteneur" . | nindent 10 }}
+          command: ["python3", "-m", "mcp_gateway.diffusion.porte"]
+          ports:
+            - name: public
+              containerPort: 8080
+            - name: admin
+              containerPort: 8081
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: HOME
+              value: /tmp
+            - name: PORTE_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-cles
+                  key: porte
+          readinessProbe:
+            httpGet:
+              path: /sante
+              port: admin
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /sante
+              port: admin
+            periodSeconds: 30
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atelier-porte
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "diffusion.selecteurPorte" . | nindent 4 }}
+  ports:
+    - name: public
+      port: 8080
+      targetPort: public
+    - name: admin
+      port: 8081
+      targetPort: admin

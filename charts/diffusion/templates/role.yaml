@@ -1,0 +1,55 @@
+{{/*
+Ce que l'installateur peut faire dans l'espace. Qui crée un pod choisit les
+secrets et le compte qu'il monte : ce rôle est donc large en pratique, et la
+sûreté vient de ce que le service n'exécute aucun code venu d'ailleurs et ne
+pose qu'un seul modèle de pod. Il ne liste pas les secrets, n'entre dans aucun
+pod, et n'en crée pas directement.
+*/}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["services", "secrets", "persistentvolumeclaims"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atelier-diffusion
+  labels:
+    {{- include "diffusion.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atelier-diffusion
+subjects:
+  - kind: ServiceAccount
+    name: atelier-diffusion
+    namespace: {{ .Release.Namespace }}

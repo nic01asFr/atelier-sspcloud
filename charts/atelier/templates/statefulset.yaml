@@ -99,6 +99,20 @@ spec:
                 secretKeyRef:
                   name: {{ include "atelier.fullname" . }}-secrets
                   key: ATELIER_GITHUB_TOKEN
+            # Le service de diffusion (chart diffusion), s'il est installé dans
+            # le même espace ; sinon ces variables n'existent pas.
+            - name: ATELIER_DIFFUSION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-acces
+                  key: url
+                  optional: true
+            - name: ATELIER_DIFFUSION_JETON
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-diffusion-acces
+                  key: jeton
+                  optional: true
           {{- if .Values.persistence.enabled }}
           volumeMounts:
             - name: work

@@ -148,8 +148,9 @@ class Diffusion:
         page: str,
         theme: Path = THEME,
     ) -> None:
-        if min(len(jeton_atelier), len(cle_personne), len(jeton_porte)) < 32 or jeton_atelier == cle_personne:
-            raise ValueError("chaque clé fait 32 caractères au moins, et celle de la personne n'est qu'à elle")
+        # 20 : la longueur des mots de passe que tire Onyxia, trop longs pour être devinés.
+        if min(len(jeton_atelier), len(jeton_porte)) < 32 or len(cle_personne) < 20 or jeton_atelier == cle_personne:
+            raise ValueError("jetons de 32 caractères au moins, clé de 20 au moins, et celle de la personne n'est qu'à elle")
         self.installateur = installateur
         self._dossier = dossier
         self._page = page.rstrip("/")
@@ -393,6 +394,8 @@ class Diffusion:
                 return ident
             # Un numéro désigne une version et une seule, même refusée.
             raise Refus(f"la version {numero} existe déjà ici ({pages.ETATS[connue['etat']]}) : figez-en une autre")
+        if s is None and len(self.installateur.reglages.hotes.format(nom=nom).split(".")[0]) > 63:
+            raise Refus(f"nom trop long pour une adresse : {nom}")
         version = {
             "etat": "proposee", "commit": commit, "empreinte": empreinte, "manifeste": manifeste, "preparer": preparer,
             "changements": [c[:200] for c in changements], "propose_le": time.time(), "memoire_mo": MEMOIRES[0],
@@ -476,7 +479,7 @@ class Diffusion:
             return pages.entrer("Demande refusée : elle ne vient pas de cette page.", 403)
         async with requete.form(max_files=0, max_fields=2) as champs:
             cle = str(champs.get("cle") or "").strip()
-        # Pas de blocage après N essais : la clé (32 caractères au moins) ne se devine pas,
+        # Pas de blocage après N essais : la clé (20 caractères au moins) ne se devine pas,
         # et un inconnu pourrait s'en servir pour enfermer la personne dehors.
         if not _egal(cle, self._cle):
             return pages.entrer("Cette clé n'est pas la bonne.", 401)
@@ -656,6 +659,8 @@ def main() -> None:  # pragma: no cover - lancement
     from mcp_gateway.diffusion.installateur import Kubernetes, Reglages
 
     logging.basicConfig(level=logging.INFO)
+    # httpx note chaque adresse qu'il appelle, paramètres compris.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     os.umask(0o077)
     e = os.environ
     reglages = Reglages(
@@ -663,6 +668,7 @@ def main() -> None:  # pragma: no cover - lancement
         selecteur=json.loads(e["DIFFUSION_SELECTEUR"]), selecteur_porte=json.loads(e["PORTE_SELECTEUR"]),
         service_porte=e["PORTE_SERVICE"], classe_ingress=e.get("DIFFUSION_CLASSE_INGRESS", "onyxia"),
         resolveur=e.get("DIFFUSION_RESOLVEUR", "169.254.25.10/32"),
+        volume_code=e.get("DIFFUSION_TAILLE_CODE", "2Gi"), volume_donnees=e.get("DIFFUSION_TAILLE_DONNEES", "2Gi"),
     )
     diffusion = Diffusion(
         Path(e.get("DIFFUSION_DOSSIER", "/donnees")), Installateur(reglages, Kubernetes.du_pod(reglages.espace)),
