@@ -89,6 +89,22 @@ OUTILS_MEMOIRE_DU_PROJET = ("atelier_rappel", "atelier_fiche")
 # QGIS) : ces commandes prennent le projet de la conversation, n'écrivent que
 # dans `apps/<connecteur>/` et ne lisent que dans le projet.
 OUTILS_DES_APPLICATIONS = ("atelier_app_rapatrier", "atelier_app_deposer")
+# Les versions de ses applications, et leur partage hors de l'Atelier. L'agent les
+# tient de bout en bout ; ce qui engage attend le « Oui » de la personne.
+OUTILS_DU_PARTAGE = (
+    "atelier_version_figer",
+    "atelier_versions",
+    "atelier_version_servir",
+    "atelier_diffusion_proposer",
+    "atelier_diffusion_servir",
+    "atelier_diffusion_partager",
+    "atelier_diffusion_retirer",
+    "atelier_diffusion_mises_a_jour",
+    "atelier_diffusion_etat",
+    "atelier_diffusion_journal",
+    "atelier_diffusion_couper",
+    "atelier_diffusion_rouvrir",
+)
 # Signaler un défaut de l'Atelier lui-même, ou ce qui lui manque : n'écrit qu'une
 # fiche de signalement. Un défaut rencontré hors de tout projet compte autant,
 # donc un projet qu'on ne peut pas établir n'empêche pas l'appel.
@@ -100,6 +116,7 @@ OUTILS_DU_PROFIL_CODE = frozenset(
     + ("atelier_montrer", "atelier_navigateur_ouvrir", "atelier_demander_au_lanceur")
     + OUTILS_MEMOIRE_DU_PROJET
     + OUTILS_DES_APPLICATIONS
+    + OUTILS_DU_PARTAGE
     + tuple(OUTILS_SANS_PROJET)
 )
 
@@ -149,6 +166,9 @@ INSTRUCTIONS_CODE = (
     "navigateur, atelier_rappel et atelier_fiche pour retrouver les conversations "
     "passées de ton projet, atelier_app_deposer pour donner un fichier de ton projet à une "
     "application de bureau (Blender, QGIS) et atelier_app_rapatrier pour en reprendre un. "
+    "atelier_version_* fige et sert les versions d'une application, atelier_diffusion_* la partage hors de l'Atelier "
+    "(quand ces outils existent) : c'est toi qui la tiens. Mettre en service, ouvrir ou couper rend un aperçu et n'agit "
+    "qu'après le « Oui » de la personne. "
     "Si l'Atelier lui-même se comporte mal ou qu'une fonction te manque, atelier_signaler le "
     "note en un appel. "
     "Le projet est celui de ta conversation : inutile de le passer. "

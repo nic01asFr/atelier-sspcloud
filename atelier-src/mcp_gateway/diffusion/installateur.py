@@ -44,6 +44,9 @@ CODE, DONNEES = "/service", "/donnees"
 PREPARATION_MAX_S = 1800
 MARGE_DEMARRAGE_S = 180
 SAUVEGARDES_GARDEES = 10
+RELANCES_MAX = 2
+ESSAIS = 4
+ENTRE_ESSAIS_S = 2.0
 
 # Ce qu'« Internet » n'ouvre pas : les autres services de l'espace et du cluster.
 ADRESSES_INTERNES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10")
@@ -419,18 +422,24 @@ class Kubernetes:
     def du_pod(cls, espace: str) -> Kubernetes:  # pragma: no cover - dans un cluster seulement
         compte = Path("/var/run/secrets/kubernetes.io/serviceaccount")
         client = httpx.AsyncClient(
-            base_url="https://kubernetes.default.svc", verify=str(compte / "ca.crt"), timeout=20, trust_env=False
+            base_url="https://kubernetes.default.svc", verify=str(compte / "ca.crt"), timeout=10, trust_env=False
         )
         return cls(espace, client, lambda: (compte / "token").read_text(encoding="utf-8").strip())
 
     async def _demander(self, methode: str, base: str, suite: str, **k: Any) -> httpx.Response:
         entetes = {"Authorization": f"Bearer {self._jeton()}", **k.pop("headers", {})}
-        try:
-            return await self._client.request(
-                methode, f"/{base}/namespaces/{self.espace}/{suite}", headers=entetes, **k
-            )
-        except httpx.HTTPError as exc:
-            raise ErreurInstallation(f"le cluster ne répond pas ({type(exc).__name__})") from None
+        for essai in range(1, ESSAIS + 1):
+            try:
+                return await self._client.request(
+                    methode, f"/{base}/namespaces/{self.espace}/{suite}", headers=entetes, **k
+                )
+            except httpx.HTTPError as exc:
+                # Lire, appliquer et effacer se répètent sans effet de plus : une
+                # coupure passagère ne doit pas défaire une installation.
+                if essai == ESSAIS:
+                    raise ErreurInstallation(f"le cluster ne répond pas ({type(exc).__name__})") from None
+                await asyncio.sleep(ENTRE_ESSAIS_S * essai)
+        raise AssertionError("jamais atteint")
 
     @staticmethod
     def _verifier(r: httpx.Response, quoi: str) -> None:
@@ -477,11 +486,19 @@ class Kubernetes:
         if r.status_code != 404:
             self._verifier(r, f"{genre} {nom}")
 
-    async def pods(self, **etiquettes: str) -> list[str]:
+    async def _pods(self, etiquettes: dict[str, str]) -> list[dict[str, Any]]:
         choix = ",".join(f"{k}={v}" for k, v in etiquettes.items())
         r = await self._demander("GET", "api/v1", "pods", params={"labelSelector": choix})
         self._verifier(r, "pods")
-        return [p["metadata"]["name"] for p in r.json().get("items") or []]
+        return r.json().get("items") or []
+
+    async def pods(self, **etiquettes: str) -> list[str]:
+        return [p["metadata"]["name"] for p in await self._pods(etiquettes)]
+
+    async def redemarrages(self, conteneur: str, **etiquettes: str) -> int:
+        """Combien de fois ce conteneur a été relancé."""
+        etats = [e for p in await self._pods(etiquettes) for e in (p.get("status") or {}).get("containerStatuses") or []]
+        return max((int(e.get("restartCount") or 0) for e in etats if e.get("name") == conteneur), default=0)
 
     async def journal(self, pod: str, conteneur: str) -> str:
         r = await self._demander("GET", "api/v1", f"pods/{pod}/log", params={"container": conteneur, "tailLines": "40"})
@@ -617,7 +634,13 @@ class Installateur:
 
         async def prete() -> bool:
             etat = ((await self.kube.lire("Deployment", v.nom_versionne)) or {}).get("status") or {}
-            return bool(etat.get("availableReplicas"))
+            if etat.get("availableReplicas"):
+                return True
+            # Pendant ce temps, l'ancienne peut être arrêtée : inutile d'attendre
+            # tout le délai de démarrage d'un programme qui plante.
+            if await self.kube.redemarrages("application", **self._pods_de(v)) >= RELANCES_MAX:
+                raise ErreurInstallation(f"la version {v.numero} s'arrête aussitôt lancée")
+            return False
 
         try:
             await self._jusqu_a(prete, delai, f"la version {v.numero} ne répond pas après {delai:g} s")
@@ -666,6 +689,10 @@ class Installateur:
             if asyncio.get_running_loop().time() > fin:
                 raise ErreurInstallation(sinon)
             await asyncio.sleep(self.pas_s)
+
+    async def journal(self, v: Version) -> str:
+        """Les dernières lignes de l'application en service."""
+        return await self._journal(("application",), **self._pods_de(v))
 
     async def _journal(self, conteneurs: tuple[str, ...], **etiquettes: str) -> str:
         for pod in (await self.kube.pods(**etiquettes))[:1]:

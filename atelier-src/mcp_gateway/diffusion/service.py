@@ -1,14 +1,16 @@
-"""Le service de diffusion : l'Atelier propose, la personne confirme, ici seulement.
+"""Le service de diffusion : les agents proposent et entretiennent, la personne accepte dans l'Atelier.
 
 Deux adresses, comme la porte :
 
 - **interne** (8090), pour l'Atelier et les pods de préparation : déposer une
-  archive, proposer une version, lire un état, couper un partage. Le jeton de
-  l'Atelier est lisible par ses agents : il ne permet donc rien d'autre.
-- **publique** (8091), pour la personne, avec une clé que le pod de l'Atelier
-  n'a jamais. C'est la seule qui met en service et qui ouvre un accès.
+  archive, proposer une version, lire un état, et faire les gestes que la
+  personne a acceptés dans l'Atelier. C'est l'Atelier qui tient cet accord
+  (`atelier/commandes/diffusion.py`) ; le service lui fait confiance.
+- **publique** (8091), une page de secours pour la personne, avec sa clé.
 
-Fermer se fait des deux côtés, ouvrir d'un seul.
+Deux règles ne dépendent pas de l'Atelier : une version ne passe sans accord
+que si la personne l'a permis et qu'elle ne demande rien de plus que celle en
+service ; un accès public a un plafond par jour, et tout autre accès une fin.
 
 Ce que la page montre d'une version (accès demandés, commande) est relu dans
 l'archive qui sera installée, pas dans ce que l'Atelier en dit.
@@ -148,8 +150,9 @@ class Diffusion:
         page: str,
         theme: Path = THEME,
     ) -> None:
-        if min(len(jeton_atelier), len(cle_personne), len(jeton_porte)) < 32 or jeton_atelier == cle_personne:
-            raise ValueError("chaque clé fait 32 caractères au moins, et celle de la personne n'est qu'à elle")
+        # 20 : la longueur des mots de passe que tire Onyxia, trop longs pour être devinés.
+        if min(len(jeton_atelier), len(jeton_porte)) < 32 or len(cle_personne) < 20 or jeton_atelier == cle_personne:
+            raise ValueError("jetons de 32 caractères au moins, clé de 20 au moins, et celle de la personne n'est qu'à elle")
         self.installateur = installateur
         self._dossier = dossier
         self._page = page.rstrip("/")
@@ -167,7 +170,10 @@ class Diffusion:
                 Route("/archives/{empreinte}", self._deposer, methods=["PUT"]),
                 Route("/archives/{empreinte}", self._donner, methods=["GET"]),
                 Route("/propositions", self._proposer, methods=["POST"]),
+                Route("/etat", self._etats),
                 Route("/etat/{projet}/{nom}", self._etat),
+                Route("/etat/{projet}/{nom}/journal", self._journal),
+                Route("/etat/{projet}/{nom}/gestes/{geste}", self._geste_depuis_l_atelier, methods=["POST"]),
                 Route("/etat/{projet}/{nom}/fermer", self._fermer_depuis_l_atelier, methods=["POST"]),
             ]
         )
@@ -363,7 +369,31 @@ class Diffusion:
             ident = await self.proposer(brut)
         except ValueError as exc:
             return JSONResponse({"erreur": str(exc) if isinstance(exc, Refus) else "JSON attendu"}, 422)
-        return JSONResponse({"service": ident, "page": f"{self._page}/s/{ident}", "etat": "proposee"}, 201)
+        s = self.services[ident]
+        v = s["versions"][str(brut["numero"])]
+        de_plus = self._de_plus(s, v)
+        attente = ""
+        if v["etat"] in ("proposee", "gardee") and s.get("mises_a_jour") == "agents" and not de_plus:
+            try:
+                await self._installer(ident, {"numero": str(brut["numero"])})
+            except Refus as exc:
+                attente = str(exc)
+        return JSONResponse(
+            {"service": ident, "page": f"{self._page}/s/{ident}", "etat": v["etat"], "de_plus": de_plus, "attente": attente,
+             "mises_a_jour": s.get("mises_a_jour", "personne")},
+            201,
+        )
+
+    @staticmethod
+    def _de_plus(s: dict[str, Any], v: dict[str, Any]) -> list[str]:
+        """Ce que cette version demande et que la personne n'a pas encore accepté."""
+        if not s["en_service"]:
+            return ["une première mise en service"]
+        m, a = v["manifeste"], s["versions"][str(s["en_service"])]["manifeste"]
+        plus = ["un accès à Internet"] if m.get("internet") and not a.get("internet") else []
+        connus = a.get("secrets") or {}
+        # Une autre référence sous le même nom est un autre secret.
+        return plus + [f"le secret {n}" for n, ref in (m.get("secrets") or {}).items() if connus.get(n) != ref]
 
     async def proposer(self, brut: dict[str, Any]) -> str:
         projet, nom = brut.get("projet"), brut.get("nom")
@@ -389,10 +419,12 @@ class Diffusion:
         s = self.services.get(ident)
         if s is not None and str(numero) in s["versions"]:
             connue = s["versions"][str(numero)]
-            if connue["empreinte"] == empreinte and connue["etat"] == "proposee":
+            if connue["empreinte"] == empreinte and connue["etat"] in ("proposee", "gardee"):
                 return ident
             # Un numéro désigne une version et une seule, même refusée.
             raise Refus(f"la version {numero} existe déjà ici ({pages.ETATS[connue['etat']]}) : figez-en une autre")
+        if s is None and len(self.installateur.reglages.hotes.format(nom=nom).split(".")[0]) > 63:
+            raise Refus(f"nom trop long pour une adresse : {nom}")
         version = {
             "etat": "proposee", "commit": commit, "empreinte": empreinte, "manifeste": manifeste, "preparer": preparer,
             "changements": [c[:200] for c in changements], "propose_le": time.time(), "memoire_mo": MEMOIRES[0],
@@ -403,7 +435,7 @@ class Diffusion:
             s = {
                 "projet": projet, "nom": nom, "titre": manifeste["titre"] or nom, "en_service": None, "versions": {},
                 "sous_domaine": nom if nom not in pris else f"{nom[:30].rstrip('-')}-{ident[-4:]}",
-                "partage": {"ouvert": True, "public": False, "par_jour": None}, "acces": [],
+                "partage": {"ouvert": True, "public": False, "par_jour": None}, "acces": [], "mises_a_jour": "personne",
             }
         elif s["en_service"]:
             version["memoire_mo"] = s["versions"][str(s["en_service"])]["memoire_mo"]
@@ -433,15 +465,74 @@ class Diffusion:
         ident = self._celui(requete)
         if ident is None:
             return JSONResponse({"erreur": "rien de proposé pour cette création"}, 404)
+        return JSONResponse(self._resume(ident))
+
+    def _resume(self, ident: str) -> dict[str, Any]:
+        """Ce que l'Atelier peut lire d'une application : jamais une clé, ni son empreinte."""
         s = self.services[ident]
-        return JSONResponse({
+        ouverts = [a for a in s["acces"] if not a["revoque"] and a["expire_le"] > time.time()]
+        return {
+            "projet": s["projet"],
+            "nom": s["nom"],
+            "titre": s["titre"],
             "en_service": s["en_service"],
             "adresse": self._adresse(ident) if s["en_service"] else None,
             "partage": s["partage"],
-            "acces_ouverts": sum(not a["revoque"] and a["expire_le"] > time.time() for a in s["acces"]),
+            "mises_a_jour": s.get("mises_a_jour", "personne"),
+            "acces": [{k: a[k] for k in ("id", "nom", "sorte", "expire_le")} for a in ouverts],
             "page": f"{self._page}/s/{ident}",
-            "versions": {n: {k: v[k] for k in ("etat", "etape", "raison", "commit")} for n, v in s["versions"].items()},
-        })
+            "versions": {
+                n: {
+                    **{k: v[k] for k in ("etat", "etape", "raison", "commit", "resume", "tests", "changements", "memoire_mo")},
+                    "demande": {
+                        "internet": bool(v["manifeste"].get("internet")), "donnees": bool(v["manifeste"].get("donnees")),
+                        "secrets": v["manifeste"].get("secrets") or {},
+                    },
+                    "de_plus": self._de_plus(s, v),
+                }
+                for n, v in s["versions"].items()
+            },
+        }
+
+    async def _etats(self, requete: Request) -> Response:
+        """Toutes les applications d'un projet."""
+        if not self._est_l_atelier(requete):
+            return JSONResponse({"erreur": "jeton requis"}, 401)
+        projet = requete.query_params.get("projet", "")
+        return JSONResponse({"applications": [self._resume(i) for i, s in self.services.items() if s["projet"] == projet]})
+
+    async def _journal(self, requete: Request) -> Response:
+        if not self._est_l_atelier(requete):
+            return JSONResponse({"erreur": "jeton requis"}, 401)
+        ident = self._celui(requete)
+        if ident is None or not self.services[ident]["en_service"]:
+            return JSONResponse({"erreur": "aucune version en service"}, 404)
+        try:
+            texte = await self.installateur.journal(self._version(ident, self.services[ident]["en_service"]))
+        except ErreurInstallation as exc:
+            return JSONResponse({"erreur": str(exc)}, 502)
+        return JSONResponse({"version": self.services[ident]["en_service"], "journal": texte})
+
+    async def _geste_depuis_l_atelier(self, requete: Request) -> Response:
+        """Un geste que la personne a accepté dans l'Atelier.
+
+        L'Atelier tient son accord (`commandes/catalogue.py`). Ce qui reste vrai ici quoi qu'il
+        demande : un plafond pour le public, une fin pour chaque accès, une application isolée.
+        """
+        if not self._est_l_atelier(requete):
+            return JSONResponse({"erreur": "jeton requis"}, 401)
+        ident = self._celui(requete)
+        geste = self._gestes().get(requete.path_params["geste"])
+        if ident is None or geste is None:
+            return JSONResponse({"erreur": "rien de proposé pour cette création"}, 404)
+        try:
+            brut = await requete.json()
+            if not isinstance(brut, dict) or not all(isinstance(v, str) for v in brut.values()):
+                raise Refus("un objet de textes est attendu")
+            valeur = await geste(ident, brut)
+        except ValueError as exc:
+            return JSONResponse({"erreur": str(exc) if isinstance(exc, Refus) else "JSON attendu"}, 409)
+        return JSONResponse({**self._resume(ident), "valeur": valeur})
 
     async def _fermer_depuis_l_atelier(self, requete: Request) -> Response:
         if not self._est_l_atelier(requete):
@@ -476,7 +567,7 @@ class Diffusion:
             return pages.entrer("Demande refusée : elle ne vient pas de cette page.", 403)
         async with requete.form(max_files=0, max_fields=2) as champs:
             cle = str(champs.get("cle") or "").strip()
-        # Pas de blocage après N essais : la clé (32 caractères au moins) ne se devine pas,
+        # Pas de blocage après N essais : la clé (20 caractères au moins) ne se devine pas,
         # et un inconnu pourrait s'en servir pour enfermer la personne dehors.
         if not _egal(cle, self._cle):
             return pages.entrer("Cette clé n'est pas la bonne.", 401)
@@ -509,6 +600,12 @@ class Diffusion:
             ident, self.services[ident], self._signer(f"geste:{session}"), adresse=self._adresse(ident), secret_cree=secret_cree
         )
 
+    def _gestes(self) -> dict[str, Any]:
+        return {
+            "installer": self._installer, "refuser": self._refuser, "acces": self._creer_un_acces, "revoquer": self._revoquer,
+            "public": self._ouvrir_a_tous, "fermer": self._couper, "rouvrir": self._rouvrir, "mises-a-jour": self._qui_met_a_jour,
+        }
+
     async def _geste(self, requete: Request) -> Response:
         """Tout ce qui change quelque chose : session, origine et sceau du formulaire, puis le geste."""
         session, ident = self._session(requete), requete.path_params["service"]
@@ -518,11 +615,7 @@ class Diffusion:
             champs = {k: str(v) for k, v in recus.items()}
         if not self._meme_origine(requete) or not _egal(champs.pop("sceau", ""), self._signer(f"geste:{session}")):
             return pages.page("Demande refusée", '<p>Elle ne vient pas de cette page. <a href="/">Retour</a></p>', 403)
-        gestes = {
-            "installer": self._installer, "refuser": self._refuser, "acces": self._creer_un_acces, "revoquer": self._revoquer,
-            "public": self._ouvrir_a_tous, "fermer": self._couper, "rouvrir": self._rouvrir,
-        }
-        geste = gestes.get(requete.path_params["geste"])
+        geste = self._gestes().get(requete.path_params["geste"])
         if ident not in self.services or geste is None:
             return pages.page("Introuvable", '<p><a href="/">Retour</a></p>', 404)
         try:
@@ -546,8 +639,9 @@ class Diffusion:
             raise Refus("l'archive de cette version n'est plus gardée : figez-en une autre")
         if any(x["etat"] == "installation" for x in s["versions"].values()):
             raise Refus("une installation est déjà en cours")
-        if champs.get("memoire_mo") not in map(str, MEMOIRES):
-            raise Refus("mémoire : choisissez dans la liste")
+        memoire = champs.get("memoire_mo", str(v["memoire_mo"]))
+        if memoire not in map(str, MEMOIRES):
+            raise Refus(f"mémoire, en Mo : {', '.join(map(str, MEMOIRES))}")
         donnes = {k.removeprefix("secret:"): x.strip() for k, x in champs.items() if k.startswith("secret:") and x.strip()}
         actuelle = s["versions"][str(s["en_service"])]["manifeste"]["secrets"] if s["en_service"] else {}
         preparee = v["preparee"]
@@ -557,7 +651,9 @@ class Diffusion:
         jeton = secrets.token_urlsafe(32)
         if not preparee:
             self._jetons[v["empreinte"]] = jeton
-        v.update(etat="installation", etape="mise en route", raison="", memoire_mo=int(champs["memoire_mo"]))
+        v.update(etat="installation", etape="mise en route", raison="", memoire_mo=int(memoire))
+        if champs.get("mises_a_jour"):
+            await self._qui_met_a_jour(ident, champs)
         self._garder()
         self._lancer(self._mener(ident, numero, donnes, jeton, preparee))
         return None
@@ -630,7 +726,17 @@ class Diffusion:
         await self._changer()
         return None
 
+    async def _qui_met_a_jour(self, ident: str, champs: dict[str, str]) -> str | None:
+        """`agents` : une version qui ne demande rien de plus passe sans accord."""
+        if champs.get("mises_a_jour") not in ("agents", "personne"):
+            raise Refus("mises à jour : agents ou personne")
+        self.services[ident]["mises_a_jour"] = champs["mises_a_jour"]
+        self._garder()
+        return None
+
     async def _ouvrir_a_tous(self, ident: str, champs: dict[str, str]) -> str | None:
+        if not self.services[ident]["en_service"]:
+            raise Refus("mettez d'abord une version en service")
         par_jour = champs.get("par_jour", "")
         if not par_jour.isdigit() or not 0 < int(par_jour) <= 100000:
             raise Refus("demandes par jour : un nombre entre 1 et 100 000")
@@ -656,6 +762,8 @@ def main() -> None:  # pragma: no cover - lancement
     from mcp_gateway.diffusion.installateur import Kubernetes, Reglages
 
     logging.basicConfig(level=logging.INFO)
+    # httpx note chaque adresse qu'il appelle, paramètres compris.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     os.umask(0o077)
     e = os.environ
     reglages = Reglages(
@@ -663,6 +771,7 @@ def main() -> None:  # pragma: no cover - lancement
         selecteur=json.loads(e["DIFFUSION_SELECTEUR"]), selecteur_porte=json.loads(e["PORTE_SELECTEUR"]),
         service_porte=e["PORTE_SERVICE"], classe_ingress=e.get("DIFFUSION_CLASSE_INGRESS", "onyxia"),
         resolveur=e.get("DIFFUSION_RESOLVEUR", "169.254.25.10/32"),
+        volume_code=e.get("DIFFUSION_TAILLE_CODE", "2Gi"), volume_donnees=e.get("DIFFUSION_TAILLE_DONNEES", "2Gi"),
     )
     diffusion = Diffusion(
         Path(e.get("DIFFUSION_DOSSIER", "/donnees")), Installateur(reglages, Kubernetes.du_pod(reglages.espace)),

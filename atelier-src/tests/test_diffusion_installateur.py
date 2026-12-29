@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import time
 from typing import Any
 
 import httpx
@@ -49,8 +50,13 @@ class Cluster:
         self.poses: dict[tuple[str, str], dict[str, Any]] = {}  # même effacés depuis
         self.gestes: list[str] = []
         self.echouent: set[str] = set()
+        self.redemarrages = 0
+        self.delai_s = 0.05
+        self.coupures: list[type[httpx.TransportError]] = []
 
     def repondre(self, requete: httpx.Request) -> httpx.Response:
+        if self.coupures:
+            raise self.coupures.pop()("coupure", request=requete)
         assert requete.headers["authorization"] == "Bearer jeton-du-pod"
         morceaux = requete.url.path.split("/namespaces/user-essai/")[1].split("/")
         genre, nom = morceaux[0], (morceaux[1] if len(morceaux) > 1 else "")
@@ -62,7 +68,7 @@ class Cluster:
             attendu = ("jobs", choix["job-name"]) if "job-name" in choix else (
                 "deployments", f"{SERVICE}-v{choix['atelier-diffusion/version']}"
             )
-            return httpx.Response(200, json={"items": [{"metadata": {"name": "un-pod"}}] if attendu in self.objets else []})
+            return httpx.Response(200, json={"items": [self.pod()] if attendu in self.objets else []})
         if requete.method == "PATCH":
             assert requete.headers["content-type"] == "application/apply-patch+yaml"
             objet = json.loads(requete.content)
@@ -81,6 +87,10 @@ class Cluster:
             return httpx.Response(200, json={})
         return httpx.Response(200, json=self.objets[cle])
 
+    def pod(self) -> dict[str, Any]:
+        etats = [{"name": "relais", "restartCount": 9}, {"name": "application", "restartCount": self.redemarrages}]
+        return {"metadata": {"name": "un-pod"}, "status": {"containerStatuses": etats}}
+
     def noms(self, genre: str) -> list[str]:
         return sorted(n for g, n in self.objets if g == genre)
 
@@ -92,7 +102,7 @@ class Cluster:
             client = httpx.AsyncClient(transport=httpx.MockTransport(self.repondre), base_url="https://k8s")
             async with client:
                 kube = Kubernetes("user-essai", client, lambda: "jeton-du-pod")
-                await geste(Installateur(REGLAGES, kube, pas_s=0.001, delai_demarrage_s=0.05))
+                await geste(Installateur(REGLAGES, kube, pas_s=0.001, delai_demarrage_s=self.delai_s))
 
         asyncio.run(tout())
 
@@ -230,6 +240,29 @@ def test_une_version_qui_ne_demarre_pas_laisse_la_precedente(cluster: Cluster, d
     assert cluster.noms("deployments") == [f"{SERVICE}-v1"]
     assert cluster.objets[("services", SERVICE)]["spec"]["selector"]["atelier-diffusion/version"] == "1"
     assert (f"+jobs/{SERVICE}-v2-restauration" in cluster.gestes) is donnees
+
+
+def test_une_version_qui_plante_en_boucle_n_attend_pas_tout_le_delai(cluster: Cluster) -> None:
+    v1 = version(donnees=True)
+    cluster.installer(v1)
+    cluster.echouent.add(f"{SERVICE}-v2")
+    cluster.redemarrages = 2
+    cluster.delai_s = 30
+    debut = time.monotonic()
+    with pytest.raises(ErreurInstallation, match="s'arrête aussitôt lancée(?s:.*)la cause dans le journal"):
+        cluster.installer(version(2, donnees=True), precedente=v1)
+    assert time.monotonic() - debut < 5
+
+
+def test_une_coupure_passagere_ne_fait_pas_echouer_l_installation(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mcp_gateway.diffusion.installateur.ENTRE_ESSAIS_S", 0.001)
+    cluster.coupures = [httpx.ConnectTimeout, httpx.ReadTimeout]
+    cluster.installer(version())
+    assert cluster.noms("deployments") == [f"{SERVICE}-v1"]
+    # Une vraie panne se dit, sans attendre sans fin.
+    cluster.coupures = [httpx.ConnectTimeout] * 1000
+    with pytest.raises(ErreurInstallation, match="le cluster ne répond pas"):
+        cluster.installer(version(2))
 
 
 def test_une_preparation_ratee_ne_coupe_rien(cluster: Cluster) -> None:

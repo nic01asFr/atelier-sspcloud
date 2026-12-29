@@ -1,0 +1,58 @@
+# Valeurs du chart diffusion (docs/vision/diffusion.md). Deux pods :
+#
+# - la porte reçoit les visiteurs et n'a aucun droit dans le cluster ;
+# - le service de diffusion installe ce que la personne confirme sur sa page.
+#   C'est le seul à avoir un rôle Kubernetes, limité à cet espace.
+
+image:
+  repository: ghcr.io/nic01asfr/atelier
+  # Sert aussi de base aux applications partagées. `latest` change sous elles
+  # à leur prochain redémarrage : pour une base fixe, donner l'étiquette d'un
+  # commit (chaque image publiée en a une).
+  tag: latest
+  pullPolicy: Always
+
+ingress:
+  # La page où la personne confirme. Injecté par Onyxia.
+  hostname: ""
+  ingressClassName: onyxia
+
+# L'adresse publique d'une application : `{nom}` est remplacé par le nom de la
+# création. Le reste doit être propre à la diffusion, sans quoi une création
+# nommée « atelier » prendrait l'adresse de l'Atelier.
+applications:
+  hostname: ""
+  # Volume de chaque version gardée (code et dépendances), et des données.
+  tailleCode: 2Gi
+  tailleDonnees: 2Gi
+
+securite:
+  # La clé de la page de secours : 20 caractères au moins. Vide, elle est tirée au sort.
+  # L'Atelier et ses agents ne doivent jamais l'avoir.
+  cle: ""
+
+reseau:
+  # Les contrôleurs d'ingress du cluster : seuls à atteindre la porte et la page.
+  from:
+    - ipBlock:
+        cidr: 10.233.103.0/32
+    - ipBlock:
+        cidr: 10.233.111.0/32
+    - ipBlock:
+        cidr: 10.233.116.0/32
+    - ipBlock:
+        cidr: 10.233.108.0/32
+  # Le résolveur de noms du cluster.
+  resolveur: 169.254.25.10/32
+  # Les pods de l'Atelier, seuls avec les préparations à joindre l'adresse interne.
+  atelier:
+    app.kubernetes.io/name: atelier
+
+persistence:
+  size: 2Gi
+
+userPreferences:
+  language: fr
+
+global:
+  suspend: false

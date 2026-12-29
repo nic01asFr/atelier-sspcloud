@@ -1,9 +1,10 @@
 # Mettre une création à disposition : la diffusion
 
 > **État au 29/12/2026.** La porte est écrite et testée (`atelier-src/mcp_gateway/diffusion/porte.py`), et éprouvée sur
-> SSPCloud devant une application factice, supprimée depuis. Les versions figées sont écrites dans l'Atelier. Le service de
-> diffusion (`diffusion/service.py`, `installateur.py`, `pages.py`) est écrit et testé devant un faux cluster : il n'a encore
-> rien installé pour de vrai. L'Atelier sait proposer une version (`commandes/diffusion.py`). Restent le chart et le rôle.
+> SSPCloud devant une application factice. Les versions figées sont écrites dans l'Atelier. Le service de diffusion
+> (`diffusion/service.py`, `installateur.py`, `pages.py`) est installé sur SSPCloud par le chart `diffusion` et y a mis une
+> première application en service. Les agents tiennent l'application de bout en bout (`commandes/diffusion.py`) ; la personne
+> accepte dans la conversation ou dans l'onglet « Partage » du panneau.
 
 On crée dans l'Atelier, puis on choisit qui s'en sert : soi, des personnes invitées, des programmes, tout le monde. Cette
 note dit comment le faire sans exposer l'Atelier. Elle précise [`atelier-hebergement.md`](../atelier-hebergement.md) §3 et §6.
@@ -20,18 +21,42 @@ l'Atelier, une application a le même utilisateur Unix que les agents : elle peu
 visiteur, programme ──> PORTE ──> application isolée
                           ▲
                           │ registre (empreintes seulement)
-Atelier ── propose ──> DIFFUSION <── la personne confirme
+Atelier ── gestes ──> DIFFUSION
+   ▲
+   └── les agents tiennent l'application, la personne accepte ce qui engage
 ```
 
 | Pièce | Ce qu'elle fait | Ce qu'elle ne peut pas faire |
 |---|---|---|
 | **Porte** | reçoit tout le trafic, vérifie l'accès, compte, limite, note l'usage | rien créer dans le cluster ; joindre autre chose que les applications partagées |
 | **Application isolée** | sert une version figée, avec ses données et ses seuls secrets | joindre l'Atelier, un autre service, Kubernetes ; voir une clé ou une session |
-| **Diffusion** | la page où la personne ouvre un partage ; installe l'application, tient le registre | exécuter du code d'agent ; installer autre chose que le modèle de pod prévu |
-| **Atelier** | propose une ouverture, montre l'état et l'usage, révoque, coupe | ouvrir |
+| **Diffusion** | installe l'application, tient le registre, juge si une mise à jour peut passer sans accord | exécuter du code d'agent ; installer autre chose que le modèle de pod prévu |
+| **Atelier** | propose, demande l'accord de la personne, transmet le geste, montre l'état | créer quoi que ce soit dans l'espace |
 
-**Fermer se fait de partout, ouvrir à un seul endroit.** La confirmation n'est pas dans l'Atelier parce qu'un agent, qui
-partage son utilisateur Unix, pourrait l'imiter. La page de diffusion a sa propre clé, que le pod de l'Atelier n'a jamais.
+## Qui tient l'application, qui accepte
+
+**L'agent tient l'application, la personne répond « Oui ».** Elle n'a ni clé à coller, ni page à ouvrir, ni ligne de commande.
+C'est son choix du 29/12/2026 : une première conception mettait la confirmation sur une page à part, avec une clé que l'Atelier
+n'avait pas. C'était plus étanche, et impraticable au quotidien.
+
+| Geste | Accord |
+|---|---|
+| Proposer une version, lire l'état et le journal, retirer un accès | aucun |
+| Première mise en service ; ouvrir à une personne, à un programme, à tous ; rouvrir ; couper | toujours |
+| Mettre à jour ou revenir à une version gardée | aucun, si la personne l'a permis et que la version ne demande **rien de plus** |
+
+« Rien de plus » : ni Internet s'il était fermé, ni secret nouveau, ni autre valeur sous le même nom. C'est le service de
+diffusion qui en juge, sur l'archive, pas l'agent. Reprendre la main sur les mises à jour se fait sans accord ; la rendre, avec.
+
+L'accord est celui de l'Atelier : un clic sur la carte ou dans l'onglet « Partage », ou un « oui » écrit dans la conversation. Il
+doit être **vu** par l'Atelier : un porteur de la clé, ou une conversation ouverte ailleurs (VS Code), ne se confirme pas à
+lui-même. Un client distant comme claude.ai s'est fait accepter par la personne, et répond de l'avoir consultée.
+
+**Ce que cela ne protège pas.** Dans le pod, les agents ont l'utilisateur Unix de l'Atelier. Un agent hostile, qui chercherait la
+clé du propriétaire ou le jeton de diffusion hors de ce qu'on lui donne, les trouverait. Ce qui tient malgré tout : un plafond
+pour tout accès public, une fin pour tous les autres, une application isolée du reste, un journal, et un geste qui coupe tout.
+
+La page de diffusion, avec sa clé, reste une **issue de secours** quand l'Atelier est arrêté.
 
 ## Qui entre, et comment
 
@@ -88,16 +113,15 @@ quelques champs varient, pas d'adresse publique autre que sa page.
 
 ### Ce qu'il fait, dans l'ordre
 
-1. L'Atelier dépose une archive du commit figé et la propose. Son jeton est lisible par ses agents : il permet de déposer,
-   proposer, lire l'état et **couper**, rien d'autre.
-2. La page montre à la personne ce que la version demande, relu **dans l'archive**, à part de ce que l'Atelier déclare
-   (résumé, tests). La page a sa propre clé, que le pod de l'Atelier n'a pas. Les secrets se saisissent là et ne reviennent
-   jamais à l'écran, ni dans l'état gardé, ni vers l'Atelier.
+1. L'Atelier dépose une archive du commit figé et la propose.
+2. Le service relit **dans l'archive** ce que la version demande, et c'est cela que la carte montre à la personne. Les secrets
+   viennent de ceux rangés dans l'Atelier pour les applications (Réglages) ; leur valeur ne revient ni à l'écran, ni dans
+   l'état gardé, ni vers un agent.
 3. Un pod de **préparation** (Internet, aucun secret) reprend l'archive avec un jeton d'une seule lecture et vérifie son
    empreinte. Un pod d'**application** (ses secrets, réseau fermé sauf demande acceptée, code en lecture seule) prend la suite.
 4. Sans données, la nouvelle version est prête avant que l'ancienne parte. Avec des données, l'ancienne s'arrête, les données
    sont sauvegardées, puis la nouvelle démarre. Dans les deux cas, un échec remet la précédente, avec ses données et ses
-   secrets, et sa raison se lit sur la page.
+   secrets, et sa raison se lit.
 5. Mise en service ne veut pas dire ouverte : personne n'entre tant que la personne n'a pas créé un accès ou ouvert à tous.
 
 Les deux versions précédentes sont gardées, prêtes à reprendre. Y revenir ne ramène pas les données en arrière.
@@ -105,6 +129,21 @@ Les deux versions précédentes sont gardées, prêtes à reprendre. Y revenir n
 **Limites connues.** Les données ne sont remises dans leur état d'avant qu'en cas d'échec de la bascule, pas quand la personne
 revient plus tard à une version ; la sauvegarde existe, le geste pour la reprendre n'est pas écrit. Rien n'efface encore un service entier
 (volumes compris).
+
+### L'installer
+
+Un chart à part, [`charts/diffusion`](../../charts/diffusion/values.yaml), un par espace, à côté de l'Atelier. Il pose la porte,
+le service de diffusion, son rôle et leurs règles réseau. Ses notes donnent la page de secours et sa clé. L'Atelier le trouve de lui-même
+à son redémarrage suivant : le chart pose un Secret `atelier-diffusion-acces`, le seul que lit le pod de l'Atelier.
+
+- **Adresses** : `pub-<création>`, avec un mot propre à la diffusion ; sans lui, une création nommée « atelier » prendrait
+  l'adresse de l'Atelier.
+- **Rôle** : créer, modifier et effacer déploiements, tâches, services, volumes, adresses, règles réseau et secrets de
+  l'espace. Il ne liste pas les secrets, ne crée pas de pod directement et n'entre dans aucun.
+- **Le supprimer** ferme la porte : les applications tournent encore, plus personne n'y entre. Son volume reste.
+
+`scripts/essai-diffusion/essai.py` rejoue tout le parcours sur un cluster jetable à chaque changement : droits, réseau fermé,
+version ratée, données gardées, retour en arrière, redémarrage.
 
 ## Ce que SSPCloud demande
 
@@ -126,7 +165,7 @@ modifie ce qui est en service : il en propose une version suivante.
 |---|---|---|
 | Fabriquer | agents | ils travaillent et essaient sur les fichiers du projet, comme aujourd'hui |
 | Figer | agent | le commit est copié à part, préparé et testé **dans la copie** ; elle reçoit un numéro et ne change plus |
-| Mettre en service | la personne | elle voit les changements et les accès demandés, et confirme |
+| Mettre en service | agent, avec l'accord de la personne | elle voit les changements et les accès demandés, et dit « Oui » ; ensuite, une version qui ne demande rien de plus passe seule |
 | Basculer | installateur | la version démarre, passe un essai réel, puis reçoit les nouvelles connexions |
 | Surveiller | gardien | pannes, erreurs, usage, sauvegarde |
 | Réparer | agent du projet | sur une branche : reproduire, ajouter un test, proposer la version suivante |
@@ -156,9 +195,9 @@ puis mis en service. Sans cette séparation, le code en service n'est plus celui
 
 ### Qui valide
 
-La personne valide chaque mise en service. L'agent qui répare lit des journaux où un visiteur a pu écrire : il ne publie donc
-jamais seul. Plus tard, service par service, elle pourra laisser passer les corrections dont les tests réussissent et qui ne
-demandent aucun nouvel accès.
+La personne accepte la première mise en service et tout ce qui ouvre. Ensuite, application par application, elle laisse passer ou
+non les versions qui ne demandent rien de plus ; ses agents, par défaut. Un agent qui lit le journal d'une application y trouve
+des textes qu'un visiteur a pu écrire : une application ouverte à tous mérite de garder l'accord à chaque version.
 
 L'Assistant du projet répond de l'état du service et peut proposer une version.
 
@@ -168,11 +207,10 @@ L'Assistant du projet répond de l'état du service et peut proposer une version
    (CORS) avec une clé n'est pas prévu.
 2. **Versions**, dans l'Atelier : écrit (`apps/versions.py`). Figer une création, la mettre en service, y revenir ; le
    brouillon reste ouvert à côté. Usage : [`atelier-applications.md`](../atelier-applications.md).
-3. **Diffusion** : la page de confirmation, le modèle de pod et la bascule sont écrits et testés. Restent le chart et le rôle
-   (`charts/**`, zone protégée : relu par la personne), et le pod d'essai.
+3. **Diffusion** : le modèle de pod, la bascule et le chart sont écrits, testés et installés sur SSPCloud. Reste le pod d'essai.
 4. **Surveiller et réparer** : un contrôle des gardiens par service, qui demande une réparation au projet. Zone protégée.
-5. **Diffusion vue de l'Atelier** : proposer, lire l'état et couper sont écrits, pour les agents. Reste l'écran : la diffusion
-   sur la fiche d'une création, avec son usage.
+5. **Diffusion vue de l'Atelier** : écrit. Les agents tiennent l'application, la personne accepte sur la carte ou dans l'onglet
+   « Partage ». Reste l'usage (combien de demandes, par qui) à montrer.
 6. **Premiers services réels** : une petite application, puis un service qui demande un modèle, avec son guichet. Les
    services déjà en ligne suivent un par un, leur code enregistré d'abord dans leur dépôt.
 7. **Pages seules** : servies figées par la même porte, sans pod.

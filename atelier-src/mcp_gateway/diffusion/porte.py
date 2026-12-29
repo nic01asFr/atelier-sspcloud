@@ -645,6 +645,8 @@ def main() -> None:  # pragma: no cover - lancement
     import uvicorn
 
     logging.basicConfig(level=logging.INFO)
+    # httpx note chaque adresse qu'il appelle, paramètres compris.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     os.umask(0o077)
     porte = Porte(Path(os.environ.get("PORTE_DOSSIER", "/donnees")), jeton_admin=os.environ["PORTE_ADMIN"])
     # Le journal d'accès d'uvicorn écrirait les paramètres des adresses : la porte tient le sien.

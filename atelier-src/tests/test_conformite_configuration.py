@@ -114,7 +114,10 @@ def commandes_du_catalogue() -> VueCatalogue:
 
     with tempfile.TemporaryDirectory(prefix="conformite-", ignore_cleanup_errors=True) as dossier:
         with _environnement_jetable(dossier):
-            reglages = AtelierSettings(work_dir=Path(dossier) / "work")
+            # Les commandes de partage ne s'inscrivent que là où un service de diffusion est installé.
+            reglages = AtelierSettings(
+                work_dir=Path(dossier) / "work", diffusion_url="http://diffusion.invalid", diffusion_jeton="essai"
+            )
             reglages.relais_llm_port = _port_sans_personne()
             with TestClient(build_app(settings=reglages, use_fake=True), base_url="https://testserver") as client:
                 catalogue = client.app.state.commandes
@@ -279,11 +282,17 @@ def test_aucune_commande_reservee_dans_le_profil_code() -> None:
 def test_aucune_commande_engageante_dans_le_profil_code_sans_le_dire() -> None:
     """Un agent code qui reçoit une engageante doit pouvoir la lire dans le catalogue : on liste, on ne devine pas."""
     classes = commandes_du_catalogue().classes
-    engageantes = sorted(n for n in profils.OUTILS_DU_PROFIL_CODE if classes.get(n) == "engageante")
-    assert engageantes == [], (
-        f"le profil code contient des engageantes {engageantes} : le noter dans INSTRUCTIONS_CODE "
-        "(elles rendent un aperçu et n'agissent pas)."
-    )
+    engageantes = {n for n in profils.OUTILS_DU_PROFIL_CODE if classes.get(n) == "engageante"}
+    # L'agent tient ses applications ; ce qui engage attend le « Oui » de la personne (docs/vision/diffusion.md).
+    assert engageantes == {
+        "atelier_version_servir",
+        "atelier_diffusion_servir",
+        "atelier_diffusion_partager",
+        "atelier_diffusion_mises_a_jour",
+        "atelier_diffusion_couper",
+        "atelier_diffusion_rouvrir",
+    }, f"le profil code contient des engageantes {sorted(engageantes)} : le noter ici et dans INSTRUCTIONS_CODE."
+    assert "rend un aperçu et n'agit qu'après le « Oui »" in profils.INSTRUCTIONS_CODE
 
 
 #: Les gestes que la consigne de l'Assistant dit « réservés » (`texte_des_consignes`), avec la commande qui les porte.

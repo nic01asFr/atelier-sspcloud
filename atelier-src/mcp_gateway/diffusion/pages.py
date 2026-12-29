@@ -98,7 +98,8 @@ def entrer(erreur: str = "", code: int = 200) -> Response:
         f'{alerte}<form method="post" action="/entrer"><label>Votre clé de diffusion'
         '<input type="password" name="cle" autocomplete="current-password" required autofocus></label>'
         '<button class="principal" type="submit">Entrer</button></form>'
-        '<p class="leger">L\'Atelier et ses agents n\'ont jamais cette clé, et ne vous la demanderont pas.</p>',
+        '<p class="leger">Vous n\'avez pas besoin de cette page au quotidien : tout se fait dans l\'Atelier, onglet « Partage » du '
+        "panneau. Elle sert de secours. La clé est dans Onyxia, « Mes services », sur la carte de la diffusion.</p>",
         code,
     )
 
@@ -189,7 +190,7 @@ def _partage(ident: str, s: dict[str, Any], sceau: str) -> str:
                 f"<li>{e(a['nom'])}, {genre}, jusqu'au {_date(a['expire_le'])} "
                 + _bouton(f"/s/{ident}/revoquer", sceau, "Révoquer", acces=a["id"]) + "</li>"
             )
-    ouvert = p["ouvert"]
+    ouvert, par_les_agents = p["ouvert"], s.get("mises_a_jour") == "agents"
     return (
         "<h2>Qui peut l'ouvrir</h2>"
         + (f"<ul>{''.join(lignes)}</ul>" if lignes else "<p>Personne pour l'instant, sauf si vous l'ouvrez à tous.</p>")
@@ -208,6 +209,17 @@ def _partage(ident: str, s: dict[str, Any], sceau: str) -> str:
             "Toute personne qui a l'adresse peut l'ouvrir</label>"
             f'<label>Demandes par jour, au plus<input type="number" name="par_jour" min="1" max="100000" value="{p["par_jour"] or 1000}" required></label>'
             '<button type="submit">Enregistrer</button>',
+        )
+        + "<h2>Mises à jour</h2><p>"
+        + (
+            "Vos agents la mettent à jour sans vous redemander, sauf si une version demande plus."
+            if par_les_agents
+            else "Chaque version attend votre accord."
+        )
+        + "</p>"
+        + _bouton(
+            f"/s/{ident}/mises-a-jour", sceau, "Me demander à chaque fois" if par_les_agents else "Laisser faire les agents",
+            mises_a_jour="personne" if par_les_agents else "agents",
         )
         + "<h2>Tout couper</h2>"
         + ("" if ouvert else '<p class="avis">Coupé : personne n\'entre, même avec une clé.</p>')
