@@ -275,6 +275,11 @@ def bloc_contexte(
         "- `atelier_montrer(nom)` l'ouvre dans le panneau de la personne ;"
         " `atelier_navigateur_ouvrir(chemin=\"<nom>/\")` dans ton navigateur. Sans MCP,"
         " `~/work/bin/atelier-app`.",
+        "- **Partager une application hors de l'Atelier** (si `atelier_diffusion_proposer`"
+        " existe) : c'est toi qui la tiens. Fige une version (`atelier_version_figer`),"
+        " propose-la, et suis ce que la réponse demande ; mises à jour, invitations, retour"
+        " en arrière et journal passent aussi par `atelier_diffusion_*`. La personne n'a qu'à"
+        " dire « Oui » sur la carte : ne lui demande ni clé, ni commande, ni page à ouvrir.",
         "",
         "### Le web",
         "",

@@ -13,8 +13,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
-- **Partager une création hors de l'Atelier** : un agent fige une version et la propose ; la personne la met en service et
-  choisit qui l'ouvre, sur une page dont l'Atelier n'a pas la clé. Chaque application tourne dans son propre
+- **Partager une création hors de l'Atelier** : vos agents la tiennent (versions, mises à jour, invitations, retour en
+  arrière, journal), et vous répondez « Oui » dans la conversation ou dans le nouvel onglet « Partage » du panneau. Une mise à
+  jour qui ne demande rien de plus passe seule, si vous le permettez. Chaque application tourne dans son propre
   pod, sans accès aux autres services. S'installe à part, par le chart `diffusion` ([`docs/vision/diffusion.md`](docs/vision/diffusion.md)).
 - **Le connecteur dit la vérité d'un message envoyé en plein travail** : il annonçait « Tour lancé » alors que le message
   avait rejoint le tour en cours, puis perdait la vue de ce tour. Il répond maintenant « en file », garde la vue, et

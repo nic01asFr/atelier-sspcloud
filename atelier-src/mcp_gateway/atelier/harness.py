@@ -843,6 +843,8 @@ class ClaudeHarness(Harness):
         # Le jeton GitHub vit dans un fichier que git lit à chaque usage (voir `git_repos.poser_credential_helper`). La variable du chart n'a servi qu'à le poser
         # au premier démarrage : elle vieillit sans qu'on la renouvelle, et un agent qui la lit pousse avec un jeton périmé.
         env.pop("ATELIER_GITHUB_TOKEN", None)
+        # Un agent partage par les commandes `atelier_diffusion_*`, qui attendent l'accord de la personne ; pas avec ce jeton.
+        env.pop("ATELIER_DIFFUSION_JETON", None)
         try:
             from mcp_gateway.atelier import git_repos
 

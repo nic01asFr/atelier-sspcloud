@@ -51,6 +51,10 @@ OUTILS_CODE = {
     # Les fichiers de son projet, entre lui et Blender ou QGIS.
     "atelier_app_rapatrier",
     "atelier_app_deposer",
+    # Les versions de ses applications (leur partage n'est annoncé que là où il est installé).
+    "atelier_version_figer",
+    "atelier_versions",
+    "atelier_version_servir",
     # Signaler un défaut de l'Atelier lui-même.
     "atelier_signaler",
 }

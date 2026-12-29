@@ -81,6 +81,9 @@ class Effet:
     # Les arguments de l'inverse ; None quand il n'y a rien à annuler (la
     # commande n'a rien changé, ou son inverse n'existe pas).
     inverse_arguments: dict[str, Any] | None = None
+    # Ce que la personne doit copier (`{libelle, valeur}`) : la carte le lui montre,
+    # un modèle ne le reçoit pas, le journal non plus.
+    a_copier: dict[str, str] | None = None
 
 
 Executeur = Callable[["Contexte", dict[str, Any]], Union[Effet, Awaitable[Effet]]]
@@ -107,6 +110,10 @@ class Commande:
     # Les arguments tels que le journal les garde (le journal se relit par un
     # modèle, `atelier_journal`) : retirer ce qu'il ne doit pas revoir.
     arguments_au_journal: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # Vrai : le « oui » doit être vu par l'Atelier (un clic, ou un message de la
+    # personne dans la conversation). Un porteur de la clé, ou une conversation
+    # ouverte ailleurs, ne confirme pas pour elle.
+    accord_vu: bool = False
 
     def __post_init__(self) -> None:
         if self.classe not in CLASSES:

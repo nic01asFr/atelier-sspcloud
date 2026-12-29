@@ -494,6 +494,18 @@ class Catalogue:
                 return ""
             return _SANS_ACCORD.get(trouve.reponse, _SANS_REPONSE)
 
+    def _voit_la_personne(self, ctx: Contexte) -> bool:
+        """L'Atelier peut-il constater lui-même l'accord ? Un client distant, lui, s'est fait accepter par la personne."""
+        if ctx.est_la_personne or ctx.acteur == "client-distant":
+            return True
+        store = getattr(self.outils, "store", None)
+        return (
+            getattr(self, "messages_humains", None) is not None
+            and store is not None
+            and ctx.acteur.startswith("conversation:")
+            and store.get(ctx.acteur[len("conversation:"):]) is not None
+        )
+
     def _raison_du_refus_du_jeton(
         self, jeton: str, nom: str, arguments: dict[str, Any], ctx: Contexte
     ) -> str:
@@ -598,6 +610,7 @@ class Catalogue:
             "voir": {"libelle": "Voir", "lien": effet.voir} if effet.voir else None,
             "annuler": annuler,
             "preuve": effet.preuve,
+            **({"copier": effet.a_copier} if effet.a_copier and ctx.est_la_personne else {}),
             "action": identifiant,
             "par": ctx.acteur,
             "quand": maintenant(),
@@ -652,6 +665,11 @@ class Catalogue:
         if classe == ENGAGEANTE and not ctx.confirme:
             if confirmation:
                 sans_accord = self._accord_manquant(str(confirmation), ctx)
+                if not sans_accord and commande.accord_vu and not self._voit_la_personne(ctx):
+                    sans_accord = (
+                        "ce geste demande un « oui » que l'Atelier voie, et cette conversation est ouverte ailleurs. "
+                        "La personne le donne dans l'Atelier, onglet « Partage » du panneau. Rien n'a été fait."
+                    )
                 if sans_accord:
                     return refuser(sans_accord)
                 if self._consommer_jeton(str(confirmation), nom, arguments, ctx) is None:

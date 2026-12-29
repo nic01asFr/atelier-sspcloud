@@ -4445,6 +4445,163 @@ details[open] > summary > .equipe-pli {
   cursor: pointer;
 }
 
+/* L'onglet « Partage » : les applications du projet ouvertes hors de l'Atelier. */
+.partage-liste,
+.partage-acces {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partage-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.partage-app {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  padding: var(--esp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.partage p,
+.partage h3,
+.partage h4 {
+  margin: 0;
+}
+
+.partage h4 {
+  font-size: 0.875rem;
+}
+
+.partage-nom {
+  font-size: 1.05rem;
+}
+
+.partage-partie {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+}
+
+.partage-partie[hidden],
+.partage-champ[hidden] {
+  display: none;
+}
+
+.partage-etat {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.partage-note {
+  color: var(--muted);
+}
+
+.partage-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.partage-gestes .panneau-btn {
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--line);
+}
+
+.partage a.panneau-btn {
+  text-decoration: none;
+}
+
+.partage-attente {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.partage-plus {
+  font-weight: 600;
+}
+
+.partage-acces li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--cible);
+  padding: var(--esp-1) 0;
+  border-top: 1px solid var(--line);
+}
+
+.partage-acces-dit {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.partage-ouvrir-tete,
+.partage-bascule {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: var(--cible);
+  cursor: pointer;
+}
+
+.partage-bascule input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.partage-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  padding: var(--esp-2) 0;
+}
+
+.partage-champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  width: 100%;
+  max-width: 24rem;
+}
+
+.partage-champ input,
+.partage-champ select {
+  min-height: var(--cible);
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.partage .danger {
+  color: var(--danger);
+}
+
+.partage-valeur {
+  user-select: all;
+}
+
 /* Au téléphone : une feuille plein écran, par-dessus le fil. « Replier »
    y ramène ; la conversation reste en dessous, intacte. */
 @media (max-width: 720px) {
