@@ -1,0 +1,276 @@
+"""Le serveur qui tient l'échange voix/1 : `GET /sante` et `WS /echange`.
+
+Il ne connaît ni moteurs ni agent : une fabrique lui rend une séance, à qui il remet le son et les messages.
+Il vérifie qui appelle, n'admet qu'un échange à la fois, le borne dans le temps et ferme toujours la séance.
+
+Les journaux ne portent ni son ni texte : d'une exception, seulement son type et l'endroit.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import logging
+import traceback
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any, Protocol
+
+from fastapi import FastAPI, WebSocket
+from starlette.websockets import WebSocketDisconnect
+
+from atelier_voix import __version__, contrat
+from atelier_voix.place import Place
+
+journal = logging.getLogger("atelier_voix.serveur")
+
+DELAI_OUVERTURE_S = 10.0
+DELAI_FERMETURE_S = 10.0
+# À quel rythme on regarde si la durée de l'échange est atteinte.
+PAS_VEILLE_S = 1.0
+
+FERME_NORMAL = 1000
+FERME_ERREUR_INTERNE = 1011
+FERME_MESSAGE_REFUSE = 4400
+FERME_NON_AUTHENTIFIE = 4401
+FERME_SANS_ACCES = 4403
+FERME_OCCUPE = 4409
+
+
+class Sortie(Protocol):
+    """Ce que la séance envoie au client. Après la fin de l'échange, les envois sont ignorés."""
+
+    async def message(self, type: str, **champs: Any) -> None: ...
+
+    async def son(self, generation: int, pcm: bytes) -> None: ...
+
+
+class Seance(Protocol):
+    """Un échange. `recevoir_son` et `recevoir` rendent vite : rien d'autre n'est lu pendant ce temps."""
+
+    async def recevoir_son(self, pcm: bytes) -> None:
+        """Des échantillons entiers, à 16 kHz."""
+        ...
+
+    async def recevoir(self, message: contrat.Message) -> None:
+        """« couper », « fin_de_parole » ou « joue » : l'ouverture et la fermeture restent au serveur."""
+        ...
+
+    async def fermer(self) -> None:
+        """Appelée une fois, quoi qu'il arrive."""
+        ...
+
+
+# Appelée dans la boucle asyncio, une fois la place prise : la séance peut y lancer ses tâches.
+# L'accès est vide en dictée.
+Fabrique = Callable[[contrat.Ouvrir, str, Sortie], Seance]
+
+
+def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
+    """L'application. `app.state.place` est la place unique."""
+    if not jeton:
+        raise ValueError("le jeton du service est vide")
+    app = FastAPI(title="Service voix", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    place = app.state.place = Place()
+
+    @app.get("/sante")
+    async def sante() -> dict[str, Any]:
+        return {"contrat": contrat.VERSION, "occupee": place.occupee}
+
+    @app.websocket("/echange")
+    async def echange(websocket: WebSocket) -> None:
+        if not _jeton_valide(websocket.headers.get("authorization"), jeton):
+            await websocket.close(FERME_NON_AUTHENTIFIE)
+            return
+        await websocket.accept()
+        sortie = _SortieWebSocket(websocket)
+
+        try:
+            ouverture = await asyncio.wait_for(_attendre_ouvrir(websocket), DELAI_OUVERTURE_S)
+        except WebSocketDisconnect:
+            return
+        except TimeoutError:
+            await sortie.refuser(FERME_MESSAGE_REFUSE, "ouverture_attendue", "L'ouverture n'est pas arrivée à temps.")
+            return
+        except contrat.Refus as refus:
+            await sortie.refuser(FERME_MESSAGE_REFUSE, refus.code, refus.phrase)
+            return
+
+        acces = ""
+        if ouverture.mode == "conversation":
+            acces = websocket.headers.get("x-atelier-acces", "").strip()
+            if not acces:
+                await sortie.refuser(FERME_SANS_ACCES, "acces_manquant", "La conversation n'est pas accessible.")
+                return
+
+        if not place.prendre():
+            await sortie.refuser(FERME_OCCUPE, "occupe", "La voix est déjà utilisée ailleurs")
+            return
+
+        seance: Seance | None = None
+        code = FERME_NORMAL
+        try:
+            seance = fabrique(ouverture, acces, sortie)
+            if not await _tenir(websocket, seance, place):
+                await sortie.message(
+                    "erreur", code="duree_depassee", phrase="L'échange a atteint sa durée maximale."
+                )
+        except contrat.Refus as refus:
+            code = FERME_MESSAGE_REFUSE
+            await sortie.message("erreur", code=refus.code, phrase=refus.phrase)
+        except Exception as exc:
+            _noter_echec("l'échange", exc)
+            code = FERME_ERREUR_INTERNE
+            await sortie.message("erreur", code="interne", phrase="La voix a rencontré une erreur.")
+        finally:
+            # La place est rendue avant que le client n'apprenne la fermeture : il peut revenir aussitôt.
+            await _clore(seance, place)
+            await sortie.fermer(code)
+
+    return app
+
+
+def _jeton_valide(autorisation: str | None, jeton: str) -> bool:
+    schema, _, presente = (autorisation or "").partition(" ")
+    # En octets : `compare_digest` refuse les chaînes hors ASCII.
+    egal = hmac.compare_digest(presente.strip().encode("utf-8"), jeton.encode("utf-8"))
+    return egal and schema.lower() == "bearer"
+
+
+async def _attendre_ouvrir(websocket: WebSocket) -> contrat.Ouvrir:
+    attendu = contrat.Refus("ouverture_attendue", "Le premier message doit ouvrir l'échange.")
+    while True:
+        recu = await websocket.receive()
+        if recu["type"] == "websocket.disconnect":
+            raise WebSocketDisconnect(recu.get("code", FERME_NORMAL))
+        if recu.get("text") is None:
+            raise attendu
+        message = _lire_texte(recu["text"])
+        if message is None:
+            continue
+        if not isinstance(message, contrat.Ouvrir):
+            raise attendu
+        return message
+
+
+def _lire_texte(brut: str) -> contrat.Message | None:
+    """Le message, ou None pour un type inconnu, qu'on ignore."""
+    try:
+        return contrat.lire(brut)
+    except contrat.Refus as refus:
+        if refus.code == contrat.TYPE_INCONNU:
+            return None
+        raise
+
+
+async def _lire(websocket: WebSocket, seance: Seance) -> None:
+    """Remet à la séance ce qui arrive, jusqu'à « fermer » ou la coupure."""
+    reste = b""  # l'octet d'un échantillon coupé en deux, qui attend la trame suivante
+    while True:
+        recu = await websocket.receive()
+        if recu["type"] == "websocket.disconnect":
+            return
+        trame = recu.get("bytes")
+        if trame is not None:
+            if len(trame) > contrat.TAILLE_TRAME_MAX:
+                raise contrat.Refus("trop_grand", "Trame de son trop grande.")
+            son = reste + trame
+            entier = len(son) - len(son) % 2
+            son, reste = son[:entier], son[entier:]
+            if son:
+                await seance.recevoir_son(son)
+            continue
+        message = _lire_texte(recu["text"])
+        if isinstance(message, contrat.Fermer):
+            return
+        if message is not None and not isinstance(message, contrat.Ouvrir):
+            await seance.recevoir(message)
+
+
+async def _attendre_echeance(place: Place) -> None:
+    while (reste := place.reste_s()) > 0:
+        await asyncio.sleep(min(reste, PAS_VEILLE_S))
+
+
+async def _tenir(websocket: WebSocket, seance: Seance, place: Place) -> bool:
+    """Lit jusqu'à la fin de l'échange. Faux si c'est la durée qui y met fin."""
+    lecture = asyncio.ensure_future(_lire(websocket, seance))
+    veille = asyncio.ensure_future(_attendre_echeance(place))
+    try:
+        await asyncio.wait({lecture, veille}, return_when=asyncio.FIRST_COMPLETED)
+        if not lecture.done():
+            return False
+        lecture.result()
+        return True
+    finally:
+        lecture.cancel()
+        veille.cancel()
+        await asyncio.gather(lecture, veille, return_exceptions=True)
+
+
+# Les fermetures en cours, pour que la boucle ne les perde pas si la connexion est annulée.
+_fermetures: set[asyncio.Task[None]] = set()
+
+
+def _clore(seance: Seance | None, place: Place) -> Awaitable[None]:
+    """Ferme la séance, puis rend la place, dans une tâche à part qu'une annulation n'interrompt pas."""
+
+    async def clore() -> None:
+        try:
+            if seance is None:
+                return
+            fermeture = asyncio.ensure_future(seance.fermer())
+            # `wait` ne lève ni l'exception ni l'annulation de la tâche attendue.
+            finies, _ = await asyncio.wait({fermeture}, timeout=DELAI_FERMETURE_S)
+            if not finies:
+                fermeture.cancel()
+                journal.error("La séance ne s'est pas fermée à temps.")
+            elif not fermeture.cancelled() and (exc := fermeture.exception()) is not None:
+                _noter_echec("la fermeture de la séance", exc)
+        finally:
+            place.rendre()
+
+    tache = asyncio.ensure_future(clore())
+    _fermetures.add(tache)
+    tache.add_done_callback(_fermetures.discard)
+    return asyncio.shield(tache)
+
+
+def _noter_echec(quoi: str, exc: BaseException) -> None:
+    """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit."""
+    cadres = traceback.extract_tb(exc.__traceback__)
+    lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
+    journal.error("Échec de %s : %s (%s)", quoi, type(exc).__name__, lieu)
+
+
+class _SortieWebSocket:
+    def __init__(self, websocket: WebSocket) -> None:
+        self._websocket = websocket
+        self._verrou = asyncio.Lock()  # la séance envoie depuis plusieurs tâches
+        self._fermee = False
+
+    async def message(self, type: str, **champs: Any) -> None:
+        await self._envoyer(self._websocket.send_text, contrat.ecrire(type, **champs))
+
+    async def son(self, generation: int, pcm: bytes) -> None:
+        await self._envoyer(self._websocket.send_bytes, contrat.trame(generation, pcm))
+
+    async def _envoyer(self, envoi: Callable[[Any], Awaitable[None]], donnee: str | bytes) -> None:
+        async with self._verrou:
+            if self._fermee:
+                return
+            try:
+                await envoi(donnee)
+            except Exception:  # le client est parti : la lecture l'apprendra
+                self._fermee = True
+
+    async def fermer(self, code: int) -> None:
+        async with self._verrou:
+            self._fermee = True
+            with contextlib.suppress(Exception):
+                await self._websocket.close(code)
+
+    async def refuser(self, code_fermeture: int, code: str, phrase: str) -> None:
+        await self.message("erreur", code=code, phrase=phrase)
+        await self.fermer(code_fermeture)
