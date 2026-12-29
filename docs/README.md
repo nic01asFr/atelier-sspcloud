@@ -45,6 +45,7 @@ document le contredit, c'est le document qui a tort, et
 | [`vision/gardiens.md`](vision/gardiens.md) | les gardiens et les réparateurs |
 | [`vision/plan-d-etude-ameliorations.md`](vision/plan-d-etude-ameliorations.md) | les pistes d'amélioration et l'étude prévue pour chacune |
 | [`vision/ecosysteme.md`](vision/ecosysteme.md), [`atelier-hebergement.md`](atelier-hebergement.md) | familles de projets, brouillon, installation et partage (non construits) |
+| [`vision/diffusion.md`](vision/diffusion.md) | mettre une création à disposition d'autres personnes ou de programmes : la porte (écrite), l'installateur et le réglage (proposés), l'essai sur SSPCloud |
 | [`vision/voix.md`](vision/voix.md) | l'étude de la voix (STT et TTS) |
 
 ## Décisions
