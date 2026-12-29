@@ -379,6 +379,9 @@ session de l'interface est « la personne ».
 | | `atelier_version_figer` | reversible | | copie numérotée d'un commit, préparée et testée à part ; hors profil `code` tant que `profils.py` ne l'ajoute pas |
 | | `atelier_versions` | lecture | | les versions d'une création serveur, et celle en service ; hors profil `code`, de même |
 | | `atelier_version_servir` | engageante | `atelier_version_servir` | met une version en service ou revient à une autre, données sauvegardées avant |
+| | `atelier_diffusion_proposer` | reversible | | envoie une version figée au service de diffusion ; la personne la met en service sur sa page. Ces trois commandes n'existent que si ce service est réglé ; hors profil `code` tant que `profils.py` ne les ajoute pas |
+| | `atelier_diffusion_etat` | lecture | | version diffusée, adresse, accès ouverts, raison d'un échec |
+| | `atelier_diffusion_couper` | engageante | | plus personne n'entre ; rouvrir se fait sur la page de diffusion |
 | vue, accès | `atelier_montrer` | lecture | | oui |
 | | `atelier_navigateur_ouvrir` | reversible | | oui |
 | application de bureau | `atelier_app_deposer`, `atelier_app_rapatrier` | reversible | | oui (son projet) |
@@ -588,7 +591,7 @@ grisé.
 ### 7.1 bis Partager une création avec d'autres
 
 **Pas branché.** La porte des partages et le service qui installe une version dans son propre pod, avec la page où la personne
-confirme, sont écrits et testés (`mcp_gateway/diffusion/`). Rien ne les installe encore : aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
+confirme, sont écrits et testés (`mcp_gateway/diffusion/`). L'Atelier sait proposer une version à ce service, s'il est réglé. Rien ne l'installe encore : aujourd'hui, une création reste derrière la connexion de l'Atelier. Conception, essai et lots : [`vision/diffusion.md`](vision/diffusion.md).
 
 ### 7.2 Panneau
 

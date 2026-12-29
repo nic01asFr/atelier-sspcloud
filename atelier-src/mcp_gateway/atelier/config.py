@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -237,6 +238,11 @@ class AtelierSettings(BaseSettings):
     # servies sur une seconde origine, jamais sous un chemin de celle-ci :
     # vide = pas de second hôte, et « Ouvrir » reste grisé.
     apps_public_url: str = ""
+    # Service de diffusion (docs/vision/diffusion.md) : son adresse interne, et
+    # le jeton qui permet de proposer et de couper, jamais d'ouvrir. Sans les
+    # deux, les commandes atelier_diffusion_* n'existent pas.
+    diffusion_url: str = ""
+    diffusion_jeton: str = Field(default="", repr=False)
     # Port de la seconde application ASGI, celle de l'hôte des applications.
     apps_port: int = 8788
     # Plage où l'Atelier attribue les ports des applications, bornes

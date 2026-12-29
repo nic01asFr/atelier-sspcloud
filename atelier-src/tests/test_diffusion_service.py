@@ -55,7 +55,7 @@ class Banc:
             transport=httpx.MockTransport(self.cluster.repondre), base_url="https://k8s"), lambda: "jeton-du-pod")
         self.diffusion = Diffusion(
             self.dossier / "diffusion", Installateur(REGLAGES, kube, pas_s=0.001, delai_demarrage_s=0.05),
-            jeton_atelier=JETON, cle_personne=CLE, jeton_porte=ADMIN,
+            jeton_atelier=JETON, cle_personne=CLE, jeton_porte=ADMIN, page=MOI,
             porte=httpx.AsyncClient(transport=httpx.ASGITransport(self.porte.administration), base_url="http://porte:8081"),
         )
         self.atelier = httpx.AsyncClient(
@@ -434,7 +434,7 @@ def test_seul_le_secret_ajoute_est_dit_nouveau(banc: Banc) -> None:
 def test_deux_projets_au_meme_nom_ont_deux_adresses(banc: Banc) -> None:
     async def scenario() -> None:
         await banc.proposer()
-        await banc.proposer(projet="autre")
+        assert (await banc.proposer(projet="Mon_Projet.2")).status_code == 201
         adresses = {banc.diffusion._adresse(i) for i in banc.diffusion.services}
         assert len(adresses) == 2
 
@@ -444,4 +444,4 @@ def test_deux_projets_au_meme_nom_ont_deux_adresses(banc: Banc) -> None:
 def test_les_trois_cles_sont_distinctes_et_longues(tmp_path: Path) -> None:
     for jeton, cle in (("c" * 40, "c" * 40), ("court", CLE), (JETON, "court")):
         with pytest.raises(ValueError):
-            Diffusion(tmp_path, None, jeton_atelier=jeton, cle_personne=cle, jeton_porte=ADMIN, porte=httpx.AsyncClient())  # type: ignore[arg-type]
+            Diffusion(tmp_path, None, jeton_atelier=jeton, cle_personne=cle, jeton_porte=ADMIN, page=MOI, porte=httpx.AsyncClient())  # type: ignore[arg-type]

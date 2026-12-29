@@ -257,13 +257,31 @@ class Versions:
 
     # ── Vérifier ──────────────────────────────────────────────────────
 
-    def verifier(self, slug: str, nom: str, numero: int) -> dict[str, Any]:
-        """La version, si elle peut être servie ; `ErreurDeVersion` sinon."""
+    def prete(self, slug: str, nom: str, numero: int) -> dict[str, Any]:
+        """La fiche d'une version prête ; `ErreurDeVersion` sinon."""
         version = self._lire(slug, nom, numero)
         if version is None:
             raise ErreurDeVersion(f"la version {numero} de {slug}/{nom} n'existe pas")
         if version["etat"] != PRETE:
             raise ErreurDeVersion(f"la version {numero} n'est pas prête : {version.get('raison') or version['etat']}")
+        return version
+
+    def archiver(self, slug: str, nom: str, numero: int, vers: Path) -> str:
+        """Écrit dans `vers` l'archive du commit figé, et rend son empreinte.
+
+        Du dépôt et non de la copie : elle porte des dépendances installées pour
+        ce pod-ci, et l'archive d'un commit est la même à chaque fois.
+        """
+        version = self.prete(slug, nom, numero)
+        with open(vers, "wb") as flux:
+            fini = _git(self._depot(slug), "archive", "--format=tar", version["commit"], sortie=flux)
+        if fini.returncode != 0:
+            raise ErreurDeVersion("archive impossible : " + (fini.stderr or b"").decode("utf-8", "replace")[-300:])
+        return _empreinte_du_fichier(vers)
+
+    def verifier(self, slug: str, nom: str, numero: int) -> dict[str, Any]:
+        """La version, si elle peut être servie ; `ErreurDeVersion` sinon."""
+        version = self.prete(slug, nom, numero)
         copie = self.copie(slug, nom, numero)
         if not copie.is_dir():
             raise ErreurDeVersion(
