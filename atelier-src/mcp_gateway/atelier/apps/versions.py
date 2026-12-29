@@ -522,9 +522,11 @@ class Versions:
         """Garde les dernières copies, et celles qui servent ou viennent de servir."""
         async with self.verrou(slug, nom):
             etat = self.etat(slug, nom)
-            presentes = [v["numero"] for v in self.lister(slug, nom) if v["copie"] and v["etat"] == PRETE]
+            copies = [v for v in self.lister(slug, nom) if v["copie"]]
+            presentes = [v["numero"] for v in copies if v["etat"] == PRETE]
             gardees = {*presentes[-self.copies_gardees:], etat.get("en_service"), etat.get("precedente")}
-            for numero in presentes:
+            # Celles qu'un arrêt de l'Atelier a laissées à moitié faites partent aussi.
+            for numero in (v["numero"] for v in copies if v["etat"] != EN_COURS):
                 if numero not in gardees:
                     await asyncio.to_thread(_effacer, self.copie(slug, nom, numero))
 

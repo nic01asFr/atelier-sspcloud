@@ -364,6 +364,11 @@ def test_les_anciennes_copies_partent_sauf_celle_en_service(banc: Banc) -> None:
     banc.versions.copies_gardees = 2
 
     async def scenario() -> None:
+        # Une préparation morte avec l'Atelier a laissé sa copie.
+        banc.versions._ecrire(SLUG, "autre", {"numero": 1, "etat": EN_COURS, "commit": "a" * 40})
+        banc.versions.copie(SLUG, "autre", 1).mkdir()
+        await banc.versions._menage(SLUG, "autre")
+        assert not banc.versions.copie(SLUG, "autre", 1).exists()
         for i in range(4):
             banc.commit(f"v{i}")
             await banc.figer()
