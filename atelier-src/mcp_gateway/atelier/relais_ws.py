@@ -135,6 +135,23 @@ def _code_transmissible(code: int | None) -> int:
     return code
 
 
+_fermetures: set[asyncio.Task[None]] = set()  # une tâche que personne ne tient peut disparaître avant sa fin
+
+
+def _fermeture_finie(tache: asyncio.Task[None]) -> None:
+    _fermetures.discard(tache)
+    if not tache.cancelled():
+        tache.exception()  # déjà fermé : rien à en dire
+
+
+async def _fermer_le_client(client: WebSocket, code: int, raison: str, delai: float | None) -> None:
+    """Le serveur attend longtemps une ligne morte, sans se laisser annuler : passé le délai, il finit seul."""
+    tache = asyncio.create_task(client.close(code=code, reason=raison))
+    _fermetures.add(tache)
+    tache.add_done_callback(_fermeture_finie)
+    await asyncio.wait({tache}, timeout=delai)
+
+
 async def relayer(
     client: WebSocket,
     url_amont: str,
@@ -146,11 +163,15 @@ async def relayer(
     unix_socket: str | None = None,
     origine_amont: str | None = None,
     connexion: contextlib.AbstractContextManager[Any] | None = None,
+    arret: asyncio.Future[int] | None = None,
+    fermeture_s: float | None = None,
 ) -> None:
     """Joint l'amont, accepte le client, relaie jusqu'à ce qu'un côté raccroche.
 
-    Le client ne doit pas encore être accepté. Si l'amont est injoignable,
-    le client est refusé (1011) sans avoir été accepté.
+    D'ordinaire le client n'est pas encore accepté : si l'amont est injoignable,
+    il est refusé (1011) sans l'avoir été, et un navigateur ne lit que 1006.
+    Un appelant qui n'a pas de sous-protocole à négocier peut l'accepter
+    d'abord : le code est alors lisible.
 
     - `taille_max` : plafond d'un message venu de l'amont, en octets ; au-delà,
       l'amont est coupé en 1009 et le client l'apprend. None : pas de plafond.
@@ -165,6 +186,9 @@ async def relayer(
     - `connexion` : tenu ouvert de la première tentative vers l'amont à la
       fermeture des deux côtés — le compteur de connexions d'un superviseur,
       qui n'arrête pas un service tant qu'un client lui parle.
+    - `arret` : résolu par l'appelant, il met fin au relais ; son résultat est le code rendu aux deux côtés.
+    - `fermeture_s` : ce qu'on laisse à chaque côté pour rendre la fermeture ; une ligne morte ne la rend jamais.
+      None : les délais de `websockets` et du serveur, comme avant.
     """
     with connexion if connexion is not None else contextlib.nullcontext():
         await _relayer(
@@ -176,6 +200,8 @@ async def relayer(
             ping_s=ping_s,
             unix_socket=unix_socket,
             origine_amont=origine_amont,
+            arret=arret,
+            fermeture_s=fermeture_s,
         )
 
 
@@ -188,7 +214,9 @@ async def _relayer(
     taille_max: int | None,
     ping_s: float | None,
     unix_socket: str | None,
-    origine_amont: str | None = None,
+    origine_amont: str | None,
+    arret: asyncio.Future[int] | None,
+    fermeture_s: float | None,
 ) -> None:
     demandes = sous_protocoles_demandes(client)
     options: dict[str, Any] = dict(
@@ -200,6 +228,8 @@ async def _relayer(
         compression=None,
         open_timeout=OUVERTURE_S,
     )
+    if fermeture_s is not None:
+        options["close_timeout"] = fermeture_s
     if origine_amont:
         options["origin"] = websockets.Origin(origine_amont)
     try:
@@ -213,7 +243,8 @@ async def _relayer(
         return
 
     try:
-        await client.accept(subprotocol=amont.subprotocol)
+        if client.application_state == WebSocketState.CONNECTING:
+            await client.accept(subprotocol=amont.subprotocol)
     except Exception:  # noqa: BLE001 — client parti entre-temps
         await amont.close()
         return
@@ -260,15 +291,19 @@ async def _relayer(
         except (WebSocketDisconnect, RuntimeError):
             fin.setdefault("cote", "client")
 
-    taches = [
+    taches: list[asyncio.Future[Any]] = [
         asyncio.create_task(vers_amont(), name=f"{journal}-vers-amont"),
         asyncio.create_task(vers_client(), name=f"{journal}-vers-client"),
     ]
+    if arret is not None:
+        taches.append(arret)
     try:
         _, restantes = await asyncio.wait(taches, return_when=asyncio.FIRST_COMPLETED)
         for t in restantes:
             t.cancel()
         await asyncio.gather(*restantes, return_exceptions=True)
+        if arret is not None and not arret.cancelled():
+            fin.update(cote="relais", code=arret.result(), raison="")
     finally:
         code = _code_transmissible(fin.get("code"))
         raison = str(fin.get("raison") or "")[:120]
@@ -286,7 +321,4 @@ async def _relayer(
         except Exception:  # noqa: BLE001 — déjà fermé
             pass
         if client.application_state == WebSocketState.CONNECTED:
-            try:
-                await client.close(code=code, reason=raison)
-            except Exception:  # noqa: BLE001 — déjà fermé
-                pass
+            await _fermer_le_client(client, code, raison, fermeture_s)

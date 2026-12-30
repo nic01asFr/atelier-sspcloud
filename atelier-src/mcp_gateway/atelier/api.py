@@ -73,6 +73,7 @@ from mcp_gateway.atelier.ui_settings import (
     resolve_vscode_url,
     save_ui_settings,
 )
+from mcp_gateway.atelier.voix_routes import enregistrer_la_voix
 from mcp_gateway.atelier.vscode_bridge import (
     COOKIE_ANCIEN,
     COOKIE_NAME,
@@ -3754,6 +3755,7 @@ def build_app(
     enregistrer_l_assistant(app)
     enregistrer_la_ligne(app)
     enregistrer_l_acces(app)
+    enregistrer_la_voix(app)
 
     # La porte MCP de l'Atelier : ce que l'interface sait faire devient
     # appelable par un agent (voir mcp_endpoint).

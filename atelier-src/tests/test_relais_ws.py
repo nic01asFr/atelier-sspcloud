@@ -217,3 +217,65 @@ def test_connexion_rendue_si_amont_injoignable() -> None:
                 pass
     assert exc.value.code == 1011
     assert etat == {"ouvertes": 0, "entrees": 1}
+
+
+# --- arrêt demandé, client déjà accepté, fermetures bornées -------------------------
+
+
+def test_un_arret_demande_ferme_les_deux_cotes_avec_son_code(amont: FauxService) -> None:
+    arrets: list[asyncio.Future[int]] = []
+
+    async def point(websocket: WebSocket) -> None:
+        arrets.append(asyncio.get_running_loop().create_future())
+        await relayer(websocket, f"ws://127.0.0.1:{amont.port}/", arret=arrets[0])
+
+    with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+        with c.websocket_connect("/ws") as ws:
+            ws.send_text("x")
+            assert ws.receive_text() == "x"
+            arrets[0].get_loop().call_soon_threadsafe(arrets[0].set_result, 4409)
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+    assert exc.value.code == 4409
+    assert amont.vu.ferme.wait(2.0) and amont.vu.fermetures == [4409]
+
+
+def test_un_client_deja_accepte_lit_le_refus() -> None:
+    """Refusé avant, un navigateur ne lit que 1006 : il ne sait pas pourquoi."""
+
+    async def point(websocket: WebSocket) -> None:
+        await websocket.accept()
+        await relayer(websocket, "ws://127.0.0.1:1/")
+
+    with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+        with c.websocket_connect("/ws") as ws:
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+    assert exc.value.code == 1011
+
+
+def test_un_amont_qui_ne_rend_pas_la_fermeture_ne_retient_pas_le_relais() -> None:
+    class AmontSourd(FauxService):
+        async def _ws(self, ws: Any) -> None:
+            self.vu.connexions.append(ws)
+            ws.transport.pause_reading()
+            await ws.send("là")
+            await asyncio.sleep(6)
+            ws.transport.abort()
+
+    finis: list[float] = []
+
+    async def point(websocket: WebSocket) -> None:
+        arret = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_later(0.3, arret.set_result, 1000)
+        debut = time.monotonic()
+        await relayer(websocket, f"ws://127.0.0.1:{sourd.port}/", arret=arret, fermeture_s=0.5)
+        finis.append(time.monotonic() - debut)
+
+    with AmontSourd(sous_protocoles=()) as sourd:
+        with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+            with c.websocket_connect("/ws") as ws:
+                assert ws.receive_text() == "là"
+                with pytest.raises(WebSocketDisconnect):
+                    ws.receive_text()
+    assert finis and finis[0] < 4
