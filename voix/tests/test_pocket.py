@@ -123,6 +123,64 @@ def test_un_programme_qui_ne_demarre_pas_se_dit() -> None:
     essai(scenario, commande=[sys.executable, "-c", "import sys; print('poids introuvables'); sys.exit(3)"])
 
 
+def test_deux_demarrages_rates_de_suite_mettent_la_voix_en_panne(tmp_path: Path) -> None:
+    """Un démarrage réussi remet le compte à zéro."""
+    repare = tmp_path / "repare"
+    port = un_port()
+    lanceur = (
+        "import os, runpy, sys\n"
+        f"if not os.path.exists({str(repare)!r}):\n"
+        "    sys.exit(3)\n"
+        f"sys.argv = [{FAUX!r}, '--port', '{port}']\n"
+        f"runpy.run_path({FAUX!r}, run_name='__main__')\n"
+    )
+
+    async def scenario(voix) -> None:
+        async def rater() -> None:
+            with pytest.raises(pocket.PocketMort):
+                await voix.demarrer()
+
+        assert not voix.en_panne
+        await rater()
+        assert not voix.en_panne
+        await rater()
+        assert voix.en_panne
+        repare.touch()
+        await voix.demarrer()
+        assert not voix.en_panne
+        repare.unlink()
+        os.kill(voix.pid, 9)
+        await asyncio.sleep(0.5)
+        await rater()
+        assert not voix.en_panne, "le compte est reparti de zéro"
+
+    async def jouer() -> None:
+        voix = pocket.Pocket([sys.executable, "-c", lanceur], port, delai_pret_s=20)
+        try:
+            await asyncio.wait_for(scenario(voix), 30)
+        finally:
+            await voix.fermer()
+
+    asyncio.run(jouer())
+
+
+def test_apres_fermer_un_demarrage_qui_attendait_ne_relance_rien() -> None:
+    async def scenario(voix) -> None:
+        premier = asyncio.create_task(voix.demarrer())
+        second = asyncio.create_task(voix.demarrer())
+        await asyncio.sleep(0)  # le premier a lancé le programme et tient le verrou
+        assert voix.pid is not None
+        await voix.fermer()
+        rendus = await asyncio.gather(premier, second, return_exceptions=True)
+        assert all(isinstance(rendu, pocket.PocketMort) for rendu in rendus), rendus
+        assert voix.pid is None
+        with pytest.raises(pocket.PocketMort):
+            await voix.demarrer()
+        assert voix.pid is None and not voix.en_panne, "fermer n'est pas une panne"
+
+    essai(scenario)
+
+
 def test_la_voix_et_le_programme() -> None:
     commande = pocket.commande("/opt/pocket-tts", 8765)
     assert commande[:2] == ["/opt/pocket-tts", "serve"]

@@ -77,7 +77,7 @@ class Echange:
         self._horloge = horloge
         self._dormir = dormir
         self._oreille = Oreille(moteurs, reglages.oreille, self._entendre, horloge=horloge)
-        self._bouche = Bouche(moteurs.voix, sortie, horloge=horloge)
+        self._bouche = Bouche(moteurs.voix, sortie, horloge=horloge, si_en_panne=self._voix_en_panne)
         self._dosage = liaisons.Dosage(horloge)
         self._agent: Agent | None = None
         if ouverture.mode == "conversation":
@@ -517,6 +517,9 @@ class Echange:
         self._montrer("erreur", code=code, phrase=phrase)
         self._messages.put_nowait(None)
         self._lancer(self._finir_sans_attendre())
+
+    def _voix_en_panne(self) -> None:
+        self._mettre_fin("voix_en_panne", "La voix ne répond plus : la réponse est à l'écran.")
 
     async def _finir_sans_attendre(self) -> None:
         """Un client qui ne lit plus retiendrait l'erreur, et la fin avec elle."""

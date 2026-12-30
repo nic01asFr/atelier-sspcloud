@@ -9,8 +9,9 @@ Du client : « ouvrir » (`mode`, `canal`, `cadence_sortie`), « couper », « f
 Du service : « etat » (`etat` parmi ETATS), « texte » (`qui` parmi QUI, `texte`, `definitif`), « etape » (`texte`),
 « baisser » (`actif`), « accord_attendu » (`outil`, `objet`), « vider » (`generation`), « erreur » (`code`, `phrase`).
 
-Le son sorti est précédé de 4 octets : la génération, petit-boutiste. Le client jette une trame
-d'une génération passée.
+Le son sorti est à la cadence demandée, en trames de 40 ms au plus, coupées entre deux échantillons : un envoi plus
+long est partagé en trames égales, donc de 20 ms au moins ; un reste plus court part tel quel. Chacune est précédée de
+4 octets : la génération, petit-boutiste. Le client jette une trame d'une génération passée.
 
 Les phrases de refus ne reprennent jamais ce que le client a envoyé.
 """
@@ -26,6 +27,7 @@ VERSION = "voix/1"
 
 CADENCE_ENTREE = 16000
 CADENCES_SORTIE = (16000, 24000)
+DUREE_TRAME_SORTIE_MS = 40  # au plus
 MODES = ("conversation", "dictee")
 CANAUX = ("page", "telephone")
 ETATS = ("prepare", "ecoute", "reflechit", "parle")

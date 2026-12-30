@@ -85,6 +85,7 @@ class FauxVoix:
 
     def __init__(self, *morceaux: bytes, echecs: Iterable[str] = (), delai_s: float = 0.0) -> None:
         self.morceaux = list(morceaux) or [b"\x01\x00" * 480]
+        self.en_panne = False
         self.echecs = set(echecs)
         self.delai_s = delai_s
         self.demandees: list[str] = []

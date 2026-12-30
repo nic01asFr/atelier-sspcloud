@@ -1,7 +1,7 @@
 """La voix : Pocket TTS, son programme compilé, lancé à côté du service et interrogé sur la machine même.
 
-S'il meurt, la phrase en cours est perdue et il est relancé. Il sert une phrase à la fois : la seconde demandée
-attend, et fermer la première en cours de route la lui fait abandonner.
+S'il meurt, la phrase en cours est perdue et il est relancé. S'il ne démarre plus, il se dit en panne. Il sert une
+phrase à la fois : la seconde demandée attend, et fermer la première en cours de route la lui fait abandonner.
 
 Il ne reçoit rien de l'environnement du service, et aucun accès au réseau : ses poids sont déjà sur le volume.
 """
@@ -26,6 +26,7 @@ PORT = 8765
 VOIX = "estelle"  # enregistrement de Kyutai, libre de droits (CC0)
 EN_TETE = 44  # l'en-tête du WAV en flux, avant le premier échantillon
 _DELAIS = httpx.Timeout(10.0, read=30.0)
+ECHECS_AVANT_PANNE = 2  # démarrages ratés de suite
 
 
 class PocketMort(RuntimeError):
@@ -76,18 +77,31 @@ class Pocket:
         self._pret = False
         self._dit: collections.deque[str] = collections.deque(maxlen=3)  # ses dernières lignes avant d'être prêt
         self._verrou = asyncio.Lock()
+        self._echecs = 0  # démarrages ratés depuis le dernier réussi
+        self._ferme = False
+
+    @property
+    def en_panne(self) -> bool:
+        return self._echecs >= ECHECS_AVANT_PANNE
 
     @property
     def pid(self) -> int | None:
         return self._processus.pid if self._processus is not None else None
 
     async def demarrer(self) -> None:
-        """Rend la main quand le programme répond ; le lance s'il ne tourne pas."""
+        """Rend la main quand le programme répond ; le lance s'il ne tourne pas, sauf après `fermer`."""
         async with self._verrou:
-            if self._processus is None or self._processus.poll() is not None:
-                self._lancer()
-            if not self._pret:
-                await self._attendre()
+            if self._ferme:
+                raise PocketMort("la voix est fermée")
+            try:
+                if self._processus is None or self._processus.poll() is not None:
+                    self._lancer()
+                if not self._pret:
+                    await self._attendre()
+            except PocketMort:
+                if not self._ferme:  # arrêté par nous, ce n'est pas une panne
+                    self._echecs += 1
+                raise
 
     async def dire(self, texte: str) -> AsyncIterator[bytes]:
         await self.demarrer()
@@ -107,6 +121,8 @@ class Pocket:
             raise
 
     async def fermer(self) -> None:
+        """Définitive : un démarrage qui attendait son tour ne relance rien."""
+        self._ferme = True
         processus, self._processus, self._pret = self._processus, None, False
         if processus is None:
             return
@@ -150,6 +166,7 @@ class Pocket:
                 try:
                     if (await client.get(f"{self._url}/health")).is_success:
                         self._pret = True
+                        self._echecs = 0
                         self._dit.clear()
                         return
                 except httpx.HTTPError:

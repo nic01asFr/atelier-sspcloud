@@ -187,6 +187,10 @@ class VoixNotee:
         self.voix = voix
         self._debuts: dict[int, tuple[bytes, str]] = {}
 
+    @property
+    def en_panne(self) -> bool:
+        return self.voix.en_panne
+
     async def dire(self, texte: str):
         premier = True
         async for son in self.voix.dire(texte):

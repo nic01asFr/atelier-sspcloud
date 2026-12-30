@@ -7,6 +7,7 @@ import contextlib
 import functools
 import json
 import logging
+import struct
 import threading
 import time
 from collections.abc import Iterator
@@ -16,6 +17,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from atelier_voix import contrat, serveur
+from atelier_voix.bouche import Bouche
+from atelier_voix.cadence import Vers16k
 from atelier_voix.place import Place
 
 JETON = "jeton-d-essai"
@@ -288,7 +291,10 @@ def test_messages_inconnus_ou_trop_grands(monde: Monde) -> None:
         ws.send_text('{"type":"image","donnees":"x"}')
         pret(ws)  # ignoré : l'échange continue
         ws.send_bytes(bytes(64 * 1024))  # juste à la limite
-        assert len(ws.receive_bytes()) == 4 + 64 * 1024
+        recu = 0
+        while recu < 64 * 1024:  # rendu en trames de 40 ms au plus
+            recu += len(ws.receive_bytes()) - 4
+        assert recu == 64 * 1024
     monde.place_libre()
 
     for trop in ('{"type":"couper","x":"' + "a" * 8192 + '"}', bytes(64 * 1024 + 1), '{"type":"joue"}'):
@@ -632,3 +638,89 @@ def test_sante(monde: Monde) -> None:
     assert monde.client.get("/sante").json() == {"contrat": "voix/1", "occupee": False}
     with monde.echange():
         assert monde.client.get("/sante").json() == {"contrat": "voix/1", "occupee": True}
+
+
+# --- le son sorti, en trames ---
+
+
+class FauxWebSocket:
+    """Envoie sans jamais céder la main, comme un client qui suit."""
+
+    def __init__(self) -> None:
+        self.sons: list[bytes] = []
+        self.textes: list[str] = []
+        self.au_son = None  # ce qui arrive à la n-ième trame
+
+    async def send_bytes(self, donnee: bytes) -> None:
+        self.sons.append(donnee)
+        if self.au_son is not None:
+            self.au_son(len(self.sons))
+
+    async def send_text(self, texte: str) -> None:
+        self.textes.append(texte)
+
+
+def un_son(duree_ms: int) -> bytes:
+    """À 24 kHz, la cadence de la voix."""
+    return bytes(i % 251 for i in range(48 * duree_ms))
+
+
+def envoyer_le_son(cadence: int, pcm: bytes) -> list[bytes]:
+    client = FauxWebSocket()
+    sortie = serveur._SortieWebSocket(client)
+    sortie.cadence(cadence)
+    asyncio.run(sortie.son(3, pcm))
+    assert all(trame[:4] == struct.pack("<I", 3) for trame in client.sons)
+    return [trame[4:] for trame in client.sons]
+
+
+@pytest.mark.parametrize("duree_ms", [45, 80, 625])
+@pytest.mark.parametrize("cadence", [24000, 16000])
+def test_le_son_sort_en_trames_de_20_a_40_ms(cadence: int, duree_ms: int) -> None:
+    pcm = un_son(duree_ms)
+    trames = envoyer_le_son(cadence, pcm)
+    par_ms = cadence // 1000 * 2
+    assert all(20 * par_ms <= len(trame) <= 40 * par_ms and len(trame) % 2 == 0 for trame in trames)
+    assert b"".join(trames) == (Vers16k().passer(pcm) if cadence == 16000 else pcm)
+
+
+def test_un_reste_plus_court_que_20_ms_part_quand_meme() -> None:
+    assert envoyer_le_son(24000, un_son(5)) == [un_son(5)]
+
+
+def test_une_coupure_de_parole_arrete_les_trames_suivantes() -> None:
+    class GrosBloc:
+        en_panne = False
+
+        async def dire(self, texte: str):
+            yield un_son(625)
+
+    async def jouer() -> None:
+        client = FauxWebSocket()
+        bouche = Bouche(GrosBloc(), serveur._SortieWebSocket(client))
+        coupures: list[asyncio.Task[None]] = []
+
+        def au_son(rang: int) -> None:
+            if rang == 3:
+                coupures.append(asyncio.create_task(bouche.couper("tout")))
+
+        client.au_son = au_son
+        bouche.dire("Une longue phrase.", "reponse")
+        for _ in range(100):
+            await asyncio.sleep(0)
+        await coupures[0]
+        await bouche.fermer()
+        assert len(client.sons) == 3, "rien de la phrase coupée ne part ensuite"
+        assert json.loads(client.textes[-1]) == {"type": "vider", "generation": 1}
+
+    asyncio.run(jouer())
+
+
+def test_sante_dit_la_voix_en_panne() -> None:
+    panne = [False]
+    with TestClient(serveur.creer(Fabrique(), JETON, en_panne=lambda: panne[0])) as client:
+        assert client.get("/sante").status_code == 200
+        panne[0] = True
+        reponse = client.get("/sante")
+        assert reponse.status_code == 503
+        assert reponse.json() == {"contrat": "voix/1", "occupee": False}

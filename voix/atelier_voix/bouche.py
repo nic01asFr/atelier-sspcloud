@@ -57,11 +57,19 @@ class Dite:
 class Bouche:
     """S'emploie dans la boucle asyncio. `dit` : les phrases, hors meublage, dont du son est parti."""
 
-    def __init__(self, voix: Voix, envoyer: Sortie, *, horloge: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        voix: Voix,
+        envoyer: Sortie,
+        *,
+        horloge: Callable[[], float] = time.monotonic,
+        si_en_panne: Callable[[], None] = lambda: None,
+    ) -> None:
         self.dit: list[Dite] = []  # à vider par qui le lit, à chaque nouvelle réponse
         self._voix = voix
         self._sortie = envoyer
         self._horloge = horloge
+        self._si_en_panne = si_en_panne  # appelée quand une synthèse échoue sur un moteur qui ne démarre plus
         self._generation = 0
         self._file: collections.deque[_Phrase] = collections.deque()  # la première est en cours d'envoi
         self._debit: asyncio.Task[None] | None = None
@@ -256,5 +264,7 @@ class Bouche:
             cadres = traceback.extract_tb(erreur.__traceback__)
             lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
             journal.error("Échec de la synthèse : %s (%s)", type(erreur).__name__, lieu)
+            if self._voix.en_panne:
+                self._si_en_panne()
         finally:
             phrase.sons.put_nowait(None)

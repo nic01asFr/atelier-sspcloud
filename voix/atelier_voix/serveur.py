@@ -1,5 +1,7 @@
 """Le serveur qui tient l'échange voix/1 : `GET /sante` et `WS /echange`.
 
+`/sante` répond 503 quand la voix ne démarre plus.
+
 Il ne connaît ni moteurs ni agent : une fabrique lui rend une séance, à qui il remet le son et les messages.
 Il vérifie qui appelle, n'admet qu'un échange à la fois, le borne dans le temps et ferme toujours la séance.
 
@@ -13,11 +15,12 @@ import contextlib
 import hmac
 import logging
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import FastAPI, WebSocket
+from fastapi.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
 from atelier_voix import __version__, contrat
@@ -81,7 +84,7 @@ class Seance(Protocol):
 Fabrique = Callable[[contrat.Ouvrir, str, Sortie], Seance]
 
 
-def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
+def creer(fabrique: Fabrique, jeton: str, *, en_panne: Callable[[], bool] = lambda: False) -> FastAPI:
     """L'application. `app.state.place` est la place unique."""
     jeton = jeton.strip()  # lu dans un fichier, il finit souvent par un retour à la ligne
     if not jeton:
@@ -90,8 +93,9 @@ def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
     place = app.state.place = Place()
 
     @app.get("/sante")
-    async def sante() -> dict[str, Any]:
-        return {"contrat": contrat.VERSION, "occupee": place.occupee}
+    async def sante() -> JSONResponse:
+        etat = {"contrat": contrat.VERSION, "occupee": place.occupee}
+        return JSONResponse(etat, status_code=503 if en_panne() else 200)
 
     @app.websocket("/echange")
     async def echange(websocket: WebSocket) -> None:
@@ -277,6 +281,18 @@ def _noter_echec(quoi: str, exc: BaseException) -> None:
     journal.error("Échec de %s : %s (%s)", quoi, type(exc).__name__, lieu)
 
 
+def _octets_par_trame(cadence: int) -> int:
+    return 2 * cadence * contrat.DUREE_TRAME_SORTIE_MS // 1000
+
+
+def _en_trames(pcm: bytes, taille: int) -> Iterator[bytes]:
+    """Des parts égales à un échantillon près, de `taille` octets au plus."""
+    echantillons = len(pcm) // 2
+    parts = -(-2 * echantillons // taille)
+    for rang in range(parts):
+        yield pcm[2 * (rang * echantillons // parts) : 2 * ((rang + 1) * echantillons // parts)]
+
+
 class _SortieWebSocket:
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
@@ -285,9 +301,11 @@ class _SortieWebSocket:
         self.fin_demandee = asyncio.Event()
         self._vers_16k: Vers16k | None = None
         self._generation = 0  # celle du son que tient le filtre
+        self._trame = _octets_par_trame(contrat.CADENCES_SORTIE[-1])
 
     def cadence(self, cadence: int) -> None:
         self._vers_16k = Vers16k() if cadence == 16000 else None
+        self._trame = _octets_par_trame(cadence)
 
     async def terminer(self) -> None:
         # Un signal seulement : attendre la fermeture bloquerait la séance qui attend elle-même cette tâche.
@@ -302,9 +320,11 @@ class _SortieWebSocket:
                 self._vers_16k = Vers16k()
                 self._generation = generation
             pcm = self._vers_16k.passer(pcm)
-            if not pcm:
-                return
-        await self._envoyer(self._websocket.send_bytes, contrat.trame(generation, pcm))
+        # La voix arrive par lectures du réseau, parfois d'une seconde : le client, lui, reçoit des trames courtes.
+        for rang, morceau in enumerate(_en_trames(pcm, self._trame)):
+            if rang:
+                await asyncio.sleep(0)  # une coupure arrivée entre-temps arrête ici les trames suivantes
+            await self._envoyer(self._websocket.send_bytes, contrat.trame(generation, morceau))
 
     async def _envoyer(self, envoi: Callable[[Any], Awaitable[None]], donnee: str | bytes) -> None:
         async with self._verrou:

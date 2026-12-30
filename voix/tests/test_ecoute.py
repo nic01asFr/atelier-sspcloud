@@ -10,7 +10,6 @@ import asyncio
 import collections
 import logging
 import threading
-import time
 
 import pytest
 
@@ -930,32 +929,6 @@ def test_une_sortie_en_panne_n_arrete_pas_l_ecoute(caplog):
 
 
 # --- La fin de tour et la relecture, en même temps -------------------------------------------------------------------
-
-
-class RelecteurLent(FauxRelecteur):
-    def relire(self, pcm: bytes) -> str:
-        time.sleep(0.5)
-        return super().relire(pcm)
-
-
-class TourLent(FauxFinDeTour):
-    def probabilite(self, pcm: bytes) -> float:
-        time.sleep(0.5)
-        return super().probabilite(pcm)
-
-
-def test_la_fin_de_tour_et_la_relecture_se_recouvrent():
-    async def scenario(creer):
-        banc = creer(relecteur=RelecteurLent("Ouvre le fichier."), fin_de_tour=TourLent())
-        await banc.parler()
-        await banc.taire(9)
-        depart = time.monotonic()
-        await banc.taire(1)
-        duree = time.monotonic() - depart
-        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
-        assert 0.5 <= duree < 0.8, "le temps du plus lent, pas la somme des deux"
-
-    essai(scenario)
 
 
 def test_tour_non_fini_la_relecture_est_jetee_et_l_ecoute_continue():

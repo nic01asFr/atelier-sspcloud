@@ -1,21 +1,28 @@
 """Les modèles : d'où ils viennent, et leur arrivée sur le volume.
 
 Chacun est pris à une révision fixe et vérifié par sa taille et son empreinte, à chaque démarrage. Un téléchargement
-se fait à côté (`.partiel`), se reprend là où il s'est coupé, et ne prend son nom qu'une fois vérifié.
+se fait à côté (`.partiel`), se reprend là où il s'est coupé, et ne prend son nom qu'une fois vérifié. Le dossier est
+verrouillé le temps de tout cela : deux démarrages ne l'écrivent pas à la fois.
 
 Les poids de Pocket TTS sont rangés comme le cache de Hugging Face les range : le programme les y trouve sans réseau.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+
+try:
+    import fcntl
+except ImportError:  # Windows, pour les essais sur un poste : le service, lui, tourne sous Linux
+    fcntl = None
 
 journal = logging.getLogger("atelier_voix.modeles")
 
@@ -123,9 +130,25 @@ MODELES: tuple[Modele, ...] = (
 def assurer(dossier: Path, modeles: Iterable[Modele] = MODELES, *, transport: httpx.BaseTransport | None = None) -> None:
     """Rend la main quand chaque modèle est sur le volume, vérifié ; lève `ModeleRefuse` sinon."""
     delais = httpx.Timeout(30.0, read=60.0)
-    with httpx.Client(follow_redirects=True, timeout=delais, transport=transport) as client:
+    dossier = Path(dossier)
+    with _verrou(dossier), httpx.Client(follow_redirects=True, timeout=delais, transport=transport) as client:
         for modele in modeles:
-            _assurer_un(client, Path(dossier), modele)
+            _assurer_un(client, dossier, modele)
+
+
+@contextlib.contextmanager
+def _verrou(dossier: Path) -> Iterator[None]:
+    """Un seul démarrage à la fois sur ce volume : le second attend, puis trouve les modèles déjà là."""
+    dossier.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        yield
+        return
+    tenu = os.open(dossier, os.O_RDONLY)
+    try:
+        fcntl.flock(tenu, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(tenu)  # le verrou part avec, comme à la mort du processus
 
 
 def _assurer_un(client: httpx.Client, dossier: Path, modele: Modele) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import signal
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,53 @@ def test_la_fabrique_rend_un_echange() -> None:
         await seance.fermer()
 
     asyncio.run(scenario())
+
+
+def test_un_arret_demande_pendant_le_telechargement_sort_aussitot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Processus 1 d'un conteneur, Python ignore SIGTERM tant que rien ne le prend."""
+    monkeypatch.setenv("ATELIER_VOIX_JETON", "jeton-d-essai")
+    monkeypatch.setenv("ATELIER_VOIX_ATELIER", "https://atelier.exemple.test")
+    monkeypatch.setattr(demarrage, "journaliser", lambda: None)
+
+    def assurer(dossier) -> None:
+        assert signal.getsignal(signal.SIGTERM) not in (signal.SIG_DFL, signal.SIG_IGN), "SIGTERM n'est pas pris"
+        signal.raise_signal(signal.SIGTERM)
+        raise AssertionError("le téléchargement continue")
+
+    monkeypatch.setattr(demarrage.modeles, "assurer", assurer)
+    avant = signal.getsignal(signal.SIGTERM)
+    try:
+        with pytest.raises(SystemExit) as sortie:
+            demarrage.main()
+    finally:
+        signal.signal(signal.SIGTERM, avant)
+    assert sortie.value.code == 0
+
+
+def test_sante_suit_le_programme_de_la_voix(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    recu = {}
+
+    class Voix:
+        en_panne = False
+
+        async def fermer(self) -> None:
+            pass
+
+    voix = Voix()
+
+    def creer(fabrique, jeton, *, en_panne):
+        recu["en_panne"] = en_panne
+        return object()
+
+    async def rien(*arguments) -> None:
+        pass
+
+    monkeypatch.setattr(demarrage.pocket, "Pocket", lambda *a, **k: voix)
+    monkeypatch.setattr(demarrage, "charger", lambda *a: lambda: None)
+    monkeypatch.setattr(demarrage, "chauffer", rien)
+    monkeypatch.setattr(demarrage.serveur, "creer", creer)
+    monkeypatch.setattr(demarrage.uvicorn.Server, "serve", rien)
+    asyncio.run(demarrage.servir(demarrage.Config("j", "https://a.exemple.test", tmp_path, "pocket", 1)))
+    assert recu["en_panne"]() is False
+    voix.en_panne = True
+    assert recu["en_panne"]() is True

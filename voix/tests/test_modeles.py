@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
 import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -117,6 +120,48 @@ def test_un_fichier_abime_sur_le_volume_est_repris(tmp_path: Path) -> None:
     modeles.assurer(tmp_path, [un_modele()], transport=depot)
     assert depot.demandes == [None]
     assert (tmp_path / "essai" / "essai.onnx").read_bytes() == CONTENU
+
+
+@pytest.mark.parametrize("contenu", [CONTENU, bytes(len(CONTENU))], ids=["accepte", "refuse"])
+def test_le_dossier_reste_verrouille_le_temps_de_la_prise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contenu: bytes
+) -> None:
+    """Le verrou se rend aussi quand le modèle est refusé."""
+    vu: list[object] = []
+
+    @contextlib.contextmanager
+    def verrou(dossier: Path):
+        vu.append(("pris", dossier))
+        try:
+            yield
+        finally:
+            vu.append("rendu")
+
+    class DepotVu(Depot):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            vu.append("demande")
+            return super().handle_request(request)
+
+    monkeypatch.setattr(modeles, "_verrou", verrou)
+    with contextlib.suppress(modeles.ModeleRefuse):
+        modeles.assurer(tmp_path, [un_modele()], transport=DepotVu(contenu))
+    assert vu == [("pris", tmp_path), "demande", "rendu"]
+
+
+def test_un_second_demarrage_attend_le_premier(tmp_path: Path) -> None:
+    fcntl = pytest.importorskip("fcntl")  # Linux seulement, comme le service
+    tenu = os.open(tmp_path, os.O_RDONLY)
+    fcntl.flock(tenu, fcntl.LOCK_EX)
+    depot = Depot()
+    second = threading.Thread(target=modeles.assurer, args=(tmp_path, [un_modele()]), kwargs={"transport": depot})
+    second.start()
+    try:
+        second.join(0.3)
+        assert second.is_alive() and depot.demandes == []
+    finally:
+        os.close(tenu)
+    second.join(10)
+    assert not second.is_alive() and depot.demandes == [None]
 
 
 def test_les_modeles_sont_figes() -> None:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -119,7 +120,9 @@ async def servir(config: Config) -> None:
     try:
         moteurs = charger(config.modeles, config.fils, voix)
         await chauffer(moteurs())
-        app = serveur.creer(fabrique(moteurs, Reglages(config.atelier)), config.jeton)
+        app = serveur.creer(
+            fabrique(moteurs, Reglages(config.atelier)), config.jeton, en_panne=lambda: voix.en_panne
+        )
         reglages = uvicorn.Config(
             app,
             host="0.0.0.0",
@@ -134,8 +137,15 @@ async def servir(config: Config) -> None:
         await voix.fermer()
 
 
+def _arreter(*_: object) -> None:
+    sys.exit(0)
+
+
 def main() -> None:
     journaliser()
+    # Processus 1 du conteneur, Python ignorerait la demande d'arrêt pendant le téléchargement. Uvicorn la prend
+    # ensuite à son compte, puis nous la rend.
+    signal.signal(signal.SIGTERM, _arreter)
     try:
         config = lire_la_config(os.environ)
         modeles.assurer(config.modeles)

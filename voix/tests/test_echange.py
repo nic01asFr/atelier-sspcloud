@@ -1614,6 +1614,32 @@ def test_une_panne_interne_met_fin_a_l_echange(caplog: pytest.LogCaptureFixture)
     assert "RuntimeError" in caplog.text and "secrète" not in caplog.text
 
 
+class VoixQuiEchoue(FauxVoix):
+    def __init__(self, en_panne: bool) -> None:
+        super().__init__()
+        self.en_panne = en_panne
+
+    async def dire(self, texte: str):
+        raise RuntimeError("phrase secrète")
+        yield b""
+
+
+@pytest.mark.parametrize("en_panne", [True, False])
+def test_une_voix_en_panne_se_dit_au_client(en_panne: bool) -> None:
+    """Une synthèse ratée seule ne met fin à rien ; un programme qui ne démarre plus, si."""
+
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.ecrire("Il est ", "posé. ", "Reste")
+        await laisser_faire()
+        assert banc.recus("texte")[-1] == {"qui": "assistant", "texte": "Il est posé.", "definitif": True}
+        panne = {"code": "voix_en_panne", "phrase": "La voix ne répond plus : la réponse est à l'écran."}
+        assert banc.recus("erreur") == ([panne] if en_panne else [])
+        assert banc.sortie.fin is en_panne
+
+    essai(scenario, voix=VoixQuiEchoue(en_panne))
+
+
 @pytest.mark.parametrize("bloque", [True, False])
 def test_un_client_qui_ne_lit_plus_ne_retient_pas_la_fin(bloque: bool) -> None:
     async def scenario(banc) -> None:
@@ -1761,7 +1787,8 @@ def test_l_echange_derriere_le_serveur() -> None:
             client.portal.call(atelier.repondre, "Il est posé.")
             assert ws.receive_json()["texte"] == "Il est posé."
             assert ws.receive_json() == {"type": "etat", "etat": "parle"}
-            assert ws.receive_bytes()[4:].rstrip(b"\0").decode() == "Il est posé."
+            son = b"".join(ws.receive_bytes()[4:] for _ in range(25))  # une seconde, en trames de 40 ms
+            assert son.rstrip(b"\0").decode() == "Il est posé."
             atelier.statuts["live"] = 401
             client.portal.call(atelier.couper_la_ligne)
             assert ws.receive_json()["code"] == "acces_retire"

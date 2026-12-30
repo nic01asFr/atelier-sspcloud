@@ -50,6 +50,11 @@ class FinDeTour(Protocol):
 
 
 class Voix(Protocol):
+    @property
+    def en_panne(self) -> bool:
+        """Vrai quand le moteur ne démarre plus : les phrases ne seront plus dites."""
+        ...
+
     def dire(self, texte: str) -> AsyncIterator[bytes]:
         """Le son du texte, en PCM à `CADENCE_VOIX`, par morceaux à mesure qu'il se fabrique."""
         ...
