@@ -210,7 +210,10 @@ jobs:
           # résolveur est ici le pod de CoreDNS, un seul.
           kubectl -n kube-system scale deployment coredns --replicas=1
           kubectl -n kube-system rollout status deployment coredns --timeout=60s
-          kubectl -n kube-system wait --for=delete pod -l k8s-app=kube-dns --field-selector=status.phase!=Running --timeout=30s || true
+          # Celui qui s'arrête reste « Running » quelques secondes : prendre son
+          # adresse couperait la résolution de noms, donc l'API du cluster.
+          timeout 90 bash -c 'until [ "$(kubectl -n kube-system get pods -l k8s-app=kube-dns --no-headers | wc -l)" = 1 ]; do sleep 1; done'
+          kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
           DNS="$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')/32"
           helm install diffusion charts/diffusion -f /tmp/diffusion.yaml --wait --timeout 3m \
             --set image.repository=essai-diffusion --set image.tag=local --set image.pullPolicy=IfNotPresent \
