@@ -1356,6 +1356,7 @@ def build_app(
         neuve = auth.faire_tourner()
         app.state.owner_key = neuve
         service_apps.passage.fermer_tout()
+        app.state.acces_conversation.fermer_tout()
         _effacer_cookies(response)
         log.warning(
             "clé propriétaire renouvelée — sessions de navigation fermées, "

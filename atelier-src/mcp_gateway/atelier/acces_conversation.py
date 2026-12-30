@@ -75,6 +75,11 @@ class AccesConversation:
         with self._verrou:
             self._acces = [a for a in self._acces if a.session_id != session_id]
 
+    def fermer_tout(self) -> None:
+        """La clé du propriétaire est renouvelée : rien de ce qui était ouvert ne le reste."""
+        with self._verrou:
+            self._acces = []
+
     def _trouver(self, jeton: str | None) -> _Acces | None:
         """Sous le verrou. Les accès périmés s'en vont ici ; tous les autres sont comparés, sans s'arrêter au bon."""
         maintenant = self._horloge()

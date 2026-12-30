@@ -147,6 +147,20 @@ def test_il_n_ouvre_aucun_websocket(reglages: AtelierSettings, tmp_path: Path) -
             assert refus.value.code != 1000
 
 
+def test_la_porte_mcp_le_refuse(reglages: AtelierSettings, tmp_path: Path) -> None:
+    app = build_app(settings=reglages, harness=HarnaisTenu(tmp_path / "decisions"), use_fake=False)
+    jeton = app.state.acces_conversation.ouvrir(app.state.store.create(slug="essai").session_id)
+    client = TestClient(app, base_url="https://testserver")
+
+    def appeler(porteur: str) -> int:
+        demande = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        return client.post("/mcp", json=demande, headers={"Authorization": f"Bearer {porteur}"}).status_code
+
+    avec_la_cle = appeler(reglages.owner_key_path.read_text(encoding="utf-8").strip())
+    assert avec_la_cle == 503, "reconnue ; la passerelle n'est pas démarrée"
+    assert appeler(jeton) == appeler("jeton-au-hasard") == 401
+
+
 def test_ni_la_cle_ni_le_cookie_n_ouvrent_ces_routes(banc: Banc) -> None:
     ouverture = banc.client.post("/v1/auth/cookie", headers=banc.cle)
     sid = ouverture.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
@@ -211,6 +225,14 @@ def test_un_flux_ouvert_se_ferme_avec_son_acces(banc: Banc, caplog: pytest.LogCa
     assert voisin.fini.wait(15)
     attendre(lambda: banc.abonnes() == 0)
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_renouveler_la_cle_ferme_tous_les_acces(banc: Banc) -> None:
+    ailleurs = banc.acces.ouvrir(banc.store.create(slug="essai").session_id)
+    flux = banc.suivre()
+    assert banc.client.post("/v1/auth/rotate", headers=banc.cle).status_code == 200
+    assert flux.fini.wait(15) and flux.rupture is None
+    assert _statuts(banc) == _statuts(banc, ailleurs) == [401, 401, 401]
 
 
 def test_un_flux_se_ferme_aussi_pendant_que_l_agent_ecrit(banc: Banc) -> None:
