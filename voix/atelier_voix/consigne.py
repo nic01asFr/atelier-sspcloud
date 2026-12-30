@@ -20,7 +20,14 @@ _ORAL = (
 )
 
 
-def note(maintenant: datetime, entendu: str | None, *, en_cours: bool = False, debut: str | None = None) -> str:
+def note(
+    maintenant: datetime,
+    entendu: str | None,
+    *,
+    en_cours: bool = False,
+    debut: str | None = None,
+    non_dite: str | None = None,
+) -> str:
     """`maintenant` porte son fuseau.
 
     `entendu` : si l'on a coupé la parole à l'agent, la dernière phrase que la personne a sûrement entendue, vide si
@@ -32,6 +39,9 @@ def note(maintenant: datetime, entendu: str | None, *, en_cours: bool = False, d
 
     `debut` : la voix a annoncé la suite sans la dire ; la dernière phrase dite avant cette annonce. La personne
     répond à l'annonce, et peut-être pas à ce que l'agent demandait ensuite.
+
+    `non_dite` : la dernière phrase de l'agent retenue pendant que la personne parlait. Sans cela, un « oui » dit au
+    même moment passerait pour la réponse à sa question.
     """
     ici = maintenant.astimezone(_PARIS)
     jour = f"{_JOURS[ici.weekday()]} {ici.day}{'er' if ici.day == 1 else ''} {_MOIS[ici.month - 1]} {ici.year}"
@@ -46,4 +56,8 @@ def note(maintenant: datetime, entendu: str | None, *, en_cours: bool = False, d
         lignes.append(f"{travail} ; la personne a entendu jusqu'à : « {entendu} »")
     elif entendu is not None:
         lignes.append(f"{travail} ; la personne n'a peut-être pas entendu ta réponse.")
+    if non_dite:
+        lignes.append(
+            f"Elle parlait déjà quand tu as écrit « {non_dite} » : elle ne l'a pas entendu, et son message n'y répond pas."
+        )
     return "\n".join(lignes)

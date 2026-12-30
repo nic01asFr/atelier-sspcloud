@@ -1491,6 +1491,103 @@ def test_un_message_rate_ne_fait_pas_oublier_la_suite() -> None:
     essai(scenario)
 
 
+# --- Une question que la personne n'a pas entendue ---------------------------------------------------------------------
+
+NON_DITE = "Elle parlait déjà quand tu as écrit « Je lance les essais ? »"
+
+
+async def une_question_pendant_qu_on_parle(banc, issue: str) -> None:
+    """« Oui. », dit pendant que l'agent demande autre chose : ce n'est pas la réponse à sa question."""
+    await banc.dire("Où en est le toit ?")
+    await banc.se_taire(40)  # assez pour que la phrase suivante ne prolonge pas celle-là
+    banc.relecteur.textes.append("Oui.")
+    await banc.parler()
+    if issue == "jetee":  # il écrit encore : ce message l'interrompt
+        banc.atelier.ecrire("Je lance les essais ? Ou ")
+    else:
+        banc.atelier.repondre("Je lance les essais ?")
+        if issue == "outil":
+            banc.atelier.outil("Read")
+        else:
+            banc.atelier.finir()
+    await laisser_faire()
+    assert "Je lance les essais ?" not in banc.dites, "la question attend que la personne ait fini"
+    await banc.se_taire()
+    assert banc.atelier.messages[-1] == "Oui."
+
+
+@pytest.mark.parametrize("issue", ["rendue", "jetee", "outil"])
+def test_la_note_dit_que_la_question_n_a_pas_ete_entendue(issue: str) -> None:
+    async def scenario(banc) -> None:
+        await une_question_pendant_qu_on_parle(banc, issue)
+        assert NON_DITE in banc.atelier.notes[1]
+        assert (NOTE_EN_COURS in banc.atelier.notes[1]) is (issue == "outil")
+        assert ("Je lance les essais ?" in banc.dites) is (issue != "jetee")
+
+        await banc.temps.avancer(8.0)
+        await banc.se_taire(40)
+        await banc.dire("Vas-y.")
+        assert NON_DITE not in banc.atelier.notes[2], "vaut une fois"
+
+    essai(scenario)
+
+
+def test_oui_a_la_suite_pendant_qu_une_question_arrive_garde_le_debut() -> None:
+    async def scenario(banc) -> None:
+        await une_suite_annoncee(banc)
+        banc.relecteur.textes.append("Oui.")
+        await banc.parler()
+        banc.atelier.ouvrir_un_tour("Écrit à l'écran")
+        banc.atelier.repondre("Je lance les essais ?")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.se_taire()
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[1]
+        assert NON_DITE in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_la_question_entendue_ne_laisse_pas_de_note() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.repondre("Je lance les essais ?")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Oui.")
+        assert "Elle parlait déjà" not in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_la_reprise_d_une_phrase_garde_la_question_non_entendue_dans_la_note() -> None:
+    async def scenario(banc) -> None:
+        await une_question_pendant_qu_on_parle(banc, "jetee")
+        await banc.dire("Vas-y.")
+        assert banc.atelier.messages[1:] == ["Oui.", "Oui Vas-y."]
+        assert NON_DITE in banc.atelier.notes[2]
+
+    essai(scenario)
+
+
+def test_un_message_rate_garde_la_question_non_entendue_dans_la_note() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.statuts["message"] = 500
+        banc.relecteur.textes.append("Oui.")
+        await banc.parler()
+        banc.atelier.ecrire("Je lance les essais ? Ou ")
+        await laisser_faire()
+        await banc.se_taire()
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Oui.")
+        assert NON_DITE in banc.atelier.notes[-1]
+
+    essai(scenario)
+
+
 # --- L'accord endormi ------------------------------------------------------------------------------------------------
 
 ACCORD = "Votre accord se donne à l'écran."

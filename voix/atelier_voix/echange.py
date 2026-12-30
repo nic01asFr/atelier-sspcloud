@@ -137,6 +137,8 @@ class Echange:
         self._entendu: str | None = None  # jusqu'où, si on l'a coupée : pour la prochaine note
         self._debut_seul: str | None = None  # la suite annoncée : la dernière phrase qui l'a précédée, pour la note
         self._debut_envoye: str | None = None  # celui du dernier message, qu'une reprise remplace
+        self._non_dite: str | None = None  # la phrase jetée avant d'être dite, si le message qui l'a jetée a raté
+        self._non_dite_envoyee: str | None = None  # celle du dernier message, qu'une reprise remplace
         self._derniere_dite = ""  # la dernière phrase de réponse remise à la bouche
         self._reponse_neuve = False  # sa première phrase dite fera oublier la suite d'avant
         self._baisse = False
@@ -274,12 +276,18 @@ class Echange:
                     texte = entier  # dit avant l'annonce, c'est bien la suite ; après, la personne le redit
             interrompre = reunir or self._reponse.ecrit
             en_plus = self._tour and not interrompre  # l'agent travaille : le message attendra son tour
+            # Avant de jeter ou de rendre les retenues : elle a parlé sans les avoir entendues.
+            retenues = [dite for dite, genre in self._retenues if genre == "reponse"]
+            if interrompre and self._entendu is None:
+                self._entendu = self._jusqu_ou()
+            if retenues and self._entendu is None and self._debut_seul is None:
+                self._entendu = self._jusqu_ou() or ""
+            non_dite = next((dite for dite in reversed(retenues) if dite != SUITE), self._non_dite)
+            if reunir:
+                non_dite = non_dite or self._non_dite_envoyee
+            self._non_dite, self._non_dite_envoyee = None, non_dite
             if interrompre:
-                if self._entendu is None:
-                    self._entendu = self._jusqu_ou()
                 self._jeter_les_reponses_retenues()
-            elif self._entendu is None and any(dite == SUITE for dite, _ in self._retenues):
-                self._entendu = self._jusqu_ou() or ""  # on a parlé avant que la suite s'annonce
             # Avant de rendre les retenues : ce qu'elles diront, ce message n'y répond pas.
             debut_seul, self._debut_seul = self._debut_seul, None
             if reunir:
@@ -304,10 +312,12 @@ class Echange:
                     en_plus = not await self._interrompre(agent)
                 # Coupée avant ou pendant l'annonce, la note de coupure dit jusqu'où ; après, c'est encore le début seul.
                 debut = debut_seul if entendu in (None, SUITE) else None
-                note = consigne.note(datetime.now(UTC), entendu, en_cours=en_plus, debut=debut)
+                note = consigne.note(datetime.now(UTC), entendu, en_cours=en_plus, debut=debut, non_dite=non_dite)
                 etat = await agent.envoyer(texte, note)
             except EnvoiRate as echec:
                 self._debut_seul = self._debut_seul or debut_seul  # pas confirmé : la personne va le redire
+                if interrompre:  # jetée, elle ne sera pas dite entre-temps
+                    self._non_dite = non_dite
                 self._calmer()
                 self._tour = self._tour and en_plus
                 self._sans_reponse = False
