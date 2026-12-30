@@ -1137,7 +1137,9 @@ l'envoie à l'agent et dit sa réponse phrase par phrase (trois au plus, le rest
 pour le téléphone. La parole ou le bouton « couper » font taire la voix. Quand le reste est à l'écran, la voix demande « Je
 continue ? » : la note jointe au message suivant dit à l'agent que la personne n'a entendu que le début, pour qu'un « oui »
 ne soit pas pris pour la réponse à une question qu'elle n'a pas entendue. Aucun son n'est conservé ; le journal ne garde que
-la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8).
+la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8) : à un
+message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
+message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ».
 
 ### Installer
 

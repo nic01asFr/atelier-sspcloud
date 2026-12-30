@@ -1491,6 +1491,122 @@ def test_un_message_rate_ne_fait_pas_oublier_la_suite() -> None:
     essai(scenario)
 
 
+# --- L'accord endormi ------------------------------------------------------------------------------------------------
+
+ACCORD = "Votre accord se donne à l'écran."
+A_L_ECRAN = "La réponse est à l'écran."
+
+
+async def un_accord_endormi(banc) -> None:
+    """Personne n'a répondu à l'écran : le tour s'arrête, la demande reste posée."""
+    await banc.dire("Cherche les actualités.")
+    banc.atelier.endormir("WebSearch", query="actus")
+    await laisser_faire()
+    await banc.temps.avancer(10.0)
+    await banc.se_taire(40)
+    assert banc.etats[-1] == "ecoute"
+    banc.oublier()
+
+
+def test_un_oui_apres_un_accord_endormi_renvoie_a_l_ecran() -> None:
+    async def scenario(banc) -> None:
+        await un_accord_endormi(banc)
+        await banc.dire("Oui, vas-y.")
+        await banc.temps.avancer(1.5)
+        await laisser_faire()
+        assert banc.atelier.actions == ["Oui, vas-y."]
+        assert banc.dites == [ACCORD]
+        assert banc.etats[-1] in ("parle", "reflechit")
+
+        banc.atelier.repondre("Je repose la question.")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(10.0)
+        await banc.se_taire(40)
+        banc.oublier()
+        await banc.dire("Merci.")
+        await banc.temps.avancer(1.0)
+        await laisser_faire()
+        assert banc.dites == ["D'accord."], "le tour suivant redevient ordinaire"
+
+    essai(scenario)
+
+
+def test_l_accord_a_l_ecran_est_dit_meme_si_l_agent_repond_aussitot() -> None:
+    async def scenario(banc) -> None:
+        await un_accord_endormi(banc)
+        await banc.dire("Oui, vas-y.")
+        banc.atelier.repondre("Je m'en occupe.")
+        await laisser_faire()
+        assert banc.dites == [ACCORD, "Je m'en occupe."]
+
+    essai(scenario)
+
+
+# --- Un tour fini sans un mot ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ecrit", ["bloc", "resultat"])
+def test_une_reponse_dont_rien_n_a_ete_dit_est_signalee(ecrit: str) -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        if ecrit == "bloc":
+            banc.atelier.finir_le_bloc("Tout est posé.")
+            banc.atelier.finir()
+        else:
+            banc.atelier.finir("Tout est posé.")
+        await laisser_faire()
+        await banc.temps.avancer(20.0)
+        assert banc.dites == [A_L_ECRAN]
+
+    essai(scenario)
+
+
+def test_apres_une_reponse_coupee_la_suivante_sans_fragments_est_signalee() -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, ecrit_sa_reponse)
+        await banc.dire("Et le mur ?")  # coupe la première
+        banc.atelier.finir_le_bloc("Le mur est droit.")
+        banc.atelier.finir()
+        await laisser_faire()
+        assert banc.dites == [A_L_ECRAN]
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("cas", ["coupe", "autre", "arret", "erreur", "sans_texte", "dite", "endormi"])
+def test_rien_a_signaler(cas: str) -> None:
+    async def scenario(banc) -> None:
+        if cas == "autre":
+            banc.atelier.ouvrir_un_tour("Écrit à l'écran")
+        else:
+            await banc.dire("Où en est le toit ?")
+        if cas == "coupe":
+            banc.atelier.ecrire("Il ")
+            await laisser_faire()
+            await banc.echange.recevoir(contrat.Couper())
+        if cas == "dite":
+            banc.atelier.repondre("Il est posé.")
+        elif cas == "sans_texte":
+            banc.atelier.outil("Read")
+            banc.atelier.resultat()
+        else:
+            banc.atelier.finir_le_bloc("Tout est posé.")
+        if cas == "arret":
+            banc.atelier._interrompre()
+        elif cas == "erreur":
+            banc.atelier.echouer("plafond")
+        elif cas == "endormi":
+            banc.atelier.endormir("Read")
+        else:
+            banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(20.0)
+        assert A_L_ECRAN not in banc.dites
+
+    essai(scenario)
+
+
 # --- Meubler l'attente -----------------------------------------------------------------------------------------------
 
 

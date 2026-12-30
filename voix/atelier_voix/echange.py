@@ -41,10 +41,13 @@ LIAISON_S = 0.8  # depuis la fin de la parole, comme les deux suivantes
 TARDE_S = 5.0
 TARDE_ENCORE_S = 13.0
 FIN_S = 2.0  # ce qu'on laisse au client pour recevoir l'erreur qui met fin à l'échange
+# Les formes sous lesquelles arrive le texte d'une réponse ; son raisonnement n'en est pas.
+_TEXTE_A_LIRE = ("content_block_delta", "assistant", "result_text")
 
 NOTE = "C'est noté."
 ACCORD_A_L_ECRAN = "Votre accord se donne à l'écran."
 QUESTION = "J'ai une question pour vous, elle est à l'écran."
+A_L_ECRAN = "La réponse est à l'écran."
 INCOMPRISE = "Pardon, je n'ai pas compris."
 TARDE = "La réponse tarde un peu."
 TARDE_ENCORE = "La réponse tarde encore. Elle s'affichera aussi à l'écran."
@@ -117,6 +120,8 @@ class Echange:
 
         # Ce qu'on dit.
         self._neuve = True  # la réponse en cours n'a encore rien dit
+        self._a_lire = False  # l'agent a écrit du texte dans ce tour
+        self._coupee = False  # la personne a fait taire la voix pendant ce tour
         self._entendu: str | None = None  # jusqu'où, si on l'a coupée : pour la prochaine note
         self._debut_seul: str | None = None  # la suite annoncée : la dernière phrase qui l'a précédée, pour la note
         self._debut_envoye: str | None = None  # celui du dernier message, qu'une reprise remplace
@@ -229,6 +234,7 @@ class Echange:
         """Se taire, sans rien interrompre. Si rien de la réponse ne se disait, elle viendra."""
         if self._bouche.repond or (bouton and self._reponse.ecrit and not self._bouche.parle):
             self._entendu = self._jusqu_ou()
+            self._coupee = True
             self._reponse.taire()
             self._jeter_les_reponses_retenues()
             self._lancer(self._bouche.couper("tout"))
@@ -267,10 +273,13 @@ class Echange:
             self._montrer_la_phrase(texte)
             self._envoye, self._a_nous = texte, False
             self._mesure = phrase.fin
+            endormi = not self._tour and bool(self._accords)  # la demande s'est endormie avec son tour, et reste posée
             if not en_plus:
                 # Avant l'envoi : les événements du tour peuvent arriver avant sa réponse.
                 self._tour = self._sans_reponse = True
-                self._patienter(phrase.fin)
+                self._patienter(phrase.fin, liaison=not endormi)
+                if endormi:  # la personne croit peut-être avoir donné son accord
+                    self._dire(ACCORD_A_L_ECRAN, "annonce")
             entendu, self._entendu = self._entendu, None
             self._actualiser()
 
@@ -345,6 +354,8 @@ class Echange:
             self._repondre(phrase)
         if self._reponse.depassee:
             return
+        if ev.kind == "texte" and ev.raw_type in _TEXTE_A_LIRE and ev.text.strip():
+            self._a_lire = True
         match ev.kind:
             case "texte" if ev.raw_type == "content_block_delta":
                 self._tour = True
@@ -359,7 +370,10 @@ class Echange:
             case "decision_rendue":
                 self._accords.discard(ev.tool_id)
             case "fin":
-                self._finir_le_tour(fait=ev.cause not in ("interrompu", "veille"))
+                fait = ev.cause not in ("interrompu", "veille")
+                if fait and self._a_nous and self._neuve and self._a_lire and not self._coupee:
+                    self._dire(A_L_ECRAN, "annonce")  # rien n'en a été dit : se taire laisserait attendre
+                self._finir_le_tour(fait=fait, endormi=ev.cause == "veille")
             case "erreur":
                 if self._tour:
                     self._dire(ERREUR, "annonce")
@@ -391,18 +405,20 @@ class Echange:
                 self._outils.clear()
                 self._accords.clear()
                 self._tour = self._neuve = True
+                self._a_lire = self._coupee = False
                 self._a_nous = ev.text.strip() == self._envoye.strip()
                 if self._a_nous and ev.cause == "message_parti":
                     self._sans_reponse = True
             case "veille":  # la demande s'endort avec son tour, et reste posée
                 self._demander_l_accord(ev)
 
-    def _finir_le_tour(self, *, fait: bool = False) -> None:
-        self._tour = self._sans_reponse = False
+    def _finir_le_tour(self, *, fait: bool = False, endormi: bool = False) -> None:
+        self._tour = self._sans_reponse = self._a_lire = False
         if not fait:
             self._entendu = None  # la prochaine note dirait fait un travail qui ne l'est pas
         self._outils.clear()
-        self._accords.clear()
+        if not endormi:  # endormie, la demande reste posée à l'écran
+            self._accords.clear()
         self._calmer()
 
     def _demander_l_accord(self, ev: Evenement) -> None:
@@ -473,22 +489,22 @@ class Echange:
         if phrase := self._dosage.etape(outil):
             self._bouche.dire(phrase, "etape")
 
-    def _patienter(self, fin: float) -> None:
+    def _patienter(self, fin: float, *, liaison: bool = True) -> None:
         self._calmer()
-        self._patience = self._lancer(self._meubler(fin))
+        self._patience = self._lancer(self._meubler(fin, liaison))
 
     def _calmer(self) -> None:
         if self._patience is not None:
             self._patience.cancel()
             self._patience = None
 
-    async def _meubler(self, fin: float) -> None:
+    async def _meubler(self, fin: float, liaison: bool) -> None:
         """Une liaison, puis la vérité si la réponse tarde, puis plus rien."""
         for delai, retard in ((LIAISON_S, None), (TARDE_S, TARDE), (TARDE_ENCORE_S, TARDE_ENCORE)):
             await self._dormir(max(0.0, fin + delai - self._horloge()))
             if self._parole:
                 continue
-            if phrase := retard or self._dosage.liaison():
+            if phrase := retard or (liaison and self._dosage.liaison()):
                 self._bouche.dire(phrase, "liaison")
                 self._actualiser()
 
