@@ -1,0 +1,101 @@
+name: Image du service voix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "voix/**"
+      - ".github/workflows/image-voix.yml"
+  pull_request:
+    paths:
+      - "voix/**"
+      - "charts/voix/**"
+      - ".github/workflows/image-voix.yml"
+  workflow_dispatch:
+
+# Par défaut, lecture seule ; seul le pas qui pousse l'image demande plus.
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/nic01asfr/atelier-voix
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./voix[dev]"
+      - name: Suite du service voix
+        working-directory: voix
+        run: python -m pytest -q
+      - name: Chart
+        run: |
+          helm lint charts/voix --set atelier.url=https://atelier.exemple.org
+          helm template voix charts/voix --set atelier.url=https://atelier.exemple.org > /dev/null
+
+  essai-image:
+    needs: tests
+    # Sur une demande de fusion, l'image est construite et essayée, jamais publiée.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construire, sans pousser
+        uses: docker/build-push-action@v5
+        with:
+          context: voix
+          push: false
+          load: true
+          tags: atelier-voix:essai
+      - name: Fumée
+        run: |
+          docker run --rm --entrypoint python atelier-voix:essai \
+            -c "import atelier_voix.__main__, onnxruntime, sherpa_onnx; print('import ok')"
+          docker run --rm --entrypoint /opt/pocket-tts/pocket-tts atelier-voix:essai --version
+
+  image:
+    needs: tests
+    # Rien n'est publié depuis une branche ni une demande de fusion.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Seule l'étiquette du commit part d'abord : `latest` est tirée à chaque démarrage de pod.
+      - name: Construire et pousser (étiquette du commit)
+        uses: docker/build-push-action@v5
+        with:
+          context: voix
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+      # Docker ne lance pas le code : les bibliothèques des moteurs et le programme sont essayés ici.
+      - name: Fumée
+        run: |
+          docker run --rm --entrypoint python ${{ env.IMAGE }}:${{ github.sha }} \
+            -c "import atelier_voix.__main__, onnxruntime, sherpa_onnx; print('import ok')"
+          docker run --rm --entrypoint /opt/pocket-tts/pocket-tts ${{ env.IMAGE }}:${{ github.sha }} --version
+      - name: Étiqueter latest et main
+        run: |
+          docker buildx imagetools create \
+            --tag ${{ env.IMAGE }}:latest \
+            --tag ${{ env.IMAGE }}:main \
+            ${{ env.IMAGE }}:${{ github.sha }}

@@ -1,0 +1,19 @@
+{{- if eq (.Values.userPreferences.language | default "fr") "fr" }}
+### Votre service voix
+
+Il n'a pas d'adresse publique : seuls les pods de l'Atelier le joignent, avec l'adresse et le jeton du Secret
+`atelier-voix-acces`.
+
+Le premier démarrage télécharge 1,6 Go de modèles sur son volume, puis les vérifie. Aucun son n'est gardé.
+
+Voix : Pocket TTS de Kyutai (CC-BY-4.0). Reconnaissance : Nemotron (OpenMDW-1.1) et Parakeet (CC-BY-4.0) de NVIDIA.
+{{- else }}
+### Your voice service
+
+It has no public address: only the Atelier pods reach it, with the address and token held in the
+`atelier-voix-acces` Secret.
+
+The first start downloads 1.6 GB of models to its volume, then checks them. No audio is kept.
+
+Voice: Kyutai Pocket TTS (CC-BY-4.0). Recognition: NVIDIA Nemotron (OpenMDW-1.1) and Parakeet (CC-BY-4.0).
+{{- end }}

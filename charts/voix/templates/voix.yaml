@@ -1,0 +1,108 @@
+{{- $atelier := required "atelier.url : l'adresse publique de l'Atelier (https://…)" .Values.atelier.url }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atelier-voix
+  labels:
+    {{- include "voix.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atelier-voix
+  labels:
+    {{- include "voix.labels" . | nindent 4 }}
+spec:
+  replicas: {{ if .Values.global.suspend }}0{{ else }}1{{ end }}
+  # Le volume ne se monte qu'une fois, et un seul échange se tient à la fois.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "voix.selecteur" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "voix.selecteur" . | nindent 8 }}
+    spec:
+      # Aucun droit dans le cluster.
+      automountServiceAccountToken: false
+      # Sans quoi le Service `atelier-voix` ajouterait ses variables ATELIER_VOIX_*.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: donnees
+          persistentVolumeClaim:
+            claimName: atelier-voix
+      containers:
+        - name: voix
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ATELIER_VOIX_ATELIER
+              value: {{ $atelier | quote }}
+            - name: ATELIER_VOIX_JETON
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-voix-acces
+                  key: jeton
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: donnees
+              mountPath: /donnees
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          # Le premier démarrage télécharge les modèles : une demi-heure au plus avant de relancer.
+          startupProbe:
+            httpGet:
+              path: /sante
+              port: http
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet:
+              path: /sante
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /sante
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atelier-voix
+  labels:
+    {{- include "voix.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "voix.selecteur" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,56 @@
+"""La note jointe à chaque phrase dite."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from atelier_voix import consigne
+
+
+def test_la_note_donne_l_heure_de_paris_et_la_consigne_orale() -> None:
+    note = consigne.note(datetime(2026, 1, 5, 23, 4, tzinfo=UTC), None)
+    assert note.startswith("Nous sommes le mardi 6 janvier 2026, il est 0 h 04 à Paris.")
+    assert "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant." in note
+    assert "WebFetch" in note and "Grep" in note
+    assert "Un mot seul peut avoir été mal entendu : avant une action qui ne se défait pas, fais-le confirmer." in note
+    assert "la personne" not in note.lower()
+
+
+def test_la_note_dit_que_seul_le_debut_a_ete_entendu() -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None, debut="Trois points.")
+    assert note.endswith(
+        "La personne n'a entendu que le début, jusqu'à : « Trois points. ». La voix lui a demandé si elle veut la suite : "
+        "un oui répond à cela, pas à une question qu'elle n'a pas entendue."
+    )
+
+
+def test_la_note_suit_l_heure_d_ete() -> None:
+    assert "il est 14 h 00 à Paris" in consigne.note(datetime(2026, 7, 1, 12, 0, tzinfo=UTC), None)
+
+
+@pytest.mark.parametrize(
+    ("entendu", "attendu"),
+    [
+        ("Le toit est posé.", "Ton travail est fait ; la personne a entendu jusqu'à : « Le toit est posé. »"),
+        ("", "Ton travail est fait ; la personne n'a peut-être pas entendu ta réponse."),
+    ],
+)
+def test_la_note_dit_jusqu_ou_la_personne_a_entendu(entendu: str, attendu: str) -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu)
+    assert attendu in note
+    assert len(note) < 2000
+
+
+@pytest.mark.parametrize(
+    ("entendu", "attendu"),
+    [
+        ("Je regarde.", "Ton travail n'a pas été arrêté ; la personne a entendu jusqu'à : « Je regarde. »"),
+        ("", "Ton travail n'a pas été arrêté ; la personne n'a peut-être pas entendu ta réponse."),
+    ],
+)
+def test_la_note_ne_dit_pas_fait_un_travail_en_cours(entendu: str, attendu: str) -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu, en_cours=True)
+    assert attendu in note
+    assert "est fait" not in note

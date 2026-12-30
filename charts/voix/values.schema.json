@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Voix — parler avec un agent de l'Atelier",
+  "description": "Un service à installer à côté de l'Atelier, un par espace. Il reconnaît la parole et parle en français, sans carte graphique, et ne garde aucun son.",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "title": "Image",
+      "properties": {
+        "repository": { "type": "string", "title": "Dépôt de l'image", "default": "ghcr.io/nic01asfr/atelier-voix" },
+        "tag": {
+          "type": "string",
+          "title": "Étiquette",
+          "description": "Donnez celle d'un commit pour une image qui ne change pas.",
+          "default": "latest"
+        }
+      }
+    },
+    "atelier": {
+      "type": "object",
+      "title": "Votre Atelier",
+      "properties": {
+        "url": {
+          "type": "string",
+          "title": "Adresse de l'Atelier (automatique)",
+          "description": "En https, sans chemin.",
+          "default": "",
+          "x-onyxia": { "overwriteDefaultWith": "https://user-{{user.username}}-atelier.{{k8s.domain}}" }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "title": "Ressources",
+      "properties": {
+        "requests": {
+          "type": "object",
+          "properties": {
+            "cpu": { "type": "string", "title": "Processeurs réservés", "default": "2" },
+            "memory": { "type": "string", "title": "Mémoire réservée", "default": "4Gi" }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "cpu": { "type": "string", "title": "Processeurs au plus", "default": "6" },
+            "memory": { "type": "string", "title": "Mémoire au plus", "default": "6Gi" }
+          }
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "title": "Volume des modèles",
+      "properties": { "size": { "type": "string", "title": "Taille", "default": "5Gi" } }
+    },
+    "reseau": {
+      "type": "object",
+      "title": "Réseau",
+      "required": ["portsHttps"],
+      "properties": {
+        "portsHttps": {
+          "type": "array",
+          "title": "Ports de sortie (HTTPS)",
+          "description": "Ceux de l'adresse de l'Atelier et du téléchargement des modèles.",
+          "items": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "minItems": 1,
+          "default": [443]
+        }
+      }
+    },
+    "userPreferences": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "default": "fr",
+          "x-onyxia": { "hidden": true, "overwriteDefaultWith": "{{user.lang}}" }
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "properties": {
+        "suspend": { "type": "boolean", "default": false, "x-onyxia": { "hidden": true } }
+      }
+    }
+  }
+}

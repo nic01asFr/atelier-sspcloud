@@ -1,0 +1,44 @@
+[project]
+name = "atelier-voix"
+dynamic = ["version"]
+description = "Service voix de l'Atelier : tenir une conversation orale avec un agent"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "httpx>=0.27",
+  "numpy>=1.26",
+  # Borne posée le 05/12 : opentelemetry-api 1.46.0 avec fastapi 0.165.1 casse chaque requête
+  # (`get_logger() takes 1 positional argument…`, fastapi/telemetry/_asgi.py). À lever quand l'un des deux corrige.
+  "opentelemetry-api<1.46",
+  # La base des fuseaux, absente de Windows et de certaines images : l'heure de Paris en dépend.
+  "tzdata>=2024.1",
+  "uvicorn[standard]>=0.32",
+]
+
+[project.urls]
+Homepage = "https://nic01asfr.github.io/atelier-sspcloud/"
+Source = "https://github.com/nic01asFr/atelier-sspcloud"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# Une seule source de vérité pour la version : atelier_voix/__init__.py.
+[tool.setuptools.dynamic]
+version = { attr = "atelier_voix.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["atelier_voix*"]
+
+[project.optional-dependencies]
+# De quoi lancer la suite : `pip install -e ".[dev]"` puis `pytest`.
+dev = ["pytest>=8.0"]
+# Les vrais moteurs, aux versions mesurées : l'image les installe, la suite s'en passe.
+moteurs = ["onnxruntime==1.32.0", "sherpa-onnx==2.0.4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Les tests importent le paquet depuis l'arbre, sans installation préalable.
+pythonpath = ["."]
