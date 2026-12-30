@@ -570,6 +570,7 @@ async def attend_un_accord(banc) -> None:
     banc.atelier.demander_l_accord("WebSearch", query="tuiles")
 
 
+DEMANDE = "J'ai besoin de votre accord, il est à l'écran : chercher sur le web."
 SITUATIONS = [ecrit_sa_reponse, utilise_un_outil, attend_un_accord]
 
 
@@ -587,8 +588,9 @@ def test_couper_la_parole_un_bruit_fait_taire_et_n_interrompt_rien(situation) ->
         await en_situation(banc, situation)
         await banc.bruit()
         assert [champs for type, champs in banc.sortie.envois if type == "vider"] == [{"generation": 1}]
-        assert banc.dites == []
+        assert banc.dites == ([DEMANDE] if situation is attend_un_accord else []), "seule une demande d'accord se redit"
         assert banc.atelier.actions == []
+        banc.oublier()
 
         if situation is ecrit_sa_reponse:
             banc.atelier.ecrire("le mur. Et la porte.")
@@ -852,7 +854,7 @@ def test_couper_la_parole_quand_un_accord_est_attendu() -> None:
         assert banc.atelier.actions == ["Oui, vas-y."], "un « oui » dit est un message, jamais un accord"
         assert NOTE_EN_COURS in banc.atelier.notes[0] and NOTE_COUPEE not in banc.atelier.notes[0]
         assert banc.atelier.file
-        assert banc.dites == ["Votre accord se donne à l'écran."]
+        assert banc.dites == [DEMANDE], "la demande, coupée avant d'être entendue, dit déjà où répondre"
         assert banc.etats[-1] == "parle"
         await banc.temps.avancer(4.0)
         await banc.se_taire(1)
@@ -880,6 +882,50 @@ def test_le_bouton_fait_taire_sans_arreter_le_travail() -> None:
         assert banc.recus("vider") == [{"generation": 1}]
         assert banc.dites == []
         assert banc.atelier.actions == []
+
+    essai(scenario)
+
+
+def test_le_bouton_garde_la_demande_d_accord_qui_suivait_la_reponse() -> None:
+    """Au téléphone, il n'y a que la voix pour la dire."""
+
+    async def scenario(banc) -> None:
+        await en_situation(banc, attend_un_accord)
+        await banc.echange.recevoir(contrat.Couper())
+        await laisser_faire()
+        assert banc.recus("vider") == [{"generation": 1}]
+        assert banc.dites == [DEMANDE]
+
+        banc.oublier()
+        await banc.echange.recevoir(contrat.Couper())
+        await laisser_faire()
+        assert banc.dites == [], "la demande elle-même se tait"
+
+    essai(scenario)
+
+
+def test_une_demande_d_accord_deja_entendue_ne_se_redit_pas() -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, attend_un_accord)
+        await banc.temps.avancer(4.0)
+        await banc.se_taire(1)
+        banc.oublier()
+        await banc.bruit()
+        assert banc.dites == []
+        await banc.dire("Oui, vas-y.")
+        assert banc.dites == ["Votre accord se donne à l'écran."]
+
+    essai(scenario)
+
+
+def test_une_demande_d_accord_reglee_entre_temps_ne_se_redit_pas() -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, attend_un_accord)
+        await banc.parler(10)
+        banc.atelier.rendre_la_decision("WebSearch")
+        await laisser_faire()
+        await banc.se_taire()
+        assert banc.dites == []
 
     essai(scenario)
 
