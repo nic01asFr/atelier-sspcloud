@@ -34,6 +34,12 @@ class SeanceDeCarton:
         if isinstance(message, contrat.Couper):
             await self.sortie.terminer()
 
+    def accueillir(self) -> None:
+        self._accueil = asyncio.ensure_future(self.sortie.message("texte", qui="assistant", texte="Bonjour.", fini=True))
+
+    def prevenir_de_la_fin(self) -> None:
+        raise AssertionError("aucun essai ne dure 29 minutes")
+
     async def fermer(self) -> None:
         await asyncio.sleep(self.service.fermeture_s)
         self.fermee.set()

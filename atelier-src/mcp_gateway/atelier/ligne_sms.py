@@ -61,6 +61,9 @@ ESSAIS_D_UN_MESSAGE = 2
 REDEMANDES_MAX = 12
 ACCUSES_PAR_DEMANDE = 100  # le relais en refuse davantage
 GARDES = 200
+CHAMPS_DU_TELEPHONE = (
+    "connecte", "batterie", "en_charge", "numero_admis", "sms_ouvert", "appels_ouverts", "retenus", "envois_restants",
+)
 
 NOM_DU_JETON = "atelier_ligne_jeton"  # le préfixe le réserve à l'Atelier : ni listé, ni accordé à un connecteur
 _JETON = re.compile(r"^[!-~]{8,4096}$")
@@ -126,11 +129,14 @@ def lire_les_reglages(settings: Any) -> dict[str, Any]:
         adresse = adresse_valide(lu["adresse"]) if isinstance(lu.get("adresse"), str) else ""
     except ValueError:
         adresse = ""
-    return {"sms": lu.get("sms") is True, "adresse": adresse}
+    sms = lu.get("sms") is True
+    # Les appels arrivent par la même relève : sans SMS, pas d'appels.
+    return {"sms": sms, "adresse": adresse, "appels": sms and lu.get("appels") is True}
 
 
 def ecrire_les_reglages(settings: Any, patch: dict[str, Any]) -> dict[str, Any]:
     reglages = {**lire_les_reglages(settings), **patch}
+    reglages["appels"] = reglages["appels"] and reglages["sms"]  # rouvrir les SMS ne rouvre pas les appels
     _ecrire(chemin_des_reglages(settings), json.dumps(reglages, indent=2, ensure_ascii=False) + "\n")
     return reglages
 
@@ -504,6 +510,10 @@ class AccesRefuse(Exception):
     """Le relais refuse le jeton : absent, retiré, expiré, ou d'un autre droit."""
 
 
+def client_du_relais(adresse: str, jeton: str) -> httpx.Client:
+    return httpx.Client(base_url=adresse, headers={"Authorization": f"Bearer {jeton}"}, timeout=DELAI_COURT_S)
+
+
 class LigneSMS:
     """Relève les messages, les fait traiter par l'Assistant, envoie ses réponses.
 
@@ -520,6 +530,7 @@ class LigneSMS:
         reculs_s: tuple[float, ...] = (2.0, 5.0, 15.0, 30.0, 60.0),
         redemander_s: float = 300.0,
         ce_qui_attend: Callable[[], str] | None = None,
+        sur_appel: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -527,6 +538,7 @@ class LigneSMS:
         self.reculs_s = reculs_s
         self.redemander_s = redemander_s
         self.ce_qui_attend = ce_qui_attend or (lambda: PAS_LU)
+        self.sur_appel = sur_appel  # appelé par la relève : il ne doit pas la faire attendre
         self.boite = Boite.de(settings)
         # Ouverte avant que la marque existe : elle la prend tout de suite, ligne coupée comprise.
         try:
@@ -536,6 +548,7 @@ class LigneSMS:
         self._prise = _Prise(self.boite.chemin.with_name("ligne.verrou"))
         self._gestes = threading.Lock()
         self._un_tour = threading.Lock()
+        self._une_conversation = threading.Lock()
         self._tour: threading.Thread | None = None
         self._pas_avant = 0.0
         # Vrai quand l'Atelier s'éteint ; couper la ligne n'arrête pas l'Atelier.
@@ -611,9 +624,6 @@ class LigneSMS:
             self.store.marquer_du_telephone(self.boite.conversation)
 
     def _vivre(self, arret: threading.Event, adresse: str, jeton: str) -> None:
-        def client() -> httpx.Client:
-            return httpx.Client(base_url=adresse, headers={"Authorization": f"Bearer {jeton}"}, timeout=DELAI_COURT_S)
-
         try:
             while not self._prise.essayer():
                 if arret.wait(self.pas_s):
@@ -622,8 +632,9 @@ class LigneSMS:
                 self.boite.relire()
                 self._marquer_la_conversation()  # l'ancien serveur a pu en ouvrir une pendant la relève
                 # Une relève en vol dure 25 s : on ne l'attend pas pour s'arrêter, elle ne touchera plus à rien.
-                threading.Thread(target=self._relever, args=(arret, client()), name="ligne-releve", daemon=True).start()
-                with client() as pour_envoyer:
+                pour_relever = client_du_relais(adresse, jeton)
+                threading.Thread(target=self._relever, args=(arret, pour_relever), name="ligne-releve", daemon=True).start()
+                with client_du_relais(adresse, jeton) as pour_envoyer:
                     self._travailler(arret, pour_envoyer)
             finally:
                 self._prise.rendre()
@@ -678,8 +689,7 @@ class LigneSMS:
         self._telephone = {
             cle: valeur
             for cle, valeur in (ligne.items() if isinstance(ligne, dict) else ())
-            if cle in ("connecte", "batterie", "en_charge", "numero_admis", "sms_ouvert", "retenus", "envois_restants")
-            and isinstance(valeur, (bool, int, float))
+            if cle in CHAMPS_DU_TELEPHONE and isinstance(valeur, (bool, int, float))
         }
         cles: list[str] = []
         complet = True
@@ -705,6 +715,8 @@ class LigneSMS:
             self.boite.recevoir(evenement)
         elif genre == "sms.etat" and ident:
             self.boite.etat_d_envoi(ident, str(evenement.get("etat") or ""), str(evenement.get("raison") or ""))
+        elif genre in ("appel.entrant", "appel.etat") and self.sur_appel is not None:
+            self.sur_appel(evenement)
         else:
             log.info("événement de la ligne non traité ici : %s", str(genre)[:40])
 
@@ -733,7 +745,7 @@ class LigneSMS:
             lot = self._lot()
             if not lot:
                 return
-            session_id = self._conversation()
+            session_id = self.conversation()
             if self.store.occupee(session_id):
                 return  # la personne y parle à l'écran : le SMS attend son tour
             if getattr(self.store.get(session_id), "en_attente_de", ""):
@@ -835,8 +847,12 @@ class LigneSMS:
             retenir_le_texte(dits, evenement)
         return "".join(dits)
 
-    def _conversation(self) -> str:
-        """La conversation des SMS ; une neuve si la précédente a été rangée ou supprimée."""
+    def conversation(self) -> str:
+        """La conversation du téléphone ; une neuve si la précédente a été rangée ou supprimée."""
+        with self._une_conversation:  # un SMS et un appel peuvent la demander ensemble
+            return self._ouvrir_la_conversation()
+
+    def _ouvrir_la_conversation(self) -> str:
         connue = self.boite.conversation
         rec = self.store.get(connue) if connue else None
         if rec is not None and rec.state != "archived":
@@ -937,6 +953,7 @@ __all__ = [
     "LigneSMS",
     "adresse_valide",
     "chemin_du_jeton",
+    "client_du_relais",
     "ecrire_le_jeton",
     "ecrire_les_reglages",
     "jeton_valide",

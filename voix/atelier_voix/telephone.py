@@ -37,7 +37,7 @@ ACCUEIL_REPLI_S = 6.0  # depuis la première trame, comme les deux suivantes
 PREVENIR_S = 29 * 60.0
 DUREE_MAX_S = 30 * 60.0
 AVANCE_S = 0.2  # le son envoyé avant d'être entendu
-RACCROCHER_S = 4.0  # ce que `DELETE` attend de la fin : l'Atelier, lui, attend cinq secondes
+RACCROCHER_S = 2.0  # ce que `DELETE` attend de la fin : l'Atelier, lui, attend trois secondes
 ARRIVEES_MAX = 50  # au-delà, la séance ne suit plus et la lecture attend
 
 CADENCE = 16000

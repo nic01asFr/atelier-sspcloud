@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,10 @@ class FauxRelais:
         self.codes_d_envoi: list[int] = []
         self.code_general = 0
         self.taire_les_etats = False
+        self.appels_ouverts = False
+        self.sonnent: set[str] = set()
+        self.ordres: list[dict[str, Any]] = []
+        self.refus_d_appel = ""  # donné, le relais répond 409 avec cette phrase
         relais = self
 
         class Porte(BaseHTTPRequestHandler):
@@ -68,6 +73,8 @@ class FauxRelais:
                     self._rendre(200, {"accuses": relais.accuser(corps["cles"])})
                 elif self.path == "/ligne/sms":
                     self._rendre(relais.envoyer(corps), {})
+                elif self.path == "/ligne/appel":
+                    self._rendre(*relais.commander_l_appel(corps))
                 else:
                     self._rendre(404, {})
 
@@ -78,7 +85,7 @@ class FauxRelais:
 
     def etat(self) -> dict[str, Any]:
         return {"connecte": True, "batterie": 80, "en_charge": True, "numero_admis": True, "sms_ouvert": True,
-                "appels_ouverts": False, "retenus": 0, "envois_restants": 30 - len(self.envois)}
+                "appels_ouverts": self.appels_ouverts, "retenus": 0, "envois_restants": 30 - len(self.envois)}
 
     def recevoir(self, identifiant: str, texte: str, recu_a: float | None = None) -> None:
         with self.verrou:
@@ -91,6 +98,29 @@ class FauxRelais:
             self.evenements.append({"cle": f"etat:{identifiant}:{etat}", "type": "sms.etat", "id": identifiant,
                                     "etat": etat, "raison": raison})
             self.verrou.notify_all()
+
+    def appeler(self, identifiant: str) -> None:
+        with self.verrou:
+            self.sonnent.add(identifiant)
+            self.evenements.append({"cle": f"appel:{identifiant}", "type": "appel.entrant", "id": identifiant,
+                                    "recu_a": int(time.time())})
+            self.verrou.notify_all()
+
+    def dire_l_appel(self, identifiant: str, etat: str, raison: str = "") -> None:
+        with self.verrou:
+            self.evenements.append({"cle": f"etat-appel:{identifiant}:{etat}", "type": "appel.etat",
+                                    "id": identifiant, "etat": etat, "raison": raison})
+            self.verrou.notify_all()
+
+    def commander_l_appel(self, corps: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        assert set(corps) == {"id", "action", "billet"} and corps["action"] == "decrocher", corps
+        assert re.fullmatch(r"[A-Za-z0-9_-]{16,256}", corps["billet"]), "billet invalide"
+        with self.verrou:
+            deja = any(o["id"] == corps["id"] for o in self.ordres)
+            self.ordres.append(corps)
+        if self.refus_d_appel or corps["id"] not in self.sonnent:
+            return 409, {"error": self.refus_d_appel or "appel inconnu"}
+        return 200 if deja else 202, {"ok": True}
 
     def relever(self) -> dict[str, Any]:
         with self.verrou:

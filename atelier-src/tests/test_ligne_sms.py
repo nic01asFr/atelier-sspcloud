@@ -165,7 +165,7 @@ def test_une_marque_qui_ne_s_ecrit_pas_n_ouvre_pas_une_conversation_a_chaque_ess
     monkeypatch.setattr(store, "marquer_du_telephone", refuser)
     for _ in range(3):
         with pytest.raises(OSError):
-            ligne._conversation()
+            ligne.conversation()
     assert len(conversations(store)) == 1
 
 
