@@ -58,6 +58,7 @@
     "reseau": {
       "type": "object",
       "title": "Réseau",
+      "required": ["portsHttps"],
       "properties": {
         "portsHttps": {
           "type": "array",

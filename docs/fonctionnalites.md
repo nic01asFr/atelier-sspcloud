@@ -1143,10 +1143,11 @@ message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La répon
 
 ### Installer
 
-Le chart `voix` demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
+Le chart `voix` n'est pas publié (`release.yml` n'empaquette que `atelier` et `diffusion`) : il s'installe depuis
+le dépôt. Il demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
 `atelier-voix-acces` (adresse interne et jeton, pour l'Atelier), un volume de 5 Gio pour les modèles et un pod de 2 à
 6 processeurs, sans droit dans le cluster ni adresse publique. Seuls les pods de l'Atelier le joignent ; il ne sort que vers
-les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`). Au premier démarrage il télécharge 1,6 Go de modèles à des
+les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`, qui ne peut pas être vide). Au premier démarrage il télécharge 1,6 Go de modèles à des
 révisions fixes, puis vérifie leur taille et leur empreinte à chaque démarrage. Si le programme de la voix rate deux
 démarrages de suite, ou deux synthèses de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même
 si l'écoute tombe en panne (détecteur de parole ou transcription en échec pendant une seconde de son, en conversation comme

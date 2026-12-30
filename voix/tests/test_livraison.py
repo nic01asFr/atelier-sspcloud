@@ -102,3 +102,9 @@ def test_les_ports_de_sortie_se_reglent() -> None:
 def test_une_liste_de_ports_vide_est_refusee() -> None:
     """Une règle sans port ouvrirait tout."""
     assert rendre("--set-json", "reseau.portsHttps=[]").returncode != 0
+
+
+def test_une_liste_de_ports_retiree_est_refusee() -> None:
+    """`null` ôte la valeur par défaut : la règle sortirait sans port."""
+    assert rendre("--set", "reseau.portsHttps=null").returncode != 0
+    assert rendre("--set-json", "reseau.portsHttps=null").returncode != 0
