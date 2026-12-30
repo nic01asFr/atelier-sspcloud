@@ -56,6 +56,12 @@ def test_l_adresse_de_l_atelier(adresse: str) -> None:
     assert "secret" not in str(refus.value)
 
 
+@pytest.mark.parametrize("fils", ["quatre", "0", "-2"])
+def test_des_fils_impossibles_sont_refuses(fils: str) -> None:
+    with pytest.raises(demarrage.Reglage, match="ATELIER_VOIX_FILS"):
+        demarrage.lire_la_config(ENV | {"ATELIER_VOIX_FILS": fils})
+
+
 def test_un_essai_sur_la_machine_admet_http() -> None:
     config = demarrage.lire_la_config(ENV | {"ATELIER_VOIX_ATELIER": "http://127.0.0.1:8787"})
     assert config.atelier == "http://127.0.0.1:8787"

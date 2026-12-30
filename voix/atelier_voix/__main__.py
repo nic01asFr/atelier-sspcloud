@@ -53,8 +53,14 @@ def lire_la_config(env: Mapping[str, str]) -> Config:
         atelier=_adresse(env.get("ATELIER_VOIX_ATELIER", "").strip()),
         modeles=Path(env.get("ATELIER_VOIX_MODELES") or "/donnees/modeles"),
         pocket=env.get("ATELIER_VOIX_POCKET") or "/opt/pocket-tts/pocket-tts",
-        fils=int(env.get("ATELIER_VOIX_FILS") or 4),
+        fils=_fils(env.get("ATELIER_VOIX_FILS") or "4"),
     )
+
+
+def _fils(brut: str) -> int:
+    if not brut.strip().isdecimal() or int(brut) < 1:
+        raise Reglage("ATELIER_VOIX_FILS : un nombre entier, 1 au moins")
+    return int(brut)
 
 
 def _adresse(brute: str) -> str:
