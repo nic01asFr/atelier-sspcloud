@@ -273,6 +273,13 @@ def _ligne_morte(banc: Banc) -> socket.socket:
     }
     lignes = "".join(f"{nom}: {valeur}\r\n" for nom, valeur in entetes.items())
     prise.sendall(f"GET /v1/voix/conversation/{banc.sid} HTTP/1.1\r\n{lignes}\r\n".encode())
+    # Comme un navigateur : une trame lue avec la demande serait perdue par le serveur.
+    reponse = b""
+    while not reponse.endswith(b"\r\n\r\n"):
+        octet = prise.recv(1)
+        assert octet, "coupée avant la réponse"
+        reponse += octet
+    assert reponse.startswith(b"HTTP/1.1 101 ")
     texte = json.dumps(OUVRIR).encode()
     assert len(texte) < 126
     prise.sendall(bytes([0x81, 0x80 | len(texte), 0, 0, 0, 0]) + texte)  # masque nul
