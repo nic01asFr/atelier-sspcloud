@@ -1929,12 +1929,15 @@ class ClaudeHarness(Harness):
         - En plein tour : on lui envoie `set_permission_mode`, que le CLI
           accepte sur son entrée stream-json (relevé dans le binaire 2.1.282 :
           `control_request` de sous-type `set_permission_mode`, `{mode}`). Son
-          empreinte garde l'ancien mode : au tour suivant, il repart de toute
-          façon, que le CLI ait appliqué le changement ou non.
+          empreinte ne dit plus son mode : elle ne vaut plus, et le tour
+          suivant repart d'un processus neuf, que le CLI ait appliqué le
+          changement ou non.
         """
         with self._verrou:
             vivant = self._vivants.get(session_id)
             en_tour = session_id in self._en_tour
+            if vivant is not None and en_tour:
+                vivant.empreinte = ""  # avant l'envoi : le tour suivant peut partir entre les deux
         if vivant is None or vivant.proc.poll() is not None:
             return "aucun"
         if not en_tour:
