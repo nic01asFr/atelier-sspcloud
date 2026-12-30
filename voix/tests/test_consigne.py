@@ -1,0 +1,34 @@
+"""La note jointe à chaque phrase dite."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from atelier_voix import consigne
+
+
+def test_la_note_donne_l_heure_de_paris_et_la_consigne_orale() -> None:
+    note = consigne.note(datetime(2026, 1, 5, 23, 4, tzinfo=UTC), None)
+    assert note.startswith("Nous sommes le mardi 6 janvier 2026, il est 0 h 04 à Paris.")
+    assert "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant." in note
+    assert "WebFetch" in note and "Grep" in note
+    assert "entendu" not in note
+
+
+def test_la_note_suit_l_heure_d_ete() -> None:
+    assert "il est 14 h 00 à Paris" in consigne.note(datetime(2026, 7, 1, 12, 0, tzinfo=UTC), None)
+
+
+@pytest.mark.parametrize(
+    ("entendu", "attendu"),
+    [
+        ("Le toit est posé.", "Ton travail est fait ; la personne a entendu jusqu'à : « Le toit est posé. »"),
+        ("", "Ton travail est fait ; la personne n'a peut-être pas entendu ta réponse."),
+    ],
+)
+def test_la_note_dit_jusqu_ou_la_personne_a_entendu(entendu: str, attendu: str) -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu)
+    assert attendu in note
+    assert len(note) < 2000

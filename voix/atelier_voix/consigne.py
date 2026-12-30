@@ -1,0 +1,36 @@
+"""La note que l'agent reçoit avec chaque phrase dite, et que le fil ne montre pas."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+_PARIS = ZoneInfo("Europe/Paris")
+_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MOIS = (
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+)  # fmt: skip
+
+_ORAL = (
+    "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant. "
+    "Tes outils habituels restent là : lire et chercher dans les fichiers (Read, Grep, Glob), lire une page web "
+    "(WebFetch), et ceux de tes connecteurs. Regarde-les avant de dire que tu ne peux pas."
+)
+
+
+def note(maintenant: datetime, entendu: str | None) -> str:
+    """`maintenant` porte son fuseau.
+
+    `entendu` : si l'on a coupé la parole à l'agent, la dernière phrase que la personne a sûrement entendue, vide si
+    aucune ne l'est ; None si on ne l'a pas coupé. Dire que « la suite n'a pas été entendue » faisait croire à
+    l'agent que son travail avait échoué : la note dit d'abord qu'il est fait.
+    """
+    ici = maintenant.astimezone(_PARIS)
+    jour = f"{_JOURS[ici.weekday()]} {ici.day}{'er' if ici.day == 1 else ''} {_MOIS[ici.month - 1]} {ici.year}"
+    lignes = [f"Nous sommes le {jour}, il est {ici.hour} h {ici.minute:02} à Paris.", _ORAL]
+    if entendu:
+        lignes.append(f"Ton travail est fait ; la personne a entendu jusqu'à : « {entendu} »")
+    elif entendu is not None:
+        lignes.append("Ton travail est fait ; la personne n'a peut-être pas entendu ta réponse.")
+    return "\n".join(lignes)
