@@ -28,5 +28,7 @@ spec:
         - protocol: TCP
           port: 53
     - ports:
+        {{- range .Values.reseau.portsHttps }}
         - protocol: TCP
-          port: 443
+          port: {{ . }}
+        {{- end }}

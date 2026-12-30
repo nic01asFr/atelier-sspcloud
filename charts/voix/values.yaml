@@ -30,6 +30,8 @@ reseau:
   # Les pods de l'Atelier, seuls à joindre le service.
   atelier:
     app.kubernetes.io/name: atelier
+  # Les ports HTTPS ouverts en sortie : l'Atelier et le premier téléchargement des modèles.
+  portsHttps: [443]
 
 userPreferences:
   language: fr

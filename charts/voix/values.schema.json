@@ -55,6 +55,20 @@
       "title": "Volume des modèles",
       "properties": { "size": { "type": "string", "title": "Taille", "default": "5Gi" } }
     },
+    "reseau": {
+      "type": "object",
+      "title": "Réseau",
+      "properties": {
+        "portsHttps": {
+          "type": "array",
+          "title": "Ports de sortie (HTTPS)",
+          "description": "Ceux de l'adresse de l'Atelier et du téléchargement des modèles.",
+          "items": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "minItems": 1,
+          "default": [443]
+        }
+      }
+    },
     "userPreferences": {
       "type": "object",
       "properties": {

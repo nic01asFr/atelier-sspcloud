@@ -40,9 +40,32 @@ jobs:
           helm lint charts/voix --set atelier.url=https://atelier.exemple.org
           helm template voix charts/voix --set atelier.url=https://atelier.exemple.org > /dev/null
 
+  essai-image:
+    needs: tests
+    # Sur une demande de fusion, l'image est construite et essayée, jamais publiée.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construire, sans pousser
+        uses: docker/build-push-action@v5
+        with:
+          context: voix
+          push: false
+          load: true
+          tags: atelier-voix:essai
+      - name: Fumée
+        run: |
+          docker run --rm --entrypoint python atelier-voix:essai \
+            -c "import atelier_voix.__main__, onnxruntime, sherpa_onnx; print('import ok')"
+          docker run --rm --entrypoint /opt/pocket-tts/pocket-tts atelier-voix:essai --version
+
   image:
     needs: tests
-    # Rien n'est publié depuis une branche ni une demande de fusion : seuls les tests y passent.
+    # Rien n'est publié depuis une branche ni une demande de fusion.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
