@@ -1164,8 +1164,8 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 - **La parole qui coupe** n'est reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas ; le volume baisse
   dès 0,12 s.
 - **Mots courts** : la relecture se trompe parfois (« Oui. » lu « We », « Stop. » lu « Top. »).
-- **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en a fait une deux fois sur
-  trois (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
+- **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en a fait une trois fois sur
+  quatre (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
   « Yeah. ».
 - **Fin de tour** : avec une hésitation de 0,4 à 1 s au milieu, la phrase est souvent conclue trop tôt, puis réunie par la
   reprise (toutes l'ont été au banc), y compris sur un son de téléphone (silences à -90 dB).
