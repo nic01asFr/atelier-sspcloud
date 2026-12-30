@@ -1163,7 +1163,7 @@ service, ni son jeton, ni l'accès à la conversation.
 
 | Route | Effet |
 |---|---|
-| `GET /v1/voix/etat` | `installee`, `joignable`, `occupee` ; répond en moins de deux secondes, relu toutes les cinq secondes au plus |
+| `GET /v1/voix/etat` | `installee`, `joignable`, `occupee` ; répond en moins de deux secondes ; un bon état sert cinq secondes, un mauvais est relu à chaque demande |
 | `POST /v1/voix/preparer` | réveille l'agent de la conversation pendant que le micro s'ouvre ; `reveille` est vrai s'il est prêt, même s'il l'était déjà, faux s'il travaille ou n'a pas pu démarrer |
 | `WS /v1/voix/conversation/{id}` | un échange avec un Assistant, contrat `voix/1` |
 | `WS /v1/voix/dictee` | une dictée ; le service ne reçoit alors aucun accès |

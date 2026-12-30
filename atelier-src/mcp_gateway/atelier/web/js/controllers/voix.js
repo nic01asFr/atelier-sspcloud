@@ -131,6 +131,7 @@ export function createVoix({
       sessionId: state.sessionId, // nulle : la conversation est à naître
       vue: { etat: "prepare", etape: "", accord: null },
       dit: "",
+      servie: false, // le service a déjà répondu à cet échange
       micro: true,
       tenu: false,
       demandeVue: false,
@@ -147,6 +148,7 @@ export function createVoix({
         surEtat(vue) {
           if (vue.accord !== ici.vue.accord) ici.demandeVue = false;
           if (vue.etat === "prepare") ici.dit = ""; // la ligne d'avant ne dira pas la fin de cette phrase
+          else ici.servie = true;
           ici.vue = vue;
           if (!encore()) return;
           if (dictee && vue.etat === "prepare") saisie.deposer({ attendre: true });
@@ -167,7 +169,7 @@ export function createVoix({
       fermer({ code: "indisponible", phrase: "" });
       return false;
     }
-    verifier(encore);
+    verifier(ici);
     return true;
   }
 
@@ -189,10 +191,10 @@ export function createVoix({
     return id;
   }
 
-  /** Le bouton a pu paraître il y a des heures : on redemande, sans retenir l'ouverture. */
-  async function verifier(encore) {
+  /** Le bouton a pu paraître il y a des heures : on redemande, sans retenir l'ouverture. Ouvert, l'échange en sait plus. */
+  async function verifier(ici) {
     const etat = await api.etatDeLaVoix().catch(() => null);
-    if (encore() && etat && !etat.joignable) fermer({ code: "indisponible", phrase: "" });
+    if (ouverte === ici && !ici.servie && etat && !etat.joignable) fermer({ code: "indisponible", phrase: "" });
   }
 
   /** Arrêter de dicter : la phrase commencée finit de s'écrire, puis le message part si on l'a demandé. */

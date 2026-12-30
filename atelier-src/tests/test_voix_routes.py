@@ -317,6 +317,14 @@ def test_l_etat_ne_sonde_pas_a_chaque_appel(banc: Banc, voix: ServiceDeTest) -> 
     assert not voix.place.occupee and voix.seances == [], "sonder ne prend pas la place"
 
 
+def test_le_service_revenu_est_joignable_aussitot(banc: Banc, voix: ServiceDeTest) -> None:
+    """« Réessayer » lit l'état : gardé, un « injoignable » le refuserait encore cinq secondes."""
+    voix.en_panne = True
+    assert _etat(banc)["joignable"] is False
+    voix.en_panne = False
+    assert _etat(banc)["joignable"] is True
+
+
 def test_la_voix_ne_passe_jamais_par_un_proxy(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
     """Le jeton y passerait."""
     for nom in ("ws_proxy", "http_proxy", "https_proxy", "all_proxy", "socks_proxy"):

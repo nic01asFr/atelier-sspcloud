@@ -21,7 +21,7 @@ log = logging.getLogger("atelier.voix")
 FERME_REMPLACE = 4409  # un autre échange de la même personne a pris la suite
 
 SONDE_S = 1.5  # `etat` répond en moins de deux secondes
-ETAT_GARDE_S = 5.0
+ETAT_GARDE_S = 5.0  # s'il est bon : après un échec, « Réessayer » doit voir le service dès son retour
 # Ce que le service peut mettre à rendre sa place une fois la liaison fermée : sa séance a 10 s pour finir.
 PLACE_RENDUE_S = 13.0
 PAS_S = 0.1
@@ -60,6 +60,8 @@ class ServiceVoix:
             if time.monotonic() >= self._perime_a:
                 self._perime_a = time.monotonic() + ETAT_GARDE_S
                 self._etat = await self._sonder()
+                if not self._etat["joignable"]:
+                    self._perime_a = 0.0
             return {"installee": True, **self._etat}
 
     def _perimer_l_etat(self) -> None:

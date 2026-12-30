@@ -19,7 +19,7 @@ const SESSIONS = [
 ];
 
 /** La page au minimum, une voix factice, et l'état de l'Atelier. */
-async function monter({ session = "general", etat = { installee: true, joignable: true, occupee: false }, preparer, micro = "", enPanne = false } = {}) {
+async function monter({ session = "general", etat = { installee: true, joignable: true, occupee: false }, sonde = null, preparer, micro = "", enPanne = false } = {}) {
   installerDom();
   globalThis.window = new (document.body.constructor)("window");
   Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.actif });
@@ -55,7 +55,7 @@ async function monter({ session = "general", etat = { installee: true, joignable
     api: {
       etatDeLaVoix: async () => {
         if (etat instanceof Error) throw etat;
-        return etat;
+        return (banc.voix && sonde) || etat; // celle du clic peut tarder
       },
       preparerLaVoix: preparer || (async (id) => noter("preparer")(id)),
     },
@@ -155,6 +155,19 @@ test("voix injoignable : la phrase le dit, le micro s'éteint", async () => {
   assert.equal(banc.voix.arretee, 1);
   assert.match(banc.page.alerte.textContent, /La voix est indisponible\./);
   assert.equal(banc.page.composer.hidden, false);
+});
+
+test("un état arrivé en retard ne ferme pas l'échange qui s'est ouvert entre-temps", async () => {
+  for (const suite of ["ecoute", "prepare"]) { // « prepare » : la ligne se reprend, ses essais diront la suite
+    let repondre;
+    const banc = await parler({ sonde: new Promise((r) => (repondre = r)) });
+    banc.etat("ecoute");
+    banc.etat(suite);
+    repondre({ installee: true, joignable: false, occupee: false });
+    await laisserFaire();
+    assert.equal(banc.voix.arretee, 0);
+    assert.equal(banc.page.bande.hidden, false);
+  }
 });
 
 test("micro refusé dans une conversation neuve : rien n'est créé, et l'alerte reste", async () => {
