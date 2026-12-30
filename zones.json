@@ -9,6 +9,8 @@
     "SECURITY.md",
     "LICENSE",
     "deploy/Dockerfile",
+    "voix/Dockerfile",
+    "voix/atelier_voix/modeles.py",
     "charts/**",
     "install/atelier-init.sh",
     "scripts/verifier-zones.py",
