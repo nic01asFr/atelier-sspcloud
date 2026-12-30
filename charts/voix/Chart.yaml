@@ -1,0 +1,12 @@
+apiVersion: v2
+name: voix
+description: Voix — parler avec un agent de l'Atelier, sans carte graphique
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://github.com/nic01asFr/atelier-sspcloud
+keywords:
+  - atelier
+  - voix
+maintainers:
+  - name: nic01asfr

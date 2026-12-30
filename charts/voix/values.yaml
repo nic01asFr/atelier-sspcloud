@@ -1,0 +1,38 @@
+# Valeurs du chart voix. Un seul pod : il écoute, parle, et relaie vers l'Atelier.
+# Il n'a aucun droit dans le cluster, aucune adresse publique, et ne garde aucun son.
+
+image:
+  repository: ghcr.io/nic01asfr/atelier-voix
+  # `latest` change sous le service à son prochain redémarrage : pour une base
+  # fixe, donner l'étiquette d'un commit (chaque image publiée en a une).
+  tag: latest
+  pullPolicy: Always
+
+atelier:
+  # L'adresse publique de l'Atelier, en https et sans chemin. Injectée par Onyxia.
+  url: ""
+
+resources:
+  requests:
+    cpu: "2"
+    memory: 4Gi
+  limits:
+    cpu: "6"
+    memory: 6Gi
+
+# Les modèles (1,6 Go), téléchargés au premier démarrage et vérifiés à chacun.
+persistence:
+  size: 5Gi
+
+reseau:
+  # Le résolveur de noms du cluster.
+  resolveur: 169.254.25.10/32
+  # Les pods de l'Atelier, seuls à joindre le service.
+  atelier:
+    app.kubernetes.io/name: atelier
+
+userPreferences:
+  language: fr
+
+global:
+  suspend: false
