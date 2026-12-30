@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 import os
 import socket
+import ssl
 import threading
 import time
 from pathlib import Path
@@ -20,6 +22,7 @@ from websockets.sync.client import ClientConnection, connect
 
 from mcp_gateway.atelier import assistant_projet, voix_routes
 from mcp_gateway.atelier.config import AtelierSettings
+from mcp_gateway.atelier.voix import ServiceVoix
 from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
 
 OUVRIR = {"type": "ouvrir", "mode": "conversation", "canal": "page", "cadence_sortie": 24000}
@@ -323,6 +326,47 @@ def test_le_service_revenu_est_joignable_aussitot(banc: Banc, voix: ServiceDeTes
     assert _etat(banc)["joignable"] is False
     voix.en_panne = False
     assert _etat(banc)["joignable"] is True
+
+
+@pytest.mark.parametrize("schema", ["http", "https"])
+def test_une_sonde_ne_recharge_pas_les_certificats(
+    voix: ServiceDeTest, monkeypatch: pytest.MonkeyPatch, schema: str
+) -> None:
+    """Les lire arrête l'Atelier entier, deux dixièmes de seconde sur un poste Windows."""
+    charges: list[int] = []
+    charger = ssl.create_default_context
+
+    def compter(*args: Any, **options: Any) -> ssl.SSLContext:
+        charges.append(1)
+        return charger(*args, **options)
+
+    monkeypatch.setattr(ssl, "create_default_context", compter)
+    service = ServiceVoix(voix.url.replace("http", schema, 1), JETON)
+    if schema == "https":  # le service d'essai n'a pas de certificat : seule la liaison est essayée
+
+        async def libre() -> bool:
+            return False
+
+        monkeypatch.setattr(service, "_occupee", libre)
+    charges.clear()
+
+    async def sonder() -> list[bool]:
+        try:
+            return [(await service._sonder())["joignable"] for _ in range(3)]
+        finally:
+            await service.fermer()
+
+    assert asyncio.run(sonder()) == [schema == "http"] * 3
+    assert charges == []
+
+
+def test_la_sonde_se_ferme_avec_l_atelier(reglages: AtelierSettings, tmp_path: Path, voix: ServiceDeTest) -> None:
+    reglages.voix_url, reglages.voix_jeton = voix.url, JETON
+    for banc in servir(reglages, HarnaisTenu(tmp_path / "decisions")):
+        assert _etat(banc)["joignable"] is True
+        client = banc.app.state.voix._client
+        assert not client.is_closed
+    assert client.is_closed
 
 
 def test_la_voix_ne_passe_jamais_par_un_proxy(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import ssl
 import time
 from collections.abc import AsyncIterator
 
@@ -31,12 +32,22 @@ class ServiceVoix:
     def __init__(self, url: str, jeton: str) -> None:
         self._sonde = asyncio.Lock()
         self._panne = ""
+        self._client: httpx.AsyncClient | None = None
         self.regler(url, jeton)
 
     def regler(self, url: str, jeton: str) -> None:
         self._url, self._jeton = url.strip().rstrip("/"), jeton.strip()
+        # Ici, au démarrage, et non à chaque sonde : lire les certificats bloque la boucle.
+        self._tls = ssl.create_default_context() if self._url.startswith("https://") else None
+        if self.installe and self._client is None:
+            une_ligne_par_demande = httpx.Limits(max_keepalive_connections=0)  # gardée, elle survivrait au service
+            self._client = httpx.AsyncClient(timeout=SONDE_S, trust_env=False, limits=une_ligne_par_demande)
         self._perimer_l_etat()
         self._place_rendue_a = 0.0  # passé cette heure, notre échange d'avant ne tient plus la place
+
+    async def fermer(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
 
     @property
     def installe(self) -> bool:
@@ -75,7 +86,7 @@ class ServiceVoix:
             async with asyncio.timeout(SONDE_S):
                 occupee = await self._occupee()
                 options = {"additional_headers": self.entetes(), "close_timeout": PAS_S, "proxy": None}
-                async with connect(self.echange, **options):
+                async with connect(self.echange, ssl=self._tls, **options):
                     pass
         except websockets.InvalidStatus as exc:
             statut = exc.response.status_code
@@ -91,8 +102,8 @@ class ServiceVoix:
         return {"joignable": not panne, "occupee": occupee and not panne}
 
     async def _occupee(self) -> bool:
-        async with httpx.AsyncClient(timeout=SONDE_S, trust_env=False) as client:
-            reponse = await client.get(f"{self._url}/sante")
+        assert self._client is not None  # le service est installé
+        reponse = await self._client.get(f"{self._url}/sante")
         reponse.raise_for_status()
         return bool(reponse.json().get("occupee"))
 

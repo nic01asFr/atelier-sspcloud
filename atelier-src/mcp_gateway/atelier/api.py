@@ -952,6 +952,7 @@ def build_app(
             except asyncio.CancelledError:
                 pass
         await service_apps.superviseur.fermer()
+        await app.state.voix.fermer()
         etat_apps = getattr(getattr(app.state.app_apps, "interne", None), "state", None)
         if etat_apps is not None:
             await etat_apps.fermer_clients()
