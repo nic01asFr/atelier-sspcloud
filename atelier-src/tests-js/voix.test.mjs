@@ -317,6 +317,66 @@ test("relâcher après avoir tenu conclut la phrase, une fois le dernier mot par
   assert.deepEqual(banc.son.reglages.at(-1), ["micro", true], "repris aussitôt, le micro reste ouvert");
 });
 
+// ── La fin d'une dictée ─────────────────────────────────────────────────
+
+async function conclure(t, { avant = () => {}, ...options } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await ouvrir({ mode: "dictee", ...options });
+  avant(banc);
+  banc.finie = false;
+  banc.voix.conclure().then(() => (banc.finie = true));
+  await laisserFaire();
+  return banc;
+}
+const FIN_DE_LA_PHRASE = { qui: "vous", texte: "", definitif: true };
+
+test("conclure : le micro se coupe après la traîne, la ligne attend la fin de la phrase", async (t) => {
+  const banc = await conclure(t);
+  t.mock.timers.tick(150);
+  assert.deepEqual(banc.son.reglages.at(-1), ["micro", false]);
+  assert.equal(banc.socket.types.at(-1), "fin_de_parole");
+  banc.socket.dire("texte", { qui: "vous", texte: "À dem", definitif: false });
+  banc.socket.dire("texte", { qui: "vous", texte: "", definitif: false });
+  banc.socket.dire("texte", { qui: "vous", texte: "À demain.", definitif: true });
+  await laisserFaire();
+  assert.equal(banc.finie, false);
+  banc.socket.dire("texte", FIN_DE_LA_PHRASE);
+  await laisserFaire();
+  assert.deepEqual([banc.finie, banc.socket.types.at(-1), banc.son.fermetures], [true, "fermer", 1]);
+  assert.deepEqual(banc.textes.map((x) => x.texte), ["À dem", "", "À demain."], "le signal n'est pas un texte");
+});
+
+test("conclure : deux secondes au plus, à partir du geste", async (t) => {
+  const banc = await conclure(t);
+  t.mock.timers.tick(1999);
+  await laisserFaire();
+  assert.equal(banc.finie, false);
+  t.mock.timers.tick(1);
+  await laisserFaire();
+  assert.deepEqual([banc.finie, banc.son.fermetures, banc.erreurs], [true, 1, []]);
+});
+
+for (const [nom, finir] of [
+  ["la ligne se coupe", (b) => b.socket.couper(1006)],
+  ["le service échoue", (b) => b.socket.dire("erreur", { code: "ecoute_en_panne", phrase: "Je n'entends plus." })],
+  ["on ferme sans attendre", (b) => b.voix.terminer()],
+]) {
+  test(`conclure, puis ${nom} : c'est fini, sans reprise ni alerte`, async (t) => {
+    const banc = await conclure(t);
+    finir(banc);
+    await laisserFaire();
+    t.mock.timers.tick(10000);
+    assert.deepEqual([banc.finie, banc.sockets.length, banc.erreurs, banc.son.fermetures], [true, 1, [], 1]);
+  });
+}
+
+test("conclure sans ligne ouverte n'attend rien", async (t) => {
+  const banc = await conclure(t, { avant: (b) => b.socket.couper(1006) });
+  assert.equal(banc.finie, true);
+  t.mock.timers.tick(10000);
+  assert.equal(banc.sockets.length, 1);
+});
+
 // ── Les coupures ────────────────────────────────────────────────────────
 
 test("connexion perdue : trois reprises à 1, 2 et 4 s, puis la voix est coupée", async (t) => {

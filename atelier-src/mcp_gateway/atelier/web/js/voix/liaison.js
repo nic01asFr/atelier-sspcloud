@@ -15,6 +15,8 @@ const CADENCE_SORTIE = 24000;
 const REPRISES_MS = [1000, 2000, 4000];
 /** Relâcher coïncide avec la fin du dernier mot, qui est encore dans le micro. */
 const TRAINE_MS = 150;
+/** La fin d'une phrase dictée ne se fait pas attendre plus longtemps. */
+const CONCLUSION_MAX_MS = 2000;
 /** Cinq secondes de son en attente d'envoi : la ligne est morte, même si rien ne l'a encore dit. */
 const RETARD_MAX = 5 * 32000;
 
@@ -55,6 +57,8 @@ export function ouvrirLaVoix({
   let essais = 0;
   let minuterie = null;
   let traine = null;
+  let limite = null;
+  let conclue = null; // on a demandé la fin de la phrase : à appeler quand la ligne se ferme
   let fini = false;
 
   // -- vers le service --------------------------------------------------------
@@ -112,6 +116,10 @@ export function ouvrirLaVoix({
         montrer({ accord: { outil: message.outil } });
         break;
       case "texte":
+        if (conclue && message.definitif && !message.texte) {
+          terminer(); // la phrase est finie, tout son texte est arrivé
+          break;
+        }
         if (message.definitif && message.qui === "vous") vue = { ...vue, etape: "" };
         surTexte?.({ qui: message.qui, texte: message.texte, definitif: message.definitif });
         break;
@@ -164,6 +172,10 @@ export function ouvrirLaVoix({
 
   function perdre(code) {
     debrancher();
+    if (conclue) {
+      terminer();
+      return;
+    }
     // Notre place d'avant la coupure peut mettre un instant à se libérer : ce n'est pas quelqu'un d'autre.
     const laNotre = placePrise && etablie && essais > 0;
     const occupee = placePrise;
@@ -192,15 +204,27 @@ export function ouvrirLaVoix({
     fini = true;
     clearTimeout(minuterie);
     clearTimeout(traine);
+    clearTimeout(limite);
     dire("fermer");
     debrancher();
     son.fermer();
+    conclue?.();
   }
 
   function finir(code, phrase = "") {
     if (fini) return;
+    const voulue = !!conclue;
     terminer();
-    surErreur?.({ code, phrase });
+    if (!voulue) surErreur?.({ code, phrase });
+  }
+
+  /** Relâcher : le micro se coupe, et la phrase commencée se conclut. */
+  function relacher() {
+    clearTimeout(traine);
+    traine = setTimeout(() => {
+      son.micro(false);
+      dire("fin_de_parole");
+    }, TRAINE_MS);
   }
 
   async function ouvrir() {
@@ -238,17 +262,24 @@ export function ouvrirLaVoix({
       muette = true;
       son.vider();
     },
-    /** Appuyer pour parler : relâcher conclut la phrase. */
+    /** Appuyer pour parler. */
     tenir(actif) {
-      clearTimeout(traine);
-      if (actif) {
-        son.micro(true);
+      if (!actif) {
+        relacher();
         return;
       }
-      traine = setTimeout(() => {
-        son.micro(false);
-        dire("fin_de_parole");
-      }, TRAINE_MS);
+      clearTimeout(traine);
+      son.micro(true);
+    },
+    /** Finir une dictée : la ligne reste ouverte le temps que la phrase s'écrive. Tenue une fois la ligne fermée. */
+    conclure() {
+      const fermee = new Promise((r) => (conclue = r));
+      if (socket?.readyState === 1) {
+        relacher();
+        limite = setTimeout(terminer, CONCLUSION_MAX_MS);
+      } else if (fini) conclue();
+      else terminer(); // rien n'a pu être dit
+      return fermee;
     },
   };
 }

@@ -631,14 +631,33 @@ export function createChatController(ctx) {
     }
   }
 
+  let enCreation = null; // { lieu, suivis, promesse } : la conversation qu'on crée, tant qu'elle n'est pas là
+
+  /** Une seule création à la fois au même endroit : qui en demande une pendant ce temps reçoit la même. */
+  function assurerConversation(texte, { suivre = () => true } = {}) {
+    const lieu = S.estAssistant(state) ? "assistant" : `projet ${S.projetDAccueil(state)}`;
+    if (enCreation?.lieu === lieu) {
+      enCreation.suivis.push(suivre);
+      return enCreation.promesse;
+    }
+    const suivis = [suivre];
+    const celle = (enCreation = { lieu, suivis });
+    celle.promesse = creerLaConversation(texte, {
+      suivre: (id) => suivis.map((s) => s(id)).some(Boolean),
+    }).finally(() => {
+      if (enCreation === celle) enCreation = null;
+    });
+    return celle.promesse;
+  }
+
   /**
    * Fait naître la conversation, et rend son identifiant.
    *
    * @param {string} texte — le premier message, dont un projet neuf tire son nom
-   * @param {{ suivre?: (id: string) => boolean }} [options] — faux : l'écran est parti ailleurs pendant la
+   * @param {{ suivre: (id: string) => boolean }} options — faux : l'écran est parti ailleurs pendant la
    *   naissance, il y reste, et les réglages choisis attendent la prochaine
    */
-  async function assurerConversation(texte, { suivre = () => true } = {}) {
+  async function creerLaConversation(texte, { suivre }) {
     if (S.estAssistant(state)) {
       // L'Assistant n'a pas de projet : sa conversation naît dans son dossier.
       const { modeleEnAttente, mcpEnAttente } = state;

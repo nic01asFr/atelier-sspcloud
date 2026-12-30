@@ -10,6 +10,13 @@ import { createVoix } from "../mcp_gateway/atelier/web/js/controllers/voix.js";
 import { createState, setSessionId } from "../mcp_gateway/atelier/web/js/state.js";
 import { ouvrirLaVoix } from "../mcp_gateway/atelier/web/js/voix/liaison.js";
 
+// Suivre une conversation ouvre un flux : ici, il ne dit rien.
+globalThis.EventSource = class {
+  addEventListener() {}
+  close() {}
+};
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+
 const laisserFaire = () => new Promise((r) => setTimeout(r, 5));
 
 /** Une réponse du service qu'on laisse partir quand on veut. */
@@ -19,7 +26,7 @@ function retenue() {
   return r;
 }
 
-async function monter({ refus = "", joignable = true } = {}) {
+async function monter({ refus = "", joignable = true, parler = true } = {}) {
   installerDom();
   globalThis.window = new (document.body.constructor)("window");
   for (const [balise, id] of [["div", "voix-alerte"], ["section", "bande-voix"], ["form", "composer"], ["textarea", "composer-input"], ["button", "btn-parler"], ["button", "btn-dicter"], ["div", "dictee-calque"], ["span", "dictee-etat"]]) {
@@ -28,16 +35,20 @@ async function monter({ refus = "", joignable = true } = {}) {
     document.body.appendChild(n);
   }
   document.getElementById("btn-dicter").appendChild(document.createElement("span"));
-  const banc = { creees: 0, modeles: [], connecteurs: [], preparees: [], liaisons: [], micros: [], naissance: retenue(), liste: retenue(), micro: retenue() };
+  const banc = { messages: [], genres: [], creees: 0, modeles: [], connecteurs: [], preparees: [], liaisons: [], micros: [], naissance: retenue(), liste: retenue(), micro: retenue() };
   const sessions = [{ session_id: "ancienne", kind: "assistant", slug: "assistant", state: "idle" }];
   globalThis.fetch = async (adresse, options = {}) => {
     let corps = {};
     if (options.method === "POST" && adresse === "/v1/sessions") {
       banc.creees += 1;
+      banc.genres.push(JSON.parse(options.body).kind);
       await banc.naissance.promesse;
       sessions.push({ session_id: "neuve", kind: "assistant", slug: "assistant", state: "idle" });
       corps = { session_id: "neuve" };
       banc.modeles.push(JSON.parse(options.body).model);
+    } else if (String(adresse).endsWith("/envois")) {
+      banc.messages.push([adresse, JSON.parse(options.body).message]);
+      corps = { etat: "parti", message_id: "" };
     } else if (options.method === "PATCH") {
       banc.connecteurs.push([adresse, JSON.parse(options.body)]);
     } else if (String(adresse).startsWith("/v1/sessions")) {
@@ -50,6 +61,11 @@ async function monter({ refus = "", joignable = true } = {}) {
   Object.assign(state, { token: "cookie", view: "code", espace: "assistant", sessions: [...sessions] });
   Object.assign(state, { modeleEnAttente: "grand-modele", mcpEnAttente: { cartes: true } });
   const chat = createChatController({ state, render: () => {}, views: {}, writeQuery: () => {} });
+  banc.envoyer = (texte) => {
+    document.getElementById("composer-input").value = texte;
+    return chat.onSend({ preventDefault() {} });
+  };
+  banc.finir = () => chat.cesserDObserver();
   const voix = createVoix({
     state,
     api: {
@@ -86,7 +102,7 @@ async function monter({ refus = "", joignable = true } = {}) {
   voix.bind();
   await voix.charger();
   voix.rendre();
-  cliquer(document.getElementById("btn-parler"));
+  if (parler) cliquer(document.getElementById("btn-parler"));
   await laisserFaire();
   return banc;
 }
@@ -147,6 +163,51 @@ test("« Terminer » puis « Parler » pendant la naissance : une seule conversa
   banc.naissance.partir();
   banc.liste.partir();
   await laisserFaire();
+  assert.deepEqual([banc.creees, banc.state.sessionId, banc.liaisons, banc.bande()], [1, "neuve", ["neuve"], true]);
+});
+
+test("« Terminer » puis « Envoyer » pendant la naissance : une seule conversation, et le message y part", async () => {
+  const banc = await monter();
+  banc.micro.partir();
+  await laisserFaire();
+  cliquer(document.getElementById("bande-voix").querySelector(".bouton-voix-principal"));
+  banc.envoyer("Bonjour");
+  await laisserFaire();
+  banc.naissance.partir();
+  banc.liste.partir();
+  await laisserFaire();
+  banc.finir();
+  assert.deepEqual([banc.creees, banc.state.sessionId, banc.liaisons], [1, "neuve", []]);
+  assert.deepEqual(banc.messages, [["/v1/sessions/neuve/envois", "Bonjour"]]);
+});
+
+test("envoyer à un agent de code pendant que naît celle de l'Assistant : chacun la sienne", async () => {
+  const banc = await monter();
+  banc.micro.partir();
+  await laisserFaire();
+  banc.state.espace = "projets";
+  banc.aller(null);
+  banc.envoyer("Bonjour");
+  await laisserFaire();
+  banc.naissance.partir();
+  banc.liste.partir();
+  await laisserFaire();
+  banc.finir();
+  assert.deepEqual(banc.genres, ["assistant", "code"]);
+  assert.equal(banc.messages.length, 1);
+});
+
+test("« Envoyer » puis « Parler » pendant la naissance : une seule conversation, et la voix s'y relie", async () => {
+  const banc = await monter({ parler: false });
+  banc.envoyer("Bonjour");
+  await laisserFaire();
+  banc.micro.partir();
+  cliquer(document.getElementById("btn-parler"));
+  await laisserFaire();
+  banc.naissance.partir();
+  banc.liste.partir();
+  await laisserFaire();
+  banc.finir();
   assert.deepEqual([banc.creees, banc.state.sessionId, banc.liaisons, banc.bande()], [1, "neuve", ["neuve"], true]);
 });
 

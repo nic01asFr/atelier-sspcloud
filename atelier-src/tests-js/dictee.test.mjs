@@ -76,6 +76,8 @@ function dicterDans(texte, { focus = true, curseur } = {}) {
   const dictee = creerDictee(champ);
   return { champ, dictee, entend: (t) => dictee.recevoir(t, false), finit: (t) => dictee.recevoir(t, true) };
 }
+/** La personne a fini d'agir : une seconde passe. */
+const laisserEcrire = (t) => t.mock.timers.tick(1000);
 const souligne = ({ champ, dictee }) => dictee.provisoire && champ.value.slice(dictee.provisoire.debut, dictee.provisoire.fin);
 
 // ── Le texte ────────────────────────────────────────────────────────────
@@ -122,13 +124,20 @@ for (const focus of [true, false]) {
     assert.equal(ecritures, 1);
   });
 
-  test(`corriger au clavier pendant la dictée : la correction reste, la suite vient au curseur (${ou})`, () => {
+  test(`corriger au clavier pendant la dictée : la suite attend que la personne ait fini, puis vient au curseur (${ou})`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const d = dicterDans("", { focus });
     d.entend("rendez-vous mardi");
     d.champ.effacer(5);
-    d.champ.taper("jeudi");
+    d.champ.taper("jeu");
     assert.equal(d.dictee.provisoire, null, "ce n'est plus provisoire");
+    d.entend("rendez-vous mardi à");
+    t.mock.timers.tick(900);
+    d.champ.taper("di");
+    t.mock.timers.tick(900);
     d.entend("rendez-vous mardi à neuf");
+    assert.equal(d.champ.value, "Rendez-vous jeudi", "le mot tapé reste entier");
+    t.mock.timers.tick(100);
     assert.equal(d.champ.value, "Rendez-vous jeudi à neuf");
     assert.equal(souligne(d), "à neuf");
     d.finit("Rendez-vous mardi à neuf heures.");
@@ -158,12 +167,43 @@ test("déplacer le curseur : ce qui est écrit reste, la suite va là où l'on e
   assert.equal(d.champ.value, "Et merci Bonjour à tous");
 });
 
-test("un texte choisi n'est pas remplacé : la phrase vient après", () => {
-  const d = dicterDans("Bonjour à tous.");
-  d.champ.cliquer(0, 7);
-  d.finit("Encore");
-  assert.equal(d.champ.value, "Bonjour encore à tous.");
+test("un texte choisi le reste, aussi longtemps qu'on veut : ce qu'on tape le remplace, puis la suite s'écrit", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const d = dicterDans("");
+  d.entend("rendez-vous mardi");
+  d.champ.cliquer(12, 17);
+  d.entend("rendez-vous mardi à");
+  d.entend("rendez-vous mardi à neuf");
+  t.mock.timers.tick(60000);
+  assert.deepEqual([d.champ.value, d.champ.selectionStart, d.champ.selectionEnd], ["Rendez-vous mardi", 12, 17]);
+  d.champ.taper("jeudi");
+  assert.equal(d.champ.value, "Rendez-vous jeudi");
+  let ecritures = 0;
+  d.champ.addEventListener("input", () => (ecritures += 1));
+  laisserEcrire(t);
+  assert.deepEqual([d.champ.value, ecritures], ["Rendez-vous jeudi à neuf", 1], "le dernier provisoire seul");
 });
+
+for (const [nom, lacher, attendu] of [
+  ["le choix défait : la suite va au curseur", (d) => d.champ.cliquer(17), "Rendez-vous mardi à neuf"],
+  [
+    "le focus parti : la suite vient après le texte choisi, qui reste",
+    (d) => {
+      document.actif = null;
+      d.champ.dispatchEvent(new Event("blur"));
+    },
+    "Rendez-vous mardi à neuf",
+  ],
+]) {
+  test(`un texte choisi, ${nom}`, () => {
+    const d = dicterDans("");
+    d.entend("rendez-vous mardi");
+    d.champ.cliquer(12, 17);
+    d.entend("rendez-vous mardi à neuf");
+    lacher(d);
+    assert.equal(d.champ.value, attendu);
+  });
+}
 
 test("le texte changé par la page sans le dire compte comme un geste", () => {
   const d = dicterDans("Avant");
@@ -173,9 +213,11 @@ test("le texte changé par la page sans le dire compte comme un geste", () => {
   assert.equal(d.champ.value, "Tout autre chose arrive");
 });
 
-test("Ctrl+Z retire la phrase dictée d'un coup, puis rend ce qui était écrit avant", () => {
+test("Ctrl+Z retire la phrase dictée d'un coup, puis rend ce qui était écrit avant", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const d = dicterDans("");
   d.champ.taper("Bonjour ");
+  laisserEcrire(t);
   d.entend("à");
   d.entend("à tous");
   d.finit("À tous.");
@@ -194,23 +236,61 @@ test("si l'annulation du navigateur rend autre chose, le texte d'avant revient t
   assert.equal(d.champ.value, "Bonjour à tous");
 });
 
-test("Ctrl+Z pendant le provisoire : seule la suite s'écrit encore", () => {
+test("le focus a quitté le champ : ce qui a pu être tapé ailleurs ne se défait pas", () => {
+  const d = dicterDans("");
+  d.entend("bonjour");
+  d.champ.dispatchEvent(new Event("blur"));
+  const commandes = [];
+  const { execCommand } = document;
+  document.execCommand = (c, ...reste) => (commandes.push(c), execCommand(c, ...reste));
+  d.entend("bonjour à tous");
+  assert.equal(d.champ.value, "Bonjour à tous");
+  d.entend("bonjour à tous et");
+  assert.deepEqual(commandes, ["insertText", "undo", "insertText"], "réécrit avec le focus, il s'annule de nouveau");
+});
+
+test("Ctrl+Z pendant le provisoire : seule la suite s'écrit encore", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const d = dicterDans("Bonjour ");
   d.entend("à tous");
   d.champ.annuler();
   d.finit("À tous et merci.");
+  laisserEcrire(t);
   assert.equal(d.champ.value, "Bonjour et merci.");
 });
 
-test("un accent en cours de frappe n'est pas interrompu : la phrase attend qu'il soit posé", () => {
+test("un mot en cours de composition n'est pas interrompu ; laissé ouvert une seconde, il se clôt et la phrase s'écrit", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const d = dicterDans("Bonjour ");
-  d.champ.dispatchEvent(new Event("compositionstart"));
+  const composer = (type) => d.champ.dispatchEvent(new Event(type));
+  let clos = 0;
+  d.champ.blur = () => ((clos += 1), (document.actif = null), composer("compositionend"), composer("blur"));
+  composer("compositionstart");
+  d.champ.taper("toi");
   d.entend("à");
-  d.finit("À tous.");
-  assert.equal(d.champ.value, "Bonjour ");
-  d.champ.taper("ê");
-  d.champ.dispatchEvent(new Event("compositionend"));
-  assert.equal(d.champ.value, "Bonjour ê à tous.");
+  t.mock.timers.tick(900);
+  composer("compositionupdate");
+  t.mock.timers.tick(900);
+  d.finit("À demain.");
+  assert.deepEqual([d.champ.value, clos], ["Bonjour toi", 0]);
+  t.mock.timers.tick(100);
+  assert.deepEqual([d.champ.value, clos], ["Bonjour toi à demain.", 1]);
+  assert.equal(document.activeElement, d.champ, "on tape encore");
+
+  composer("compositionstart");
+  t.mock.timers.tick(5000);
+  assert.equal(clos, 1, "rien n'attend : le mot reste ouvert");
+  d.entend("merci");
+  assert.deepEqual([d.champ.value, clos], ["Bonjour toi à demain. Merci", 2]);
+});
+
+test("déposer n'attend rien : ce qui était retenu s'écrit", () => {
+  const d = dicterDans("");
+  d.champ.taper("Oui");
+  d.finit("Et demain.");
+  assert.equal(d.champ.value, "Oui");
+  d.dictee.deposer();
+  assert.equal(d.champ.value, "Oui et demain.");
 });
 
 test("déposer : le provisoire devient du texte, et la phrase suivante est neuve", () => {
@@ -226,19 +306,41 @@ test("déposer : le provisoire devient du texte, et la phrase suivante est neuve
 test("les espaces et la majuscule suivent l'endroit", () => {
   for (const [avant, texte, apres, attendu] of [
     ["", "et voilà", "", "Et voilà"],
-    ["Bonjour", "Matin", "", " matin"],
-    ["Bonjour ", "Matin", "", "matin"],
+    ["Je vais à", "Marseille", "", " Marseille"],
+    ["Avec ", "Le Havre", "", "Le Havre"],
+    ["Avec ", "L'Atelier", "", "l'Atelier"],
+    ["Avec ", "L’Atelier", "", "l’Atelier"],
+    ["Bonjour ", "Et demain", "", "et demain"],
+    ["Bonjour ", "À neuf heures", "", "à neuf heures"],
+    ["Bonjour ", "Et", "", "et"],
+    ["Bonjour ", "Aujourd’hui", "", "Aujourd’hui"],
     ["Fini.", "et voilà", "", " Et voilà"],
     ["Fini\n", "et voilà", "", "Et voilà"],
-    ["l’", "Atelier", "", "atelier"],
-    ["(", "Matin", ")", "matin"],
-    ["Avec ", "SNCF Réseau", "", "SNCF Réseau"],
-    ["Bon", "Jour", "ami", " jour "],
-    ["Demain", "Matin", ", oui", " matin"],
+    ["l’", "Atelier", "", "Atelier"],
+    ["(", "Le matin", ")", "le matin"],
+    ["Avec ", "SNCF", "", "SNCF"],
+    ["Bon", "Pour", "ami", " pour "],
+    ["Demain", "Le matin", ", oui", " le matin"],
+    ["Oui ", "Et demain.", " on verra", "et demain"],
+    ["", "Demain.", "on verra", "Demain "],
+    ["Oui ", "Et demain...", " on verra", "et demain..."],
+    ["Oui ", "Et demain ?", " on verra", "et demain ?"],
+    ["", "Demain.", " On verra", "Demain."],
     ["", "À demain", "", "À demain"],
   ]) {
     assert.equal(ajuster(avant, texte, apres), attendu, JSON.stringify([avant, texte, apres]));
   }
+});
+
+test("la suite d'une phrase garde sa majuscule : « Le » n'en ouvre pas une nouvelle", () => {
+  assert.equal(ajuster("Avec ", "Le vieux port", "", true), "Le vieux port");
+  assert.equal(ajuster("", "le vieux port", "", true), "Le vieux port");
+  const d = dicterDans("");
+  d.entend("je lis");
+  d.champ.cliquer(0);
+  d.champ.cliquer(6);
+  d.finit("Je lis Le monde");
+  assert.equal(d.champ.value, "Je lis Le monde");
 });
 
 test("la suite d'une phrase dont le début est déjà écrit", () => {
@@ -302,8 +404,9 @@ async function monter({ session = "code", etat = { installee: true, joignable: t
     assurerConversation: noter("assurerConversation"),
     arreterLeTour: noter("arreterLeTour"),
     ouvrir: (options) => {
-      const voix = { options, arretee: 0, reprendre() {}, volume() {}, micro() {} };
+      const voix = { options, arretee: 0, conclusions: 0, reprendre() {}, volume() {}, micro() {} };
       voix.terminer = () => (voix.arretee += 1);
+      voix.conclure = () => ((voix.conclusions += 1), new Promise((finie) => (voix.finie = finie)));
       banc.voix = voix;
       banc.ouvertures.push(voix);
       options.surEtat({ etat: "prepare", etape: "", accord: null });
@@ -315,7 +418,20 @@ async function monter({ session = "code", etat = { installee: true, joignable: t
   banc.controleur.rendre();
   banc.dire = (texteDit, definitif = false) => banc.voix.options.surTexte({ qui: "vous", texte: texteDit, definitif });
   banc.ecouter = () => banc.voix.options.surEtat({ etat: "ecoute", etape: "", accord: null });
+  banc.partis = []; // ce qui est vraiment parti
+  page.composer.addEventListener("submit", () => {
+    const texteParti = page.champ.value.trim();
+    if (!texteParti) return;
+    banc.partis.push(texteParti);
+    page.champ.value = "";
+  });
   banc.envoyer = () => page.composer.dispatchEvent(new Event("submit"));
+  page.composer.requestSubmit = banc.envoyer;
+  /** Le service a dit la fin de la phrase, le délai est passé ou la ligne s'est coupée. */
+  banc.finir = async () => {
+    banc.voix.finie();
+    await laisserFaire();
+  };
   return banc;
 }
 async function dicter(options) {
@@ -330,9 +446,6 @@ const echap = (champs = {}) => document.body.dispatchEvent(new Event("keydown", 
 for (const session of ["code", "general", ""]) {
   test(`dicter dans ${session || "une conversation à naître"} : le champ reste là, aucune conversation, aucun réveil, aucun envoi`, async () => {
     const banc = await dicter({ session, texte: "Bonjour" });
-    let envois = 0;
-    banc.page.composer.addEventListener("submit", () => (envois += 1));
-    banc.page.composer.requestSubmit = () => (envois += 1);
     assert.equal(banc.voix.options.mode, "dictee");
     assert.equal(banc.page.composer.hidden, false);
     assert.equal(banc.page.bande.hidden, true);
@@ -341,8 +454,8 @@ for (const session of ["code", "general", ""]) {
     assert.match(banc.page.etat.textContent, /Dictée en cours/);
     banc.dire("envoie");
     banc.dire("Envoie.", true);
-    assert.equal(banc.page.champ.value, "Bonjour envoie.");
-    assert.deepEqual([envois, banc.appels, banc.voix.arretee], [0, [], 0]);
+    assert.equal(banc.page.champ.value, "Bonjour Envoie.");
+    assert.deepEqual([banc.partis, banc.appels, banc.voix.arretee], [[], [], 0]);
   });
 }
 
@@ -354,6 +467,11 @@ test("sans service voix, pas de bouton ; champ fermé, bouton éteint", async ()
   banc.page.champ.disabled = true;
   banc.controleur.rendre();
   assert.equal(banc.page.dicter.disabled, true);
+  banc.page.champ.disabled = false;
+  cliquer(banc.page.dicter);
+  banc.page.champ.disabled = true;
+  banc.controleur.rendre();
+  assert.equal(banc.page.dicter.disabled, false, "le micro ouvert, il peut toujours se fermer");
 });
 
 test("tant que le service n'écoute pas, l'écran ne dit pas « en cours »", async () => {
@@ -374,17 +492,57 @@ test("le provisoire se voit souligné, et seulement tant qu'il l'est", async () 
   assert.equal(banc.page.calque.hidden, true);
 });
 
-test("« Envoyer » à la main : le provisoire est dans le texte, le micro s'éteint, puis le message part", async () => {
+test("« Envoyer » à la main : la phrase finit de s'écrire, puis le message part, une fois", async () => {
   const banc = await dicter();
   banc.dire("à demain");
-  let parti = null;
-  banc.page.composer.addEventListener("submit", () => (parti = [banc.page.champ.value, banc.voix.arretee]));
   banc.envoyer();
-  assert.deepEqual(parti, ["À demain", 1]);
-  banc.page.champ.value = "";
+  assert.deepEqual([banc.partis, banc.voix.conclusions, banc.page.etat.textContent], [[], 1, "Fin de la phrase"]);
+  banc.envoyer();
+  banc.dire("à demain mat");
+  assert.equal(banc.page.champ.value, "À demain mat", "encore provisoire");
   banc.dire("À demain matin.", true);
+  await banc.finir();
+  assert.deepEqual([banc.partis, banc.voix.conclusions, banc.voix.arretee], [["À demain matin."], 1, 1]);
+  banc.dire("Trop tard.", true);
   assert.equal(banc.page.champ.value, "", "un texte en retard ne s'écrit plus");
   assert.match(banc.page.dicter.textContent, /Dicter/);
+  assert.equal(banc.page.etat.textContent, "");
+});
+
+test("la phrase ne finit pas (délai, ligne coupée) : ce qui est affiché part", async () => {
+  const banc = await dicter();
+  banc.dire("à demain");
+  banc.envoyer();
+  await banc.finir();
+  assert.deepEqual(banc.partis, ["À demain"]);
+});
+
+test("Échap annule l'envoi en attente, la phrase finit de s'écrire ; Entrée le redemande", async () => {
+  const banc = await dicter();
+  banc.dire("à demain");
+  banc.envoyer();
+  echap();
+  assert.equal(banc.page.etat.textContent, "Fin de la phrase");
+  banc.dire("À demain matin.", true);
+  await banc.finir();
+  assert.deepEqual([banc.partis, banc.page.champ.value], [[], "À demain matin."]);
+
+  cliquer(banc.page.dicter);
+  banc.envoyer();
+  echap();
+  banc.envoyer();
+  await banc.finir();
+  assert.deepEqual(banc.partis, ["À demain matin."]);
+});
+
+test("« Arrêter la dictée » puis « Entrée » pendant l'attente : le message part à la fin de la phrase", async () => {
+  const banc = await dicter();
+  banc.dire("à demain");
+  cliquer(banc.page.dicter);
+  banc.envoyer();
+  assert.deepEqual(banc.partis, []);
+  await banc.finir();
+  assert.deepEqual(banc.partis, ["À demain"]);
 });
 
 test("« Entrée » sur un champ vide n'envoie rien, et la dictée continue", async () => {
@@ -393,9 +551,25 @@ test("« Entrée » sur un champ vide n'envoie rien, et la dictée continue", as
   assert.equal(banc.voix.arretee, 0);
 });
 
-for (const [nom, partir] of [
+for (const [nom, arreter] of [
   ["Échap", () => echap()],
   ["« Arrêter la dictée »", (b) => cliquer(b.page.dicter)],
+]) {
+  test(`${nom} : la phrase commencée finit de s'écrire, puis la dictée s'arrête, sans rien envoyer`, async () => {
+    const banc = await dicter({ texte: "Bonjour" });
+    banc.dire("à tous");
+    arreter(banc);
+    arreter(banc);
+    assert.deepEqual([banc.voix.conclusions, banc.voix.arretee, banc.page.etat.textContent], [1, 0, "Fin de la phrase"]);
+    banc.dire("À tous et à demain.", true);
+    await banc.finir();
+    assert.deepEqual([banc.voix.arretee, banc.page.champ.value, banc.partis], [1, "Bonjour à tous et à demain.", []]);
+    assert.equal(banc.page.etat.textContent, "");
+    assert.equal(banc.page.parler.hidden, false);
+  });
+}
+
+for (const [nom, partir] of [
   ["changer de conversation", (b) => setSessionId(b.state, "general")],
   ["aller dans une autre vue", (b) => (b.state.view = "reglages")],
   ["se déconnecter", (b) => (b.state.token = "")],
@@ -414,15 +588,34 @@ for (const [nom, partir] of [
     banc.dire("À tous et à demain.", true);
     assert.equal(banc.page.champ.value, "Bonjour à tous");
   });
+
+  test(`${nom} pendant qu'un envoi attend : il est abandonné, le texte reste`, async () => {
+    const banc = await dicter({ texte: "Bonjour" });
+    banc.dire("à tous");
+    banc.envoyer();
+    partir(banc);
+    banc.controleur.rendre();
+    assert.equal(banc.voix.arretee, 1);
+    await banc.finir();
+    assert.deepEqual([banc.partis, banc.page.champ.value, banc.page.etat.textContent], [[], "Bonjour à tous", ""]);
+  });
 }
 
-test("Échap est d'abord à la fenêtre ouverte, et à l'accent en cours de frappe", async () => {
+test("Échap est d'abord à la fenêtre ouverte, au panneau de réglages, et à l'accent en cours de frappe", async () => {
   const banc = await dicter();
+  const panneau = document.createElement("div");
+  panneau.className = "popover";
+  document.body.appendChild(panneau);
+  document.addEventListener("keydown", () => (panneau.hidden = true)); // refermé par la page, avant ou après nous
+  echap();
+  assert.equal(panneau.hidden, true);
   banc.state.modal = { type: "confirmer" };
   echap();
   banc.state.modal = null;
   echap({ isComposing: true });
-  assert.equal(banc.voix.arretee, 0);
+  assert.equal(banc.voix.conclusions, 0);
+  echap();
+  assert.equal(banc.voix.conclusions, 1);
 });
 
 test("une erreur : la phrase de « Parler », le texte reste, et « Réessayer » reprend la dictée", async () => {
@@ -444,7 +637,7 @@ test("la ligne se coupe et reprend : le provisoire reste, la phrase suivante est
   banc.voix.options.surEtat({ etat: "prepare", etape: "", accord: null });
   banc.ecouter();
   banc.dire("Bonne journée.", true);
-  assert.equal(banc.page.champ.value, "À demain bonne journée.");
+  assert.equal(banc.page.champ.value, "À demain Bonne journée.");
 });
 
 test("« Parler » et « Dicter » s'excluent : ouvrir l'un ferme l'autre", async () => {
@@ -471,6 +664,7 @@ test("un double clic sur « Dicter » ou « Arrêter la dictée » ne touche pas
   t.mock.timers.tick(400);
   assert.ok(!garde());
   cliquer(banc.page.dicter);
+  await banc.finir();
   assert.ok(garde());
 });
 

@@ -93,6 +93,10 @@ class EvenementSimule {
   stopPropagation() {
     this.propagationArretee = true;
   }
+  stopImmediatePropagation() {
+    this.propagationArretee = true;
+    this.arretImmediat = true;
+  }
 }
 
 export class Noeud {
@@ -302,7 +306,10 @@ export class Noeud {
     if (!ev.target) ev.target = this;
     for (let n = this; n; n = n.parentNode) {
       ev.currentTarget = n;
-      for (const fn of [...(n.ecouteurs.get(ev.type) || [])]) fn.call(n, ev);
+      for (const fn of [...(n.ecouteurs.get(ev.type) || [])]) {
+        fn.call(n, ev);
+        if (ev.arretImmediat) break;
+      }
       if (!ev.bubbles || ev.propagationArretee) break;
     }
     return !ev.defaultPrevented;

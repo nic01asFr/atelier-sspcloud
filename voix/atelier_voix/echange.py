@@ -167,6 +167,8 @@ class Echange:
                 self._couper_la_parole(bouton=True)
             case contrat.FinDeParole():
                 await self._oreille.conclure()
+                if self._agent is None:
+                    self._lancer(self._dire_la_phrase_finie())
             case contrat.Joue(actif, generation):
                 self._bouche.joue(actif, generation)
         self._actualiser()
@@ -227,6 +229,11 @@ class Echange:
             self._montrer_la_phrase(texte)
         else:
             self._a_envoyer.put_nowait(phrase)  # ce qui est retenu attend de savoir si l'on interrompt
+
+    async def _dire_la_phrase_finie(self) -> None:
+        """Le client attend ce signal pour fermer ou envoyer : il part même si rien n'a été dit."""
+        await self._oreille.attendre()
+        self._montrer_la_phrase("")
 
     def _parole_sans_suite(self) -> None:
         """Un bruit, une hésitation : tout reprend comme avant."""

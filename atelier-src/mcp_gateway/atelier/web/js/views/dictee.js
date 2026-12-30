@@ -5,6 +5,8 @@
  * d'écran ignorent. `controllers/voix.js` décide, `voix/dictee.js` écrit.
  */
 
+const TEXTES = { prepare: "La voix se prépare", ecoute: "Dictée en cours", conclut: "Fin de la phrase" };
+
 function el(classe, texte) {
   const n = document.createElement("span");
   n.className = classe;
@@ -42,9 +44,9 @@ export function creerVueDictee({ composer, champ, calque, bouton, etat }) {
       );
       suivre();
     },
-    /** @param {"" | "prepare" | "ecoute"} phase — vide : on ne dicte pas */
+    /** @param {"" | "prepare" | "ecoute" | "conclut"} phase — vide : on ne dicte pas */
     montrer(phase) {
-      bouton.disabled = champ.disabled;
+      bouton.disabled = champ.disabled && !phase; // un micro ouvert peut toujours se fermer
       suivre();
       if (phase === montree) return;
       montree = phase;
@@ -53,7 +55,7 @@ export function creerVueDictee({ composer, champ, calque, bouton, etat }) {
       bouton.title = phase ? "Arrêter la dictée (Échap)" : titre;
       libelle.textContent = phase ? "Arrêter la dictée" : "Dicter";
       etat.dataset.phase = phase;
-      etat.textContent = { prepare: "La voix se prépare", ecoute: "Dictée en cours" }[phase] || "";
+      etat.textContent = TEXTES[phase] || "";
     },
   };
 }

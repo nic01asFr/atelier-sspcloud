@@ -2299,3 +2299,45 @@ def test_l_echange_derriere_le_serveur() -> None:
             assert ws.receive_json()["code"] == "acces_retire"
             assert ws.receive()["code"] == 1000
         assert not client.app.state.place.occupee
+
+
+FIN_DE_LA_PHRASE = {"qui": "vous", "texte": "", "definitif": True}
+
+
+@pytest.mark.parametrize(
+    ("dite", "attendus"),
+    [
+        ("Je voudrais savoir", [{"qui": "vous", "texte": "Je voudrais savoir", "definitif": True}]),
+        (None, []),
+        ("Euh.", [{"qui": "vous", "texte": "", "definitif": False}]),
+    ],
+    ids=["phrase en cours", "silence", "hésitation"],
+)
+def test_la_fin_de_parole_finit_la_phrase_dictee_et_le_dit_toujours(dite: str | None, attendus: list[dict]) -> None:
+    async def scenario(banc) -> None:
+        provisoires = 0
+        if dite is None:
+            await banc.se_taire(5)
+        else:
+            banc.relecteur.textes.append(dite)
+            await banc.parler(20)
+            provisoires = 1
+        assert len(banc.recus("texte")) == provisoires
+        await banc.echange.recevoir(contrat.FinDeParole())
+        await banc.echange._oreille.attendre()
+        await laisser_faire()
+        assert banc.recus("texte")[provisoires:] == [*attendus, FIN_DE_LA_PHRASE]
+
+    essai(scenario, mode="dictee", flux=[(["Je voud"], "")])
+
+
+def test_la_fin_de_parole_ne_dit_rien_de_plus_en_conversation() -> None:
+    async def scenario(banc) -> None:
+        await banc.echange.recevoir(contrat.FinDeParole())
+        await banc.dire("Où en est le toit ?")
+        await banc.echange.recevoir(contrat.FinDeParole())
+        await banc.echange._oreille.attendre()
+        await laisser_faire()
+        assert banc.recus("texte") == [{"qui": "vous", "texte": "Où en est le toit ?", "definitif": True}]
+
+    essai(scenario)

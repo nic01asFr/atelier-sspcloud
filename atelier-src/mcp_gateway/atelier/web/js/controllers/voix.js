@@ -29,6 +29,9 @@ const demandeAuFil = (state) =>
     (m.blocks || []).some((b) => b.type === "decision" && (b.etat || "en_attente") === "en_attente"),
   );
 
+/** Échap le referme : la même touche n'arrête pas la dictée. */
+const panneauOuvert = () => [...document.querySelectorAll(".popover")].some((n) => !n.hidden);
+
 /** La barre d'espace y a déjà un sens. */
 const aSaBarreDEspace = (cible) =>
   onEcrit(cible) || ["button", "a", "summary", "input"].includes(String(cible?.tagName || "").toLowerCase());
@@ -58,12 +61,11 @@ export function createVoix({
   let bande = null;
   let saisie = null; // ce qu'on dicte dans la zone de saisie
   let vueDictee = null;
-  let ouverte = null; // l'échange en cours : { dictee, voix, espace, sessionId, vue, dit, micro, tenu, demandeVue }
+  let ouverte = null; // l'échange en cours, tel que `commencer` le pose
   let fin = null; // { code, phrase, dictee, espace, sessionId }
   let volume = VOLUME_DE_DEPART;
   let sansRepetition = false; // la touche qui a ouvert ou fermé la voix est peut-être encore tenue
-  let naissance = null; // la conversation qu'on crée, tant qu'elle n'est pas là
-  let fenetre = false; // une fenêtre est ouverte par-dessus : les touches sont à elle
+  let fenetre = false; // une fenêtre ou un panneau est ouvert par-dessus : la touche est à lui
 
   async function charger() {
     try {
@@ -102,7 +104,7 @@ export function createVoix({
 
   function dicter() {
     if (ouverte?.dictee) {
-      fermer();
+      conclure();
       return;
     }
     fermer();
@@ -125,6 +127,8 @@ export function createVoix({
       micro: true,
       tenu: false,
       demandeVue: false,
+      conclut: false, // le micro est coupé, la phrase finit de s'écrire
+      envoi: false, // le message part ensuite
     };
     const encore = () => ouverte === ici;
     ouverte = ici;
@@ -168,12 +172,11 @@ export function createVoix({
    */
   async function naitre(ici) {
     const { espace } = ici;
-    naissance ||= assurerConversation((nee) => {
+    const id = await assurerConversation((nee) => {
       if (!state.token || state.view !== "code" || !aLEcran({ espace, sessionId: null })) return false;
       for (const lieu of [ouverte, fin]) if (lieu && aLEcran(lieu)) lieu.sessionId = nee;
       return true;
-    }).finally(() => (naissance = null));
-    const id = await naissance;
+    });
     if (ouverte === ici) reveiller(id);
     render();
     return id;
@@ -183,6 +186,20 @@ export function createVoix({
   async function verifier(encore) {
     const etat = await api.etatDeLaVoix().catch(() => null);
     if (encore() && etat && !etat.joignable) fermer({ code: "indisponible", phrase: "" });
+  }
+
+  /** Arrêter de dicter : la phrase commencée finit de s'écrire, puis le message part si on l'a demandé. */
+  async function conclure() {
+    const ici = ouverte;
+    if (ici.conclut) return;
+    ici.conclut = true;
+    sansRepetition = true;
+    rendre();
+    await ici.voix.conclure();
+    if (ouverte !== ici) return;
+    const part = ici.envoi && !quittee();
+    fermer();
+    if (part) $("composer").requestSubmit();
   }
 
   /** `raison` nulle : on l'a voulu. Sinon l'alerte reste là où l'on parlait. */
@@ -230,7 +247,7 @@ export function createVoix({
 
   /** Tenue, la touche se répète sur ce qui vient de recevoir le focus : elle y agirait à notre place. */
   function auClavierDAbord(e) {
-    fenetre = !!state.modal; // Échap ferme la fenêtre : ensuite, elle ne serait déjà plus là
+    fenetre = !!state.modal || (e.key === "Escape" && panneauOuvert()); // Échap ferme la fenêtre : ensuite, elle ne serait déjà plus là
     sansRepetition &&= !!e.repeat;
     if (!sansRepetition || !["Enter", " "].includes(e.key)) return;
     e.preventDefault();
@@ -240,8 +257,10 @@ export function createVoix({
   function auClavier(e) {
     if (!ouverte || fenetre || e.defaultPrevented) return;
     if (e.key === "Escape") {
-      if (ouverte.dictee && !e.isComposing) fermer();
-      else if (ouverte.vue.etat === "parle") taire();
+      if (ouverte.dictee && !e.isComposing) {
+        ouverte.envoi = false;
+        conclure();
+      } else if (ouverte.vue.etat === "parle") taire();
       return;
     }
     if (e.key !== " " || ouverte.micro || aSaBarreDEspace(e.target)) return;
@@ -253,11 +272,18 @@ export function createVoix({
     if (e.key === " " && ouverte?.tenu) tenir(false);
   }
 
-  function avantLEnvoi() {
+  /** L'envoi attend la fin de la phrase : `conclure` le relance, la dictée fermée. */
+  function avantLEnvoi(e) {
     fin = null;
     const plein = $("composer-input").value.trim() || state.composerAttachments?.length;
-    if (ouverte?.dictee && plein) fermer();
-    else rendre();
+    if (!ouverte?.dictee || !plein) {
+      rendre();
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    ouverte.envoi = true;
+    conclure();
   }
 
   function bind() {
@@ -280,7 +306,7 @@ export function createVoix({
     saisie = creerDictee(champ, () => vueDictee.souligner(saisie.provisoire));
     $("btn-parler").addEventListener("click", cliquer);
     $("btn-dicter").addEventListener("click", dicter);
-    $("composer").addEventListener("submit", avantLEnvoi, true); // le micro s'éteint, puis le message part
+    $("composer").addEventListener("submit", avantLEnvoi, true);
     document.addEventListener("keydown", auClavierDAbord, true);
     document.addEventListener("keydown", auClavier);
     document.addEventListener("keyup", auRelachement);
@@ -319,7 +345,7 @@ export function createVoix({
     bouton.hidden = !installee || dictee;
     bouton.title = TITRES[destination().vers];
     $("btn-dicter").hidden = !installee;
-    vueDictee.montrer(!dictee ? "" : ouverte.vue.etat === "prepare" ? "prepare" : "ecoute");
+    vueDictee.montrer(!dictee ? "" : ouverte.conclut ? "conclut" : ouverte.vue.etat === "prepare" ? "prepare" : "ecoute");
     $("composer").hidden = !!ouverte && !dictee;
     $("bande-voix").hidden = !ouverte || dictee;
     const alerte = $("voix-alerte");

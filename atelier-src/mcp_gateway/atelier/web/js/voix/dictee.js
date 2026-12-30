@@ -2,7 +2,8 @@
  * Écrire dans un champ ce que la personne dicte, sans jamais défaire ce qu'elle y écrit elle-même.
  *
  * Le provisoire occupe un seul morceau du texte, remplacé à chaque nouvelle. Dès que la personne tape, efface,
- * colle ou déplace le curseur, ce morceau devient du texte ordinaire : la suite de la phrase s'écrit au curseur.
+ * colle ou déplace le curseur, ce morceau devient du texte ordinaire : la suite de la phrase s'écrit au curseur, une
+ * fois que la personne a fini d'agir.
  * Ici, rien n'envoie jamais le texte.
  */
 
@@ -11,15 +12,38 @@ const MOT = /[\p{L}\p{N}]+/gu;
 const COLLE_AVANT = /(^|[\s([{«“‘’'/-])$/u;
 const COLLE_APRES = /^($|[\s)\]}»”.,…;:!?])/u;
 const DEBUT_DE_PHRASE = /(^|[.!?…]|\n)\s*$/u;
+/** Les seuls mots qui perdent leur majuscule au milieu d'une phrase : un autre est peut-être un nom. */
+const MOTS_OUTILS = new Set(
+  (
+    "c' d' j' l' m' n' s' t' qu' jusqu' lorsqu' puisqu' à après au aux avant avec car ce ces cet cette chez comme dans de " +
+    "depuis des donc dont du elle elles en entre et eux il ils je jusque la le les leur leurs lorsque lui ma mais me mes " +
+    "moi mon ne ni nos notre nous on or ou où par pas pendant pour puis puisque quand que qui quoi sa sans se ses si son " +
+    "sous sur ta te tes toi ton tu un une vers vos votre vous y"
+  ).split(" "),
+);
+/** Le temps laissé à la personne après son dernier geste, avant de reprendre l'écriture. */
+const REPOS_MS = 1000;
 
 const simple = (mot) => mot.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** `texte` prêt à entrer entre `avant` et `apres` : ses espaces, et sa majuscule selon l'endroit. */
-export function ajuster(avant, texte, apres) {
-  const lettre = DEBUT_DE_PHRASE.test(avant)
-    ? texte.replace(/^\p{Ll}/u, (l) => l.toUpperCase())
-    : texte.replace(/^\p{Lu}(?!\p{Lu})/u, (l) => l.toLowerCase()); // un sigle garde les siennes
-  return `${COLLE_AVANT.test(avant) ? "" : " "}${lettre}${COLLE_APRES.test(apres) ? "" : " "}`;
+const enMinuscule = (texte) => texte.replace(/^\p{Lu}/u, (l) => l.toLowerCase());
+
+/** Un mot-outil, sauf devant une majuscule : « Le Havre ». */
+function ouvreParUnMotOutil(texte) {
+  const mot = texte.match(/^[\p{L}\p{N}]+['’]?/u)?.[0] || "";
+  return MOTS_OUTILS.has(enMinuscule(mot).replace("’", "'")) && !/^\S+\s+\p{Lu}/u.test(texte);
+}
+
+/**
+ * `texte` prêt à entrer entre `avant` et `apres` : ses espaces, sa majuscule et son point final selon l'endroit.
+ * `suite` : il continue une phrase dont le début est écrit, sa majuscule est donc celle d'un nom.
+ */
+export function ajuster(avant, texte, apres, suite = false) {
+  let dit = texte;
+  if (DEBUT_DE_PHRASE.test(avant)) dit = dit.replace(/^\p{Ll}/u, (l) => l.toUpperCase());
+  else if (!suite && ouvreParUnMotOutil(dit)) dit = enMinuscule(dit);
+  if (/^\s*\p{Ll}/u.test(apres)) dit = dit.replace(/([^.])\.$/u, "$1");
+  return `${COLLE_AVANT.test(avant) ? "" : " "}${dit}${COLLE_APRES.test(apres) ? "" : " "}`;
 }
 
 /**
@@ -56,7 +80,9 @@ export function laSuite(deja, texte) {
 export function creerDictee(champ, surChange = () => {}) {
   let morceau = null; // le provisoire : { debut, fin, dit, avant, apres, annulable }, le champ sans lui puis avec
   let deja = ""; // ce que la phrase en cours a déjà laissé dans le texte
-  let retenus = null; // un caractère se compose au clavier : ce qui arrive attend
+  let retenus = []; // ce qui attend que la personne ait fini d'agir
+  let repos = null; // la minuterie de son dernier geste
+  let compose = false; // le clavier tient un mot ouvert, un accent ou un mot entier au téléphone
   let nous = false; // c'est nous qui écrivons
 
   const intact = () =>
@@ -91,11 +117,11 @@ export function creerDictee(champ, surChange = () => {}) {
     return false;
   }
 
-  function ecrire(dit) {
+  function ecrire(dit, suite) {
     const base = morceau ? morceau.avant : champ.value;
     const place = morceau ? morceau.debut : champ.selectionEnd; // un texte choisi reste, la phrase vient après
     if (!morceau && !dit) return;
-    const insere = dit && ajuster(base.slice(0, place), dit, base.slice(place));
+    const insere = dit && ajuster(base.slice(0, place), dit, base.slice(place), suite);
     nous = true;
     try {
       const annulable = remplacer(base, place, insere);
@@ -106,33 +132,75 @@ export function creerDictee(champ, surChange = () => {}) {
     }
   }
 
-  function recevoir(texte, definitif) {
-    if (retenus) {
-      retenus.push([texte, definitif]);
-      return;
-    }
+  function inscrire(texte, definitif) {
     surveiller();
-    ecrire(deja ? laSuite(deja, texte) : texte.trim());
+    ecrire(deja ? laSuite(deja, texte) : texte.trim(), !!deja);
     if (definitif) morceau = null;
     if (definitif || !texte) deja = "";
     surChange();
   }
 
-  function rendreLesRetenus() {
-    const recus = retenus || [];
-    retenus = null;
-    for (const [texte, definitif] of recus) recevoir(texte, definitif);
+  // -- laisser agir -----------------------------------------------------------
+
+  /** Elle tape, ou elle a choisi un texte qu'elle va remplacer. */
+  const agit = () => !!repos || (document.activeElement === champ && champ.selectionStart !== champ.selectionEnd);
+
+  /** Un clavier de téléphone peut tenir un mot ouvert sans fin, et l'on n'écrit pas dans un mot ouvert. */
+  function clore() {
+    if (!compose) return;
+    nous = true;
+    champ.blur();
+    champ.focus({ preventScroll: true });
+    nous = false;
   }
 
-  champ.addEventListener("input", surveiller);
-  document.addEventListener("selectionchange", surveiller);
-  champ.addEventListener("compositionstart", () => (retenus = []));
-  champ.addEventListener("compositionend", rendreLesRetenus);
+  function rendreLesRetenus() {
+    if (!retenus.length) return;
+    clore();
+    for (const [texte, definitif] of retenus.splice(0)) inscrire(texte, definitif);
+  }
+
+  function rendreSiElleAFini() {
+    if (!nous && !agit()) rendreLesRetenus();
+  }
+
+  function arreterLAttente() {
+    clearTimeout(repos);
+    repos = null;
+  }
+
+  function noterUnGeste() {
+    if (nous) return;
+    surveiller();
+    arreterLAttente();
+    repos = setTimeout(() => {
+      repos = null;
+      rendreSiElleAFini();
+    }, REPOS_MS);
+  }
+
+  for (const geste of ["input", "compositionstart", "compositionupdate"]) champ.addEventListener(geste, noterUnGeste);
+  champ.addEventListener("compositionstart", () => (compose = true));
+  champ.addEventListener("compositionend", () => (compose = false));
+  champ.addEventListener("blur", () => {
+    if (morceau) morceau.annulable = false; // « annuler » déferait ce qui a été tapé ailleurs depuis
+    rendreSiElleAFini();
+  });
+  document.addEventListener("selectionchange", () => {
+    surveiller();
+    rendreSiElleAFini();
+  });
 
   return {
-    recevoir,
-    /** La phrase en cours s'arrête là : ce qui en est écrit reste. */
+    recevoir(texte, definitif) {
+      const [attend, fini] = retenus.at(-1) || [];
+      if (attend && !fini) retenus.pop(); // un provisoire remplace le précédent, là aussi
+      retenus.push([texte, definitif]);
+      rendreSiElleAFini();
+    },
+    /** La phrase en cours s'arrête là, sans rien attendre : ce qui en est écrit reste. */
     deposer() {
+      arreterLAttente();
       rendreLesRetenus();
       figer();
       deja = "";
