@@ -215,6 +215,8 @@ bloque, message dans le fil pour ce qui concerne un tour.
 | `/` | aller au composeur (hors d'un champ de saisie) |
 | `Alt+N` | nouvelle conversation (Code ou Assistant) |
 | `Échap` | refermer le panneau ou le menu ouvert (« Affichage », « Détails techniques », « Moi ») |
+| `Échap` pendant que la voix parle | la faire taire, sans quitter la voix |
+| `Espace` tenu, micro coupé | parler le temps qu'on le tient (hors d'un champ ou d'un bouton) |
 | `↓` sur un bouton de menu | ouvrir le menu ; `↑` `↓` `Début` `Fin` s'y déplacent |
 | `Entrée` / `Maj+Entrée` | envoyer / aller à la ligne, dans le composeur |
 | `Entrée` / `Espace` | activer une ligne ou une carte ayant le focus |
@@ -237,11 +239,18 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 - Panneau de gauche replié (≥ 721 px) : la page prend toute la largeur ; avec le
   panneau d'applications ouvert, le fil et lui se partagent l'écran.
 
-## Réservé
+## La voix
 
-Le futur bouton micro (dictée) se place à gauche d'« Envoyer », au gabarit de
-la pièce jointe (`composer-tool-btn`, icône `micro`). L'emplacement est noté
-dans `index.html` ; l'étude est dans `docs/vision/voix.md`.
+« Parler » se place à gauche d'« Envoyer », et n'apparaît que si le service voix est
+installé. Pendant qu'on parle, une bande (`views/bande-voix.js`, `css/voix.css`) prend
+la place de la zone de saisie, dont le brouillon reste intact. La bande dit l'état en
+toutes lettres et la phrase en cours ; la réponse de l'agent s'écrit dans le fil, et
+nulle part ailleurs. Un accord se donne toujours dans le fil. La bande et le micro vont
+ensemble : quitter la conversation, la page ou la session ferme les deux
+(`controllers/voix.js`). On ne parle qu'à un Assistant : dans une conversation de code,
+le bouton mène à celui du projet, et le micro attend le clic suivant.
+
+La dictée viendra à gauche de « Parler » ; l'étude est dans `docs/vision/voix.md`.
 
 ### L'accueil d'une conversation et la fiche d'un projet
 

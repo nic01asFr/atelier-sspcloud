@@ -914,5 +914,5 @@ export function createChatController(ctx) {
     }
   }
 
-  return { onSend, observer, cesserDObserver, annulerEnFile };
+  return { onSend, observer, cesserDObserver, annulerEnFile, assurerConversation };
 }

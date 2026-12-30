@@ -23,6 +23,12 @@ js/
     empreinte-lecture.js # signature d'une lecture, sans les champs qui bougent seuls (évite de redessiner)
     compositeur/         # le compositeur : définition, références, conditions, formulaires par type d'étape,
                          # vérification en direct, essai d'une étape (voir views/composition-builder.js)
+  voix/
+    son.js               # le micro et la lecture : un seul AudioContext, né dans le clic
+    capture.worklet.js   # le micro en trames de 32 ms, 16 kHz
+    lecture.worklet.js   # la voix, jouée et vidée par génération
+    cadence.js           # changer de fréquence, PCM 16 bits
+    liaison.js           # une conversation ou une dictée avec le service (contrat voix/1), reprises
   services/
     catalog.js           # refresh projects/sessions/mcp
     veille-executions.js # relecture des exécutions affichées (4 s / 15 s), minuterie injectable
@@ -31,6 +37,7 @@ js/
     shell.js             # login/hub, onglets, dispatch
     code-tree.js         # arbre projets code
     code-chat.js         # thread + composer + barre session
+    bande-voix.js        # la bande de voix, à la place du composeur pendant qu'on parle
     connectors.js        # liste MCP
     agent.js             # profils gateway (M6/M7)
   controllers/
@@ -38,6 +45,7 @@ js/
     projects.js
     sessions.js
     chat.js
+    voix.js              # « Parler » : ouvrir la voix sur un Assistant, l'éteindre quand on le quitte
     connectors.js
     agent.js
 ```

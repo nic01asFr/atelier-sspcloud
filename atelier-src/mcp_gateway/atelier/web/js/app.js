@@ -45,6 +45,7 @@ import { createFicheProjet } from "./controllers/fiche-projet.js";
 import { createAgentsDuProjet } from "./controllers/agents-du-projet.js";
 import { createAssistantDuProjet } from "./controllers/assistant-du-projet.js";
 import { createVolet } from "./controllers/volet.js";
+import { createVoix } from "./controllers/voix.js";
 import { createLargeurDuPanneau } from "./controllers/largeur-panneau.js";
 import { createMenuDeroulant } from "./ui/menu-deroulant.js";
 import { createNotifications } from "./controllers/notifications.js";
@@ -66,6 +67,7 @@ function createApp() {
   let veilleDesExecutions = null;
   // Le panneau de gauche naît plus bas ; le rendu le sollicite dès qu'il existe.
   let volet = null;
+  let voix = null;
   const render = () => {
     shell.renderApp();
     volet?.appliquer();
@@ -80,6 +82,8 @@ function createApp() {
     chat?.observer?.(state.view === "code" ? state.sessionId : null);
     // La veille suit l'écran : elle démarre là où l'on regarde des exécutions, et s'arrête ailleurs.
     veilleDesExecutions?.synchroniser();
+    // La voix aussi : elle s'éteint dès qu'on quitte sa conversation.
+    voix?.rendre();
   };
 
   let logout = (msg) => {
@@ -169,7 +173,10 @@ function createApp() {
     composerInput,
     actions: filActions,
     // L'onglet « En cours » dit la même chose que le fil, au même moment.
-    apresLeFil: () => ctx.views.panneau?.suivreLeFil(),
+    apresLeFil: () => {
+      ctx.views.panneau?.suivreLeFil();
+      voix?.rendre();
+    },
   });
 
   const composerMcpHolder = {};
@@ -433,6 +440,7 @@ function createApp() {
       theme.appliquerMeta(meta);
     },
     apresEntree: () => {
+      voix.charger().then(render);
       validation.rafraichirCompte();
       validation.veiller();
       aTraiter.rafraichir();
@@ -452,6 +460,17 @@ function createApp() {
     views: ctx.views,
     composerInput,
     writeQuery,
+  });
+
+  // « Parler » : la voix, sur la conversation d'un Assistant.
+  voix = createVoix({
+    state,
+    api,
+    render,
+    ouvrirAssistant: assistantDuProjet.ouvrir,
+    ouvrirGeneral: () => navigateView("assistant"),
+    assurerConversation: () => chat.assurerConversation(""),
+    arreterLeTour: () => composerInput.arreterLeTour(),
   });
 
   /**
@@ -638,6 +657,7 @@ function createApp() {
     reglagesFil.bind();
     theme.bind();
     volet.bind();
+    voix.bind();
     createLargeurDuPanneau().bind();
     menuMoi.bind();
     notifications.bind();

@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/compositeur.css?v=20261220-coque" />
   <link rel="stylesheet" href="/css/executions.css?v=20261220-coque" />
   <link rel="stylesheet" href="/css/variantes.css?v=20261220-coque" />
+  <link rel="stylesheet" href="/css/voix.css?v=20261220-coque" />
 </head>
 <body>
   <!-- La page de connexion du design system : une carte, la marque, une seule chose à saisir. -->
@@ -130,6 +131,10 @@
         <div id="banner" class="banner" hidden></div>
         <div id="thread" class="thread" aria-live="polite"></div>
         <div class="fil-retour"><button type="button" id="btn-bas-du-fil" class="fil-retour-bouton" hidden>Aller en bas</button></div>
+        <!-- La voix (js/controllers/voix.js) : pourquoi elle s'est arrêtée, et la bande
+             qui prend la place de la zone de saisie pendant qu'on parle. -->
+        <div id="voix-alerte" role="alert"></div>
+        <section id="bande-voix" class="bande-voix" hidden aria-label="Conversation à voix haute"></section>
         <form id="composer" class="composer">
           <div class="composer-main">
             <div class="composer-input-wrap">
@@ -170,10 +175,9 @@
                   <div id="composer-mode-menu" class="composer-choix" role="menu" aria-label="Mode de travail" hidden></div>
                 </div>
                 <div class="composer-actions">
-                  <!-- Emplacement réservé au futur bouton micro (dictée), à gauche
-                       d'« Envoyer » : même gabarit que la pièce jointe
-                       (`composer-tool-btn`, icône `micro` de ui/icones.js). Étude
-                       en cours : docs/vision/voix.md. Non implémenté. -->
+                  <!-- « Parler » : absent tant que le service voix n'est pas installé.
+                       La dictée viendra à sa gauche. -->
+                  <button type="button" id="btn-parler" class="bouton-voix" hidden><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 7v10"/><path d="M20 10v4"/></svg></span><span>Parler</span></button>
                   <button type="submit" id="btn-send" disabled><span class="btn-send-texte">Envoyer</span></button>
                   <button type="button" id="btn-stop" class="composer-stop" hidden>Arrêter</button>
                 </div>
