@@ -17,7 +17,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   prend la place de la zone de saisie, dit si la voix écoute, réfléchit ou parle, et permet de couper le micro, de la faire
   taire, d'arrêter le travail ou de terminer. La réponse s'écrit dans la conversation, et un accord se donne toujours à l'écran.
   Un travail demandé à la voix ne tourne jamais en mode libre. Dans une conversation de code, le bouton mène à l'Assistant du
-  projet. *Essayé dans Chrome avec un micro et des moteurs factices ; pas encore avec une vraie voix ni un téléphone.*
+  projet. *Essayé dans la page avec une vraie voix, sur deux questions ; pas encore sur un téléphone.*
+- **Des réponses plus rapides à la voix** : l'agent répond à une phrase dite sans raisonner, tant qu'il n'a rien à chercher
+  (premier mot en 0,4 s au lieu de 4 s avec Qwen 4 ; une question à plusieurs recherches reste longue), et la première
+  question après un redémarrage n'attend plus 32 s la copie des conversations. À une demande de liste, il dit combien il y en a et en cite trois. Couper une réponse ne fait plus perdre la
+  demande d'accord qui la suivait. *Mesuré avec le vrai agent et des questions écrites ; pas encore à la voix.*
 - **Dicter un message** : un bouton « Dicter », dans toute conversation. Ce que vous dites s'écrit dans la zone de saisie ; vous
   relisez, corrigez même pendant la dictée, et envoyez vous-même. *Mêmes limites d'essai que « Parler ».*
 - **Le service voix** s'installe à part (dossier `voix/`, chart `voix`, image `atelier-voix`). Il écoute, transcrit et parle en

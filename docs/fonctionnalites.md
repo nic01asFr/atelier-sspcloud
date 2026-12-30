@@ -1154,7 +1154,13 @@ continue ? » : la note jointe au message suivant dit à l'agent que la personne
 ne soit pas pris pour la réponse à une question qu'elle n'a pas entendue. Aucun son n'est conservé ; le journal ne garde que
 la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8) : à un
 message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
-message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ».
+message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ». Couper une réponse ne fait
+pas perdre la demande d'accord qui la suivait : la voix la redit, sauf si elle a été réglée entre-temps.
+
+**L'agent répond à une phrase dite sans raisonner d'abord** : à la voix, le raisonnement est un silence. Le relais
+(`relais_llm.py`) reconnaît la note jointe à la phrase et demande la première réponse avec l'effort `none`. Dès qu'un outil a
+répondu, l'agent raisonne de nouveau : sans cela, il se trompait en lisant ce qu'il venait de chercher. Un message écrit garde
+son raisonnement, dans la même conversation, sans relancer l'agent. Un modèle qui refuse cet effort raisonne comme avant.
 
 ### De la page au service
 
@@ -1185,7 +1191,9 @@ fin de l'échange, quelle qu'en soit la cause.
 
 **Le réveil** démarre le processus de l'agent sans lui écrire, avec exactement les réglages qu'aura le tour dit (hors du mode
 libre) : la première phrase le trouve prêt. Il ne touche jamais un agent qui travaille, ne prend la place de personne quand
-toutes sont prises, et un processus réveillé pour rien s'éteint comme les autres. À froid, 5,5 s et 11 s d'écart ont été
+toutes sont prises, et un processus réveillé pour rien s'éteint comme les autres. Les conversations gardées sur le volume sont
+recopiées dès le démarrage de l'Atelier : laissée au premier agent, cette copie faisait attendre 32 s la première phrase dite
+après un redémarrage (3,5 Go). À froid, 5,5 s et 11 s d'écart ont été
 mesurées sur deux conversations ; le gain exact du réveil n'est pas mesuré.
 
 **Réglages › Voix** dit l'état du service, et quoi faire quand il manque ou ne répond pas.
@@ -1278,12 +1286,29 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
   pause : c'est la limite de la reprise.
 - **Mémoire** : 1,8 Go pour le service, 0,5 Go au plus pour Pocket TTS.
 
+**Le temps du modèle**, mesuré le 30 décembre avec le vrai CLI et qwen4-35b-moe, les trois réglages en même temps, sur trois
+questions posées cinq fois chacune. Médianes, du départ de la question au premier mot :
+
+| Question | Raisonner toujours | Pas avant le premier outil (retenu) | Jamais |
+|---|---|---|---|
+| « Quel projet mérite mon attention en premier ? » | 4,0 s | 0,4 s | 0,5 s |
+| « Où en est ce projet ? » | 4,3 s | 3,4 s | 2,0 s |
+| « Tous les agents qui ont travaillé cette semaine » | 49,8 s ; 5 réponses justes sur 5 | 7,6 s, réponse finie à 23,6 s ; 4 sur 5 | 1,4 s ; 1 sur 5 |
+
+La troisième demande plusieurs recherches et reste longue, jusqu'à 44 s : la voix meuble. Le premier mot est alors parfois une
+annonce (« je regarde »), pas la réponse. Les autres efforts, `thinking: disabled` et un budget de raisonnement n'ôtent rien au
+raisonnement de ce modèle.
+
+**Premier essai avec une vraie voix**, le même jour, dans la page, avant ces deux corrections : une dictée et deux questions
+comprises et répondues ; 34,8 s d'attente pour la première (la copie), environ 10,8 s pour la seconde (le raisonnement).
+
 ### Ce qui n'est pas vérifié
 
 Le relais et le réveil ne sont essayés que sur un poste, avec le vrai serveur du service, une séance de carton et un faux
-CLI ; l'écran, dans Chrome seulement, avec un micro factice. Restent : un vrai CLI démarré sans message ; une vraie voix, un vrai
-micro, l'écho d'un haut-parleur ; un téléphone, Safari, Firefox, un lecteur d'écran ; un vrai agent ; le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
-délais sous une vraie limite de processeurs. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
+CLI ; l'écran, dans Chrome seulement, avec un micro factice. L'essai
+avec une vraie voix tient en deux questions. Restent : l'écho d'un haut-parleur, couper la parole avec une vraie voix, une
+demande d'accord en pleine conversation orale ; un téléphone, Safari, Firefox, un lecteur d'écran ; les délais réels après ces
+corrections. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
 moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.
 
 À part, un projet du pod sert aussi un STT (faster-whisper) et un TTS (Kokoro) auto-hébergés avec un serveur MCP
