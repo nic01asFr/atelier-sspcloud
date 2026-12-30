@@ -1148,7 +1148,7 @@ Le chart `voix` demande l'adresse publique de l'Atelier (`atelier.url`, remplie 
 6 processeurs, sans droit dans le cluster ni adresse publique. Seuls les pods de l'Atelier le joignent ; il ne sort que vers
 les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`). Au premier démarrage il télécharge 1,6 Go de modèles à des
 révisions fixes, puis vérifie leur taille et leur empreinte à chaque démarrage. Si le programme de la voix rate deux
-démarrages de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même
+démarrages de suite, ou deux synthèses de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même
 si l'écoute tombe en panne (détecteur de parole ou transcription en échec pendant une seconde de son, en conversation comme
 en dictée) : la personne lit « Je n'entends plus : continuez par écrit. ».
 

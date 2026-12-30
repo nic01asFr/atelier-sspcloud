@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -162,6 +164,116 @@ def test_deux_demarrages_rates_de_suite_mettent_la_voix_en_panne(tmp_path: Path)
             await voix.fermer()
 
     asyncio.run(jouer())
+
+
+def lents_a_mourir(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
+    """Les programmes lancés ne meurent que 0,5 s après avoir été tués."""
+    lances = []
+    vrai = subprocess.Popen
+
+    class LentAMourir(vrai):
+        def __init__(self, *arguments, **options) -> None:
+            lances.append(self)
+            super().__init__(*arguments, **options)
+
+        def kill(self) -> None:
+            threading.Timer(0.5, vrai.kill, [self]).start()
+
+    monkeypatch.setattr(pocket.subprocess, "Popen", LentAMourir)
+    return lances
+
+
+def test_un_demarrage_trop_lent_ne_compte_qu_une_fois(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tué mais pas encore mort, il passerait pour vivant, et sa fin pour un second démarrage raté."""
+    lances = lents_a_mourir(monkeypatch)
+
+    async def jouer() -> None:
+        voix = pocket.Pocket([sys.executable, "-c", "import time; time.sleep(30)"], un_port(), delai_pret_s=0.3)
+        try:
+            with pytest.raises(pocket.PocketMort):
+                await voix.demarrer()
+            assert not voix.en_panne
+            with pytest.raises(pocket.PocketMort):
+                await voix.demarrer()
+            assert len(lances) == 2, "chaque échec compté vient d'un lancement"
+        finally:
+            await voix.fermer()
+
+    asyncio.run(jouer())
+
+
+async def rater(voix: pocket.Pocket, texte: str) -> None:
+    with pytest.raises(httpx.HTTPError):
+        await entendre(voix, texte)
+
+
+def test_un_programme_qui_plante_a_chaque_synthese_est_en_panne() -> None:
+    """Il démarre bien à chaque fois : seules les synthèses le trahissent. Une réussie remet le compte à zéro."""
+
+    async def scenario(voix) -> None:
+        await rater(voix, "meurs")
+        assert not voix.en_panne
+        assert await entendre(voix, "Encore.") == son("Encore.")
+        await rater(voix, "meurs")
+        assert not voix.en_panne, "le compte est reparti de zéro"
+        await rater(voix, "meurs")
+        assert voix.en_panne
+        assert await entendre(voix, "Enfin.") == son("Enfin.")
+        assert not voix.en_panne
+
+    essai(scenario)
+
+
+def test_une_seule_mort_qui_emporte_deux_phrases_ne_compte_qu_une_fois() -> None:
+    async def scenario(voix) -> None:
+        commence = asyncio.Event()
+
+        async def ecouter() -> None:
+            async for _ in voix.dire("lent"):
+                commence.set()
+
+        attente = asyncio.create_task(ecouter())
+        await asyncio.wait_for(commence.wait(), 10)
+        await rater(voix, "meurs")
+        with pytest.raises(httpx.HTTPError):
+            await attente
+        assert not voix.en_panne
+
+    essai(scenario)
+
+
+def test_un_programme_qui_se_tait_est_arrete_et_compte(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pocket, "_DELAIS", httpx.Timeout(10.0, read=1.0))
+
+    async def scenario(voix) -> None:
+        await rater(voix, "muet")
+        assert not voix.en_panne
+        await rater(voix, "muet")
+        assert voix.en_panne
+
+    essai(scenario)
+
+
+def test_un_arret_sur_silence_ne_compte_qu_une_fois_pour_deux_phrases(monkeypatch: pytest.MonkeyPatch) -> None:
+    lents_a_mourir(monkeypatch)
+    monkeypatch.setattr(pocket, "_DELAIS", httpx.Timeout(10.0, read=1.0))
+
+    async def scenario(voix) -> None:
+        await voix.demarrer()
+        await asyncio.gather(rater(voix, "muet"), rater(voix, "muet"))
+        assert not voix.en_panne
+
+    essai(scenario)
+
+
+def test_des_syntheses_illisibles_mettent_en_panne() -> None:
+    async def scenario(voix) -> None:
+        for _ in range(2):
+            with pytest.raises(pocket.FormatInattendu):
+                await entendre(voix, "Bonjour.")
+        assert voix.en_panne
+
+    essai(scenario, "--cadence", "16000")
 
 
 def test_apres_fermer_un_demarrage_qui_attendait_ne_relance_rien() -> None:

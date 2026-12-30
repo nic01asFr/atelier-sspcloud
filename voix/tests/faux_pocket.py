@@ -1,7 +1,7 @@
 """Un faux programme de voix, lancé comme le vrai : `GET /health` et `POST /tts`, qui rend un WAV en flux.
 
-Le son d'un texte, ce sont ses octets. Deux textes commandent autre chose : « meurs » arrête le programme au milieu
-de la phrase, « lent » ne la finit jamais.
+Le son d'un texte, ce sont ses octets. Trois textes commandent autre chose : « meurs » arrête le programme au milieu
+de la phrase, « lent » ne la finit jamais, « muet » n'envoie plus rien.
 """
 
 from __future__ import annotations
@@ -57,6 +57,8 @@ class Reponse(BaseHTTPRequestHandler):
         self.morceau(tete[10:] + pcm[:3])
         if texte == "meurs":
             os._exit(1)
+        if texte == "muet":
+            time.sleep(3600)
         if texte == "lent":
             while True:
                 time.sleep(0.05)

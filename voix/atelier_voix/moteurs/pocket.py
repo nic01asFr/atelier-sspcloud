@@ -1,7 +1,8 @@
 """La voix : Pocket TTS, son programme compilé, lancé à côté du service et interrogé sur la machine même.
 
-S'il meurt, la phrase en cours est perdue et il est relancé. S'il ne démarre plus, il se dit en panne. Il sert une
-phrase à la fois : la seconde demandée attend, et fermer la première en cours de route la lui fait abandonner.
+S'il meurt, la phrase en cours est perdue et il est relancé. S'il ne démarre plus, ou si ses synthèses échouent l'une
+après l'autre, il se dit en panne. Il sert une phrase à la fois : la seconde demandée attend, et fermer la première en
+cours de route la lui fait abandonner.
 
 Il ne reçoit rien de l'environnement du service, et aucun accès au réseau : ses poids sont déjà sur le volume.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import logging
 import os
 import struct
@@ -26,7 +28,7 @@ PORT = 8765
 VOIX = "estelle"  # enregistrement de Kyutai, libre de droits (CC0)
 EN_TETE = 44  # l'en-tête du WAV en flux, avant le premier échantillon
 _DELAIS = httpx.Timeout(10.0, read=30.0)
-ECHECS_AVANT_PANNE = 2  # démarrages ratés de suite
+ECHECS_AVANT_PANNE = 2  # démarrages, ou synthèses, ratés de suite
 
 
 class PocketMort(RuntimeError):
@@ -78,11 +80,13 @@ class Pocket:
         self._dit: collections.deque[str] = collections.deque(maxlen=3)  # ses dernières lignes avant d'être prêt
         self._verrou = asyncio.Lock()
         self._echecs = 0  # démarrages ratés depuis le dernier réussi
+        self._rates = 0  # synthèses ratées depuis la dernière réussie
+        self._mort_comptee: subprocess.Popen[bytes] | None = None  # celui dont la mort est déjà dans ce compte
         self._ferme = False
 
     @property
     def en_panne(self) -> bool:
-        return self._echecs >= ECHECS_AVANT_PANNE
+        return max(self._echecs, self._rates) >= ECHECS_AVANT_PANNE
 
     @property
     def pid(self) -> int | None:
@@ -114,11 +118,17 @@ class Pocket:
                         yield son
         except httpx.ReadTimeout:
             journal.error("Pocket TTS ne répond plus : il est arrêté.")
-            processus.kill()
+            await self._tuer(processus)
+            self._compter_le_rate(processus)
             raise
         except httpx.HTTPError:
             await self._relancer_s_il_est_mort(processus)
+            self._compter_le_rate(processus)
             raise
+        except FormatInattendu:
+            self._compter_le_rate(processus)
+            raise
+        self._rates = 0  # une synthèse coupée en route n'arrive pas ici : elle ne dit rien
 
     async def fermer(self) -> None:
         """Définitive : un démarrage qui attendait son tour ne relance rien."""
@@ -172,8 +182,22 @@ class Pocket:
                 except httpx.HTTPError:
                     pass
                 await asyncio.sleep(0.05)
-        processus.kill()
+        await self._tuer(processus)
         raise PocketMort(f"pas prêt au bout de {self._delai_pret_s:.0f} s")
+
+    async def _tuer(self, processus: subprocess.Popen[bytes]) -> None:
+        """Attend sa mort : mourant, il passerait pour vivant, et sa fin compterait pour un second échec."""
+        processus.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            await asyncio.to_thread(processus.wait, 3)
+
+    def _compter_le_rate(self, processus: subprocess.Popen[bytes]) -> None:
+        """Une mort emporte la phrase en cours et celle qui attendait son tour : elle ne compte qu'une fois."""
+        if processus.poll() is not None:
+            if processus is self._mort_comptee:
+                return
+            self._mort_comptee = processus
+        self._rates += 1
 
     async def _relancer_s_il_est_mort(self, processus: subprocess.Popen[bytes]) -> None:
         """Tout de suite, sans attendre la phrase suivante : elle n'aura qu'à attendre qu'il soit prêt."""

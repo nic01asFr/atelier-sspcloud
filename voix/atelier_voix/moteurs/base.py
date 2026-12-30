@@ -52,7 +52,7 @@ class FinDeTour(Protocol):
 class Voix(Protocol):
     @property
     def en_panne(self) -> bool:
-        """Vrai quand le moteur ne démarre plus : les phrases ne seront plus dites."""
+        """Vrai quand le moteur ne démarre plus, ou ne rend plus de son : les phrases ne seront plus dites."""
         ...
 
     def dire(self, texte: str) -> AsyncIterator[bytes]:
