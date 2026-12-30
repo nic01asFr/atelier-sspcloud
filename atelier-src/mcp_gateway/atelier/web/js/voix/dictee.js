@@ -23,6 +23,8 @@ const MOTS_OUTILS = new Set(
 );
 /** Le temps laissé à la personne après son dernier geste, avant de reprendre l'écriture. */
 const REPOS_MS = 1000;
+/** Dans la file des retenus : la phrase s'arrête là, la suivante est neuve. */
+const FIN_DE_PHRASE = null;
 
 const simple = (mot) => mot.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -82,6 +84,7 @@ export function creerDictee(champ, surChange = () => {}) {
   let deja = ""; // ce que la phrase en cours a déjà laissé dans le texte
   let retenus = []; // ce qui attend que la personne ait fini d'agir
   let repos = null; // la minuterie de son dernier geste
+  let choisissait = false; // un texte était choisi la dernière fois qu'on a regardé
   let compose = false; // le clavier tient un mot ouvert, un accent ou un mot entier au téléphone
   let nous = false; // c'est nous qui écrivons
 
@@ -142,8 +145,10 @@ export function creerDictee(champ, surChange = () => {}) {
 
   // -- laisser agir -----------------------------------------------------------
 
+  const choisit = () => document.activeElement === champ && champ.selectionStart !== champ.selectionEnd;
+
   /** Elle tape, ou elle a choisi un texte qu'elle va remplacer. */
-  const agit = () => !!repos || (document.activeElement === champ && champ.selectionStart !== champ.selectionEnd);
+  const agit = () => !!repos || choisit();
 
   /** Un clavier de téléphone peut tenir un mot ouvert sans fin, et l'on n'écrit pas dans un mot ouvert. */
   function clore() {
@@ -155,9 +160,15 @@ export function creerDictee(champ, surChange = () => {}) {
   }
 
   function rendreLesRetenus() {
-    if (!retenus.length) return;
-    clore();
-    for (const [texte, definitif] of retenus.splice(0)) inscrire(texte, definitif);
+    if (retenus.some((r) => r !== FIN_DE_PHRASE)) clore();
+    for (const retenu of retenus.splice(0)) {
+      if (retenu !== FIN_DE_PHRASE) {
+        inscrire(...retenu);
+        continue;
+      }
+      figer();
+      deja = "";
+    }
   }
 
   function rendreSiElleAFini() {
@@ -179,16 +190,24 @@ export function creerDictee(champ, surChange = () => {}) {
     }, REPOS_MS);
   }
 
+  /** Un choix défait est un geste : elle vient peut-être de cliquer là où elle va taper. */
+  function regarderLeChoix() {
+    const choisissaitAvant = choisissait;
+    choisissait = choisit();
+    if (choisissaitAvant && !choisissait) noterUnGeste();
+    else rendreSiElleAFini();
+  }
+
   for (const geste of ["input", "compositionstart", "compositionupdate"]) champ.addEventListener(geste, noterUnGeste);
   champ.addEventListener("compositionstart", () => (compose = true));
   champ.addEventListener("compositionend", () => (compose = false));
   champ.addEventListener("blur", () => {
     if (morceau) morceau.annulable = false; // « annuler » déferait ce qui a été tapé ailleurs depuis
-    rendreSiElleAFini();
+    regarderLeChoix();
   });
   document.addEventListener("selectionchange", () => {
     surveiller();
-    rendreSiElleAFini();
+    regarderLeChoix();
   });
 
   return {
@@ -198,12 +217,18 @@ export function creerDictee(champ, surChange = () => {}) {
       retenus.push([texte, definitif]);
       rendreSiElleAFini();
     },
-    /** La phrase en cours s'arrête là, sans rien attendre : ce qui en est écrit reste. */
-    deposer() {
+    /**
+     * La phrase en cours s'arrête là : ce qui en est écrit reste. Ce qui était retenu s'écrit tout de suite, ou, avec
+     * `attendre`, quand la personne a fini d'agir.
+     */
+    deposer({ attendre = false } = {}) {
+      retenus.push(FIN_DE_PHRASE);
+      if (attendre) {
+        rendreSiElleAFini();
+        return;
+      }
       arreterLAttente();
       rendreLesRetenus();
-      figer();
-      deja = "";
     },
     /** Où est le provisoire, sans ses espaces ; nul s'il n'y en a pas. */
     get provisoire() {

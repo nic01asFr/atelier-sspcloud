@@ -441,7 +441,7 @@ test("la voix qui n'a jamais répondu est indisponible, non coupée", async (t) 
 });
 
 for (const [nom, code, attendu] of [
-  ["remplacé par un autre échange", 4409, "occupee"],
+  ["remplacé par un autre échange", 4409, "remplacee"],
   ["session finie", 4401, "coupee"],
   ["accès refusé", 4403, "coupee"],
   ["fin ordinaire", 1000, "coupee"],

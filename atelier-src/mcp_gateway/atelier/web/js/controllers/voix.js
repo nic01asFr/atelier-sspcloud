@@ -29,8 +29,11 @@ const demandeAuFil = (state) =>
     (m.blocks || []).some((b) => b.type === "decision" && (b.etat || "en_attente") === "en_attente"),
   );
 
-/** Échap le referme : la même touche n'arrête pas la dictée. */
-const panneauOuvert = () => [...document.querySelectorAll(".popover")].some((n) => !n.hidden);
+/** Échap le referme : la même touche n'arrête pas la dictée, et ne fait pas taire la voix. */
+const panneauOuvert = () => [$("context-menu"), ...document.querySelectorAll(".popover")].some((n) => n && !n.hidden);
+
+/** Juste après le clic de la personne : le second d'un double clic tomberait sur le bouton qui arrive. */
+const garderDuDoubleClic = () => laisserPasserLeDoubleClic($("composer"), "composer-attend");
 
 /** La barre d'espace y a déjà un sens. */
 const aSaBarreDEspace = (cible) =>
@@ -61,6 +64,7 @@ export function createVoix({
   let bande = null;
   let saisie = null; // ce qu'on dicte dans la zone de saisie
   let vueDictee = null;
+  let reste = null; // { espace, sessionId } : la dictée y est finie, la fin de sa phrase attend peut-être de s'écrire
   let ouverte = null; // l'échange en cours, tel que `commencer` le pose
   let fin = null; // { code, phrase, dictee, espace, sessionId }
   let volume = VOLUME_DE_DEPART;
@@ -103,14 +107,17 @@ export function createVoix({
   }
 
   function dicter() {
+    garderDuDoubleClic();
     if (ouverte?.dictee) {
       conclure();
       return;
     }
     fermer();
     if (!commencer(true)) return;
+    const champ = $("composer-input");
+    // Un texte choisi retiendrait tout ce qu'on dit.
+    if (champ.selectionStart !== champ.selectionEnd) champ.setSelectionRange(champ.selectionEnd, champ.selectionEnd);
     render();
-    laisserPasserLeDoubleClic($("composer"), "composer-attend");
     // Au doigt, le clavier de l'écran couvrirait la conversation.
     const precis = window.matchMedia?.("(pointer: fine)").matches ?? true;
     $(precis ? "composer-input" : "btn-dicter").focus({ preventScroll: true });
@@ -142,7 +149,7 @@ export function createVoix({
           if (vue.etat === "prepare") ici.dit = ""; // la ligne d'avant ne dira pas la fin de cette phrase
           ici.vue = vue;
           if (!encore()) return;
-          if (dictee && vue.etat === "prepare") saisie.deposer();
+          if (dictee && vue.etat === "prepare") saisie.deposer({ attendre: true });
           rendre();
         },
         surTexte({ qui, texte, definitif }) {
@@ -198,12 +205,21 @@ export function createVoix({
     await ici.voix.conclure();
     if (ouverte !== ici) return;
     const part = ici.envoi && !quittee();
-    fermer();
+    fermer(null, { attendre: !part });
     if (part) $("composer").requestSubmit();
   }
 
-  /** `raison` nulle : on l'a voulu. Sinon l'alerte reste là où l'on parlait. */
-  function fermer(raison = null) {
+  /** Ce qu'on a dicté s'écrit sans attendre : le message part, ou l'on part d'ici. */
+  function toutEcrire() {
+    reste = null;
+    saisie.deposer();
+  }
+
+  /**
+   * `raison` nulle : on l'a voulu. Sinon l'alerte reste là où l'on parlait. `attendre` : la fin de la phrase dictée
+   * ne s'écrit pas sous les doigts de la personne.
+   */
+  function fermer(raison = null, { attendre = !!raison } = {}) {
     if (!ouverte) return;
     const { dictee, voix, espace, sessionId } = ouverte;
     const avaitLeFocus = !!document.activeElement?.closest?.("#bande-voix");
@@ -211,16 +227,18 @@ export function createVoix({
     sansRepetition = true;
     fin = raison && { ...raison, dictee, espace, sessionId };
     voix?.terminer();
-    if (dictee) saisie.deposer();
+    if (dictee && attendre) {
+      reste = { espace, sessionId };
+      saisie.deposer({ attendre });
+    } else if (dictee) toutEcrire();
     render();
-    laisserPasserLeDoubleClic($("composer"), "composer-attend");
     if (avaitLeFocus) $("btn-parler").focus({ preventScroll: true });
   }
 
   const aLEcran = ({ espace, sessionId }) => espace === state.espace && sessionId === state.sessionId;
 
   /** L'écran montre autre chose que la conversation à qui l'on parle, ou que l'endroit où elle naît. */
-  const quittee = () => !state.token || state.view !== "code" || !aLEcran(ouverte);
+  const quittee = (lieu = ouverte) => !state.token || state.view !== "code" || !aLEcran(lieu);
 
   // -- les gestes -------------------------------------------------------------
 
@@ -247,7 +265,8 @@ export function createVoix({
 
   /** Tenue, la touche se répète sur ce qui vient de recevoir le focus : elle y agirait à notre place. */
   function auClavierDAbord(e) {
-    fenetre = !!state.modal || (e.key === "Escape" && panneauOuvert()); // Échap ferme la fenêtre : ensuite, elle ne serait déjà plus là
+    // Échap ferme la fenêtre : ensuite, elle ne serait déjà plus là.
+    fenetre = !!state.modal || (e.key === "Escape" && panneauOuvert());
     sansRepetition &&= !!e.repeat;
     if (!sansRepetition || !["Enter", " "].includes(e.key)) return;
     e.preventDefault();
@@ -277,6 +296,7 @@ export function createVoix({
     fin = null;
     const plein = $("composer-input").value.trim() || state.composerAttachments?.length;
     if (!ouverte?.dictee || !plein) {
+      if (plein) toutEcrire();
       rendre();
       return;
     }
@@ -292,7 +312,10 @@ export function createVoix({
       tenir,
       taire,
       arreter: () => arreterLeTour(),
-      terminer: () => fermer(),
+      terminer() {
+        fermer();
+        garderDuDoubleClic();
+      },
       volume: regler,
     });
     const champ = $("composer-input");
@@ -311,7 +334,10 @@ export function createVoix({
     document.addEventListener("keydown", auClavier);
     document.addEventListener("keyup", auRelachement);
     window.addEventListener("blur", () => tenir(false));
-    window.addEventListener("pagehide", () => fermer());
+    window.addEventListener("pagehide", () => {
+      fermer();
+      toutEcrire();
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") ouverte?.voix.reprendre();
     });
@@ -339,6 +365,7 @@ export function createVoix({
       fermer(); // redessine
       return;
     }
+    if (reste && quittee(reste)) toutEcrire();
     if (fin && !aLEcran(fin)) fin = null;
     const bouton = $("btn-parler");
     const dictee = !!ouverte?.dictee;

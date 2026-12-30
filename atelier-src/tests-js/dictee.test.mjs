@@ -195,12 +195,16 @@ for (const [nom, lacher, attendu] of [
     "Rendez-vous mardi à neuf",
   ],
 ]) {
-  test(`un texte choisi, ${nom}`, () => {
+  test(`un texte choisi, ${nom}, une seconde plus tard`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const d = dicterDans("");
     d.entend("rendez-vous mardi");
     d.champ.cliquer(12, 17);
     d.entend("rendez-vous mardi à neuf");
     lacher(d);
+    t.mock.timers.tick(999);
+    assert.equal(d.champ.value, "Rendez-vous mardi");
+    t.mock.timers.tick(1);
     assert.equal(d.champ.value, attendu);
   });
 }
@@ -291,6 +295,21 @@ test("déposer n'attend rien : ce qui était retenu s'écrit", () => {
   assert.equal(d.champ.value, "Oui");
   d.dictee.deposer();
   assert.equal(d.champ.value, "Oui et demain.");
+});
+
+test("déposer en attendant : ce qui était retenu s'écrit après la seconde de repos, et la phrase suivante est neuve", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const d = dicterDans("");
+  d.entend("rendez-vous mardi");
+  d.champ.taper(" et apr");
+  d.entend("rendez-vous mardi à neuf");
+  d.dictee.deposer({ attendre: true });
+  d.entend("rendez-vous mardi");
+  d.champ.taper("ès");
+  assert.equal(d.champ.value, "Rendez-vous mardi et après");
+  laisserEcrire(t);
+  assert.equal(d.champ.value, "Rendez-vous mardi et après à neuf rendez-vous mardi");
+  assert.equal(souligne(d), "rendez-vous mardi");
 });
 
 test("déposer : le provisoire devient du texte, et la phrase suivante est neuve", () => {
@@ -509,6 +528,77 @@ test("« Envoyer » à la main : la phrase finit de s'écrire, puis le message p
   assert.equal(banc.page.etat.textContent, "");
 });
 
+/** On arrête, on tape, la fin de la phrase arrive au milieu d'un mot. */
+async function arreterEnTapant(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await dicter();
+  banc.dire("rendez-vous mardi");
+  cliquer(banc.page.dicter);
+  banc.page.champ.taper(" et apr");
+  banc.dire("Rendez-vous mardi à neuf heures.", true);
+  await banc.finir();
+  assert.equal(banc.page.champ.value, "Rendez-vous mardi et apr");
+  return banc;
+}
+const ENTIERE = "Rendez-vous mardi et apr à neuf heures.";
+
+test("arrêter puis taper : la fin de la phrase attend que le mot soit fini", async (t) => {
+  const banc = await arreterEnTapant(t);
+  banc.page.champ.taper("ès");
+  laisserEcrire(t);
+  assert.equal(banc.page.champ.value, "Rendez-vous mardi et après à neuf heures.");
+});
+
+test("arrêter, taper puis « Envoyer » aussitôt : la fin de la phrase part avec le message", async (t) => {
+  const banc = await arreterEnTapant(t);
+  banc.envoyer();
+  laisserEcrire(t);
+  assert.deepEqual([banc.partis, banc.page.champ.value], [[ENTIERE], ""]);
+});
+
+for (const [nom, partir] of [
+  ["changer de conversation", (b) => (setSessionId(b.state, "general"), b.controleur.rendre())],
+  ["se déconnecter", (b) => ((b.state.token = ""), b.controleur.rendre())],
+  ["fermer l'onglet", () => window.dispatchEvent(new Event("pagehide"))],
+]) {
+  test(`arrêter, taper puis ${nom} : la fin s'écrit tout de suite, et plus rien ensuite`, async (t) => {
+    const banc = await arreterEnTapant(t);
+    partir(banc);
+    assert.equal(banc.page.champ.value, ENTIERE);
+    banc.page.champ.value = "Autre chose";
+    t.mock.timers.tick(60000);
+    assert.equal(banc.page.champ.value, "Autre chose");
+  });
+}
+
+test("la ligne se coupe et reprend pendant qu'on tape : rien ne s'écrit au milieu du mot", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await dicter();
+  banc.dire("rendez-vous mardi");
+  banc.page.champ.taper(" et apr");
+  banc.dire("rendez-vous mardi à neuf");
+  banc.voix.options.surEtat({ etat: "prepare", etape: "", accord: null });
+  banc.page.champ.taper("ès");
+  assert.equal(banc.page.champ.value, "Rendez-vous mardi et après");
+  laisserEcrire(t);
+  assert.equal(banc.page.champ.value, "Rendez-vous mardi et après à neuf");
+});
+
+test("un texte choisi avant « Dicter » : le curseur va à sa fin, et la phrase s'y écrit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await monter({ texte: "Bonjour à tous" });
+  banc.page.champ.focus();
+  banc.page.champ.cliquer(0, 7);
+  cliquer(banc.page.dicter);
+  document.dispatchEvent(new Event("selectionchange"));
+  await laisserFaire();
+  banc.ecouter();
+  assert.deepEqual([banc.page.champ.selectionStart, banc.page.champ.selectionEnd], [7, 7]);
+  banc.dire("et merci", true);
+  laisserEcrire(t);
+  assert.equal(banc.page.champ.value, "Bonjour et merci à tous");
+});
+
 test("la phrase ne finit pas (délai, ligne coupée) : ce qui est affiché part", async () => {
   const banc = await dicter();
   banc.dire("à demain");
@@ -603,12 +693,13 @@ for (const [nom, partir] of [
 
 test("Échap est d'abord à la fenêtre ouverte, au panneau de réglages, et à l'accent en cours de frappe", async () => {
   const banc = await dicter();
-  const panneau = document.createElement("div");
-  panneau.className = "popover";
-  document.body.appendChild(panneau);
-  document.addEventListener("keydown", () => (panneau.hidden = true)); // refermé par la page, avant ou après nous
-  echap();
-  assert.equal(panneau.hidden, true);
+  for (const champs of [{ className: "popover" }, { id: "context-menu" }]) {
+    const panneau = Object.assign(document.createElement("div"), champs);
+    document.body.appendChild(panneau);
+    document.addEventListener("keydown", () => (panneau.hidden = true)); // refermé par la page, avant ou après nous
+    echap();
+    assert.deepEqual([panneau.hidden, banc.voix.conclusions], [true, 0]);
+  }
   banc.state.modal = { type: "confirmer" };
   echap();
   banc.state.modal = null;
@@ -618,18 +709,23 @@ test("Échap est d'abord à la fenêtre ouverte, au panneau de réglages, et à 
   assert.equal(banc.voix.conclusions, 1);
 });
 
-test("une erreur : la phrase de « Parler », le texte reste, et « Réessayer » reprend la dictée", async () => {
-  const banc = await dicter({ texte: "Bonjour" });
-  banc.dire("à tous");
-  banc.voix.options.surErreur({ code: "occupee", phrase: "" });
-  assert.ok(banc.page.alerte.textContent.startsWith("La voix est déjà utilisée ailleurs. Terminez l’autre conversation, puis réessayez."));
-  assert.equal(banc.page.champ.value, "Bonjour à tous");
-  cliquer(banc.page.alerte.querySelector("button"));
-  assert.equal(banc.ouvertures.length, 2);
-  assert.equal(banc.voix.options.mode, "dictee");
-  assert.equal(banc.page.alerte.textContent, "");
-  assert.deepEqual(banc.appels, [], "dans une conversation de code, on ne part pas chez l'Assistant");
-});
+for (const [code, dit] of [
+  ["occupee", "La voix est déjà utilisée ailleurs. Terminez l’autre conversation, puis réessayez."],
+  ["remplacee", "La voix est ouverte ailleurs. Réessayez pour la reprendre ici."],
+]) {
+  test(`une erreur (${code}) : la phrase de « Parler », le texte reste, et « Réessayer » reprend la dictée`, async () => {
+    const banc = await dicter({ texte: "Bonjour" });
+    banc.dire("à tous");
+    banc.voix.options.surErreur({ code, phrase: "" });
+    assert.ok(banc.page.alerte.textContent.startsWith(dit));
+    assert.equal(banc.page.champ.value, "Bonjour à tous");
+    cliquer(banc.page.alerte.querySelector("button"));
+    assert.equal(banc.ouvertures.length, 2);
+    assert.equal(banc.voix.options.mode, "dictee");
+    assert.equal(banc.page.alerte.textContent, "");
+    assert.deepEqual(banc.appels, [], "dans une conversation de code, on ne part pas chez l'Assistant");
+  });
+}
 
 test("la ligne se coupe et reprend : le provisoire reste, la phrase suivante est neuve", async () => {
   const banc = await dicter();
@@ -664,8 +760,10 @@ test("un double clic sur « Dicter » ou « Arrêter la dictée » ne touche pas
   t.mock.timers.tick(400);
   assert.ok(!garde());
   cliquer(banc.page.dicter);
-  await banc.finir();
   assert.ok(garde());
+  t.mock.timers.tick(400);
+  await banc.finir();
+  assert.ok(!garde(), "fermée plus tard : le clic suivant est un autre geste");
 });
 
 test("le curseur va dans le champ, sauf au doigt, où le clavier couvrirait l'écran", async () => {

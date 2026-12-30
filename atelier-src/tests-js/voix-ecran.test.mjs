@@ -185,6 +185,7 @@ test("le navigateur refuse le son : la voix est indisponible, la zone de saisie 
 for (const [erreur, phrase, bouton] of [
   [{ code: "refuse", phrase: "" }, "Le micro est bloqué. Autorisez-le dans votre navigateur, à côté de l’adresse du site.", "Réessayer"],
   [{ code: "occupee", phrase: "" }, "La voix est déjà utilisée ailleurs. Terminez l’autre conversation, puis réessayez.", "Réessayer"],
+  [{ code: "remplacee", phrase: "" }, "La voix est ouverte ailleurs. Réessayez pour la reprendre ici.", "Réessayer"],
   [{ code: "coupee", phrase: "" }, "La voix est coupée. La conversation continue par écrit.", "Reprendre la voix"],
   [{ code: "coupee", phrase: "Je n'entends plus : continuez par écrit." }, "La voix est coupée. Je n'entends plus : continuez par écrit.", "Reprendre la voix"],
 ]) {
@@ -303,6 +304,18 @@ test("une fenêtre ouverte garde Échap et la barre d'espace", async () => {
   touche("keydown", "Escape");
   assert.ok(!touche("keydown", " ").defaultPrevented);
   assert.deepEqual(banc.voix.recus, [["micro", false]]);
+});
+
+test("Échap referme le menu contextuel sans faire taire la voix", async () => {
+  const banc = await parler();
+  banc.etat("parle");
+  const menu = Object.assign(document.createElement("div"), { id: "context-menu" });
+  document.body.appendChild(menu);
+  touche("keydown", "Escape");
+  assert.deepEqual(banc.voix.recus, []);
+  menu.hidden = true;
+  touche("keydown", "Escape");
+  assert.deepEqual(banc.voix.recus, [["couper"]]);
 });
 
 test("un second clic aussitôt après « Parler » tombe à côté des boutons", async (t) => {

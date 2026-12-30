@@ -5,7 +5,7 @@
  * quand elle joue. Chaque trame reçue porte sa génération : une génération passée se jette.
  *
  * Une fin est définitive : `surErreur` est appelé une fois, le micro est déjà éteint. Les codes :
- * `refuse`, `sans_micro`, `indisponible`, `occupee`, `coupee`. `phrase` est celle du service, s'il en a une.
+ * `refuse`, `sans_micro`, `indisponible`, `occupee`, `remplacee`, `coupee`. `phrase` est celle du service, s'il en a une.
  */
 
 import { adresseDeLaVoix } from "../api.js";
@@ -20,8 +20,9 @@ const CONCLUSION_MAX_MS = 2000;
 /** Cinq secondes de son en attente d'envoi : la ligne est morte, même si rien ne l'a encore dit. */
 const RETARD_MAX = 5 * 32000;
 
-// Les fermetures du relais après lesquelles revenir ne servirait à rien.
-const FERMETURES = { 1000: "coupee", 4401: "coupee", 4403: "coupee", 4409: "occupee" };
+// Les fermetures du relais après lesquelles on ne revient pas de soi-même. 4409 seul : la même personne a ouvert la voix
+// ailleurs ; précédé de l'erreur « occupe », la place est à quelqu'un d'autre.
+const FERMETURES = { 1000: "coupee", 4401: "coupee", 4403: "coupee", 4409: "remplacee" };
 
 const FINS_DU_SON = ["refuse", "sans_micro", "indisponible"];
 

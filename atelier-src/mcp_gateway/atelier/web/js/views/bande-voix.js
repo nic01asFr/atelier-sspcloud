@@ -17,6 +17,7 @@ const FINS = {
   refuse: ["Le micro est bloqué.", "Autorisez-le dans votre navigateur, à côté de l’adresse du site.", "Réessayer"],
   sans_micro: ["Le micro ne répond pas.", "Vérifiez qu’il est branché et qu’aucune autre application ne s’en sert.", "Réessayer"],
   occupee: ["La voix est déjà utilisée ailleurs.", "Terminez l’autre conversation, puis réessayez.", "Réessayer"],
+  remplacee: ["La voix est ouverte ailleurs.", "Réessayez pour la reprendre ici.", "Réessayer"],
   indisponible: ["La voix est indisponible.", "La conversation continue par écrit.", "Réessayer"],
   coupee: ["La voix est coupée.", "La conversation continue par écrit.", "Reprendre la voix"],
 };

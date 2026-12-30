@@ -255,15 +255,15 @@ le bouton mène à celui du projet, et le micro attend le clic suivant.
 « Dicter », à gauche de « Parler », est là dans toute conversation, agents de code compris, et avant
 qu'elle existe. Ce qu'on dit s'écrit au curseur (`voix/dictee.js`) : le provisoire est souligné, le
 définitif devient du texte ordinaire. Taper, effacer, coller ou déplacer le curseur gagne toujours :
-le provisoire reste tel quel, et la suite s'écrit au curseur, une seconde après la dernière frappe ; tant qu'un
-texte est choisi, elle attend. Au milieu d'une phrase, seuls les mots-outils perdent leur majuscule. Ctrl+Z
-retire une phrase d'un coup. Rien ne part sans la personne : « Envoyer » et Entrée coupent le micro, laissent la
+le provisoire reste tel quel, et la suite s'écrit au curseur, une seconde après la dernière frappe, même si la
+dictée s'est arrêtée entre-temps ; tant qu'un texte est choisi, elle attend. Au milieu d'une phrase,
+seuls les mots-outils perdent leur majuscule. Ctrl+Z retire une phrase d'un coup. Rien ne part sans la personne : « Envoyer » et Entrée coupent le micro, laissent la
 phrase finir de s'écrire (« Fin de la phrase », deux secondes au plus), puis envoient le texte affiché. Échap et
 « Arrêter la dictée » attendent de même, sans envoyer ; Échap annule un envoi qui attend. Quitter la conversation
 n'attend rien et n'envoie rien. « Parler » et « Dicter » s'excluent.
 
-Quand des boutons en remplacent d'autres (la bande se ferme, la dictée commence ou finit), ils ignorent
-le pointeur pendant 400 ms, et une touche tenue ne les actionne pas.
+Quand un clic remplace des boutons par d'autres (« Terminer », « Dicter », « Arrêter la dictée »), ils ignorent
+le pointeur pendant les 400 ms qui le suivent, et une touche tenue ne les actionne pas.
 
 ### L'accueil d'une conversation et la fiche d'un projet
 
