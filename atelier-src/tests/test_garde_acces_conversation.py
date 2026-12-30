@@ -93,11 +93,21 @@ def test_le_registre_ne_garde_que_l_empreinte() -> None:
 # -- ce que le jeton ouvre ------------------------------------------------------------------------
 
 
-def _routes(app: Any) -> Iterator[tuple[str, str]]:
-    for route in app.routes:
-        chemin = getattr(route, "path", "")
+def _a_plat(routes: Any, prefixe: str = "") -> Iterator[tuple[Any, str]]:
+    """Chaque route et son adresse. FastAPI récent garde un routeur inclus d'un bloc, au lieu de recopier ses routes."""
+    for route in routes:
+        inclus = getattr(route, "original_router", None)
+        if inclus is not None:
+            yield from _a_plat(inclus.routes, prefixe + route.include_context.prefix)
+            continue
+        chemin = prefixe + getattr(route, "path", "")
         for nom in getattr(route, "param_convertors", {}):
             chemin = chemin.replace(f"{{{nom}:path}}", "x").replace(f"{{{nom}}}", "x")
+        yield route, chemin
+
+
+def _routes(app: Any) -> Iterator[tuple[str, str]]:
+    for route, chemin in _a_plat(app.routes):
         for methode in sorted(getattr(route, "methods", None) or ()):
             yield methode, chemin
 
@@ -134,12 +144,9 @@ def test_il_n_ouvre_aucun_websocket(reglages: AtelierSettings, tmp_path: Path) -
     app = build_app(settings=reglages, harness=HarnaisTenu(tmp_path / "decisions"), use_fake=True)
     with TestClient(app, base_url="https://testserver") as client:
         jeton = app.state.acces_conversation.ouvrir(app.state.store.create(slug="essai").session_id)
-        for route in app.routes:
-            if not isinstance(route, APIWebSocketRoute):
-                continue
-            chemin = route.path
-            for nom in route.param_convertors:
-                chemin = chemin.replace(f"{{{nom}:path}}", "x").replace(f"{{{nom}}}", "x")
+        chemins = [chemin for route, chemin in _a_plat(app.routes) if isinstance(route, APIWebSocketRoute)]
+        assert {"/v1/voix/conversation/x", "/v1/voix/dictee"} <= set(chemins), "sans adresse à essayer, l'essai ne prouverait rien"
+        for chemin in chemins:
             with pytest.raises(WebSocketDisconnect) as refus:
                 with client.websocket_connect(chemin, headers={"Authorization": f"Bearer {jeton}"}) as ws:
                     recu = ws.receive()

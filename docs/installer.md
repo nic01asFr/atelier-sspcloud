@@ -116,7 +116,7 @@ applications, et « Ouvrir » reste grisé pour les créations et les bureaux.
 | `ATELIER_GITHUB_TOKEN` | jeton pour publier un projet sur GitHub ; **sert seulement à poser le fichier `github_token` au premier démarrage** (ensuite, c'est le fichier, changé dans Réglages, qui fait foi ; la variable n'est plus transmise aux agents) | — |
 | `ATELIER_GITHUB_OWNER` | compte ou organisation GitHub où publier un projet | — |
 | `ATELIER_GARDIENS`, `ATELIER_GARDIENS_PORT` | `0` pour ne pas lancer les gardiens ; port de leur API locale | `1`, `8791` |
-| `ATELIER_VOIX_URL`, `ATELIER_VOIX_JETON` | le service voix ; posés par le Secret `atelier-voix-acces` quand il est installé, jamais transmis aux agents | — |
+| `ATELIER_VOIX_URL`, `ATELIER_VOIX_JETON` | le service voix ; posés par le Secret `atelier-voix-acces` quand il est installé, retirés de l'environnement des agents que l'Atelier lance | — |
 | `GIT_USER_NAME`, `GIT_USER_EMAIL` | identité git de la machine, si elle n'en a pas | — |
 | `ATELIER_WORK` | le volume | `$HOME/work` |
 | `ATELIER_DEPOT`, `ATELIER_BRANCHE` | d'où vient l'Atelier ; vide = déjà dans l'image | ce dépôt, `main` |
