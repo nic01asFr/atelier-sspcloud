@@ -1,7 +1,7 @@
 """La réponse de l'agent, coupée à mesure qu'elle s'écrit en phrases qu'on peut dire.
 
 Ce qui ne se lit pas (code, tableau, liste de plus de trois points) est annoncé une fois ; le reste perd son
-markdown et ses adresses, et garde les mots de l'agent. Au-delà de `max_dites` phrases, plus rien n'est dit :
+markdown, ses adresses, ses balises et ses emojis, et garde les mots de l'agent. Au-delà de `max_dites` phrases, plus rien n'est dit :
 la suite est annoncée dès qu'on est sûr qu'il y en a une.
 
 Une ligne est l'unité de base : son début dit ce qu'elle est, sa fin finit toujours la phrase. Dans une ligne,
@@ -11,6 +11,7 @@ une phrase n'est rendue que lorsque la suite montre qu'elle est finie.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Collection
 
 SUITE = "La suite est à l'écran. Je continue ?"
@@ -56,6 +57,14 @@ _ADRESSE_EN_COURS = re.compile(
 )
 
 _EMPHASE = re.compile(r"(?<!\w)[*_]+(?=\S)|(?<=\S)[*_]+(?!\w)")  # ni « 2 * 3 » ni « mon_outil »
+# Les balises de HTML seulement : « <nom> » est un mot à remplacer. Derrière une apostrophe inverse, on parle d'elle.
+_BALISE = re.compile(
+    r"(?<!`)</?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|figcaption|figure|font|h[1-6]|hr|i|img"
+    r"|ins|kbd|li|mark|ol|p|picture|pre|s|small|source|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)"
+    r"(?=[\s/>])[^<>]*>|<!--.*?-->",
+    re.IGNORECASE,
+)
+_BLANC_DE_TROP = re.compile(r"\s+(?=[.,](?:\s|$))")  # laissé par ce qu'on a ôté
 
 
 class Phrases:
@@ -313,7 +322,22 @@ def _sans_adresses(texte: str) -> str:
 
 
 def _nettoyer(texte: str) -> str:
-    """La phrase sans son markdown ; rien s'il ne lui reste ni lettre ni chiffre."""
-    texte = _EMPHASE.sub("", texte.replace("`", "").replace("~~", ""))
-    texte = " ".join(texte.split())
-    return texte if re.search(r"\w", texte) else ""
+    """La phrase sans son markdown, ses balises ni ses emojis ; rien s'il ne lui reste ni lettre ni chiffre."""
+    propre = "".join(c for c in _BALISE.sub(" ", texte) if not _est_un_symbole(c))
+    if propre != texte:
+        propre = _BLANC_DE_TROP.sub("", propre)
+    propre = _EMPHASE.sub("", propre.replace("`", "").replace("~~", ""))
+    propre = " ".join(propre.split())
+    return propre if re.search(r"\w", propre) else ""
+
+
+def _est_un_symbole(c: str) -> bool:
+    """Un emoji ou un pictogramme, et ce qui le compose. Les degrés, l'euro et les signes de calcul restent."""
+    if c in "°℃℉№":
+        return False
+    return (
+        unicodedata.category(c) == "So"
+        or c in "\ufe0e\ufe0f\u200d\u20e3"  # variantes, liant et touche
+        or "\U0001f3fb" <= c <= "\U0001f3ff"  # teintes de peau
+        or "\U000e0020" <= c <= "\U000e007f"  # drapeaux composés
+    )

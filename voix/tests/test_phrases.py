@@ -397,3 +397,34 @@ def test_le_decoupage_ne_depend_pas_des_fragments() -> None:
     assert dire(*MELANGE, max_dites=20) == attendu
     for coupe in range(len(MELANGE)):
         assert dire(MELANGE[:coupe], MELANGE[coupe:], max_dites=20) == attendu, f"coupé à {coupe}"
+
+
+@pytest.mark.parametrize(
+    ("ecrit", "dit"),
+    [
+        ("Fait \u2705 \U0001f389.\n", ["Fait."]),
+        ("Voilà \U0001f44d\U0001f3fd, c'est posé \u26a0\ufe0f.\n", ["Voilà, c'est posé."]),
+        ("\u2605 L'équipe \U0001f469\u200d\U0001f527 est là 1\ufe0f\u20e3 fois.\n", ["L'équipe est là 1 fois."]),
+        ("\U0001f389\U0001f389\n", []),
+        ("<details>\n<summary>Voir le détail</summary>\n</details>\n", ["Voir le détail"]),
+        ("Le <b>toit</b> est<br/>posé.\n", ["Le toit est posé."]),
+        ('<a href="https://exemple.org">Le plan</a> est joint.\n', ["Le plan est joint."]),
+    ],
+)
+def test_ni_symboles_ni_balises(ecrit: str, dit: list[str]) -> None:
+    reponse = Phrases()
+    assert reponse.ajouter(ecrit) + reponse.finir() == dit
+
+
+@pytest.mark.parametrize(
+    "ecrit",
+    [
+        "Si a < b et b > c, alors a < c.",
+        "Il fait 20 °C, soit 12 % à 3 €, évidemment à côté.",
+        "Remplacez <nom> par le vôtre.",
+        "La balise `<br>` est seule → voir .env ailleurs.",
+    ],
+)
+def test_ce_qui_se_lit_reste(ecrit: str) -> None:
+    reponse = Phrases()
+    assert reponse.ajouter(ecrit + "\n") + reponse.finir() == [ecrit.replace("`", "")]
