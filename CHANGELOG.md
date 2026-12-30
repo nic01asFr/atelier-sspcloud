@@ -14,14 +14,19 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 ## Version 0.3.0 : publication (non publiée)
 
 - **Voix, en préparation (rien n'est en service)** : un service à part (dossier `voix/`, chart `voix`, image `atelier-voix`)
-  écoute, transcrit et parle en français sans carte graphique, et relaie la conversation à un agent. L'Atelier n'a pas encore
-  de bouton pour s'en servir, et aucun son n'est conservé. Un « oui » dit n'est pas pris pour la réponse à une question que la
-  voix n'a pas lue, et une écoute ou une voix en panne se disent au lieu de laisser parler dans le vide. *Mesuré sur un pod
-  avec un faux agent et une voix de synthèse : le texte arrive 0,7 à 1,3 s après la fin de la phrase, pour 0,6 s visé. Pas
+  écoute, transcrit et parle en français sans carte graphique, et relaie la conversation à un agent ; aucun son n'est
+  conservé. Un « oui » dit n'est pas pris pour la réponse à une question que la voix n'a pas lue, et une écoute ou une voix
+  en panne se disent au lieu de laisser parler dans le vide. *Mesuré sur un pod avec un faux agent et une voix de synthèse : le texte arrive 0,7 à 1,3 s après la fin de la phrase, pour 0,6 s visé. Pas
   essayé avec une vraie voix, un navigateur, un téléphone, l'image construite ni le chart installé.* Côté Atelier, un accès
   limité à une seule conversation existe (lui écrire, la suivre, l'interrompre ; jamais donner un accord ni faire travailler
-  l'agent en mode libre), et rien ne s'en sert encore : *essayé avec le client du service et un faux agent, pas avec un vrai
-  agent ni sur un pod.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
+  l'agent en mode libre). L'Atelier relaie un échange entre la page et le service (`/v1/voix`), un seul à la fois, et
+  seulement avec un Assistant ; la page ne voit ni le jeton du service ni cet accès, qui tombe à la fin de l'échange.
+  L'agent est réveillé dès que le micro s'ouvre, et Réglages › Voix dit l'état du service. *Essayé avec le serveur du service
+  et un faux agent, pas avec un vrai agent, un navigateur ni un pod ; le gain du réveil n'est pas mesuré.*
+  Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
+- **Deux réponses à la même demande endormie n'en font plus qu'une** : répondre à l'écran et depuis une notification au même
+  moment relançait l'agent deux fois. La première compte, la seconde lit que la demande est déjà réglée, et chaque écran ouvert
+  voit la carte se fermer. *Essayé en faisant se croiser les deux réponses, avec un faux agent.*
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais

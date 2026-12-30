@@ -1126,9 +1126,9 @@ profil (le plus récemment modifié).
 ## 15. Voix
 
 **Rien n'est en service.** Le service voix est écrit (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`),
-et l'Atelier sait lui ouvrir l'accès à une conversation, mais rien ne s'en sert encore : aucun bouton n'ouvre d'échange, le
-chart n'est installé nulle part et l'image n'a jamais été construite. Le reste de cette section dit ce que fait le service,
-ce qu'il peut faire dans l'Atelier et ce qui en a été mesuré.
+et l'Atelier sait relayer un échange entre la page et lui, mais le chart n'est installé nulle part et l'image n'a jamais été
+construite. Le reste de cette section dit ce que fait le service, comment l'Atelier le relaie, ce qu'il peut y faire et ce
+qui en a été mesuré.
 
 ### Ce qu'il fait
 
@@ -1142,9 +1142,42 @@ la durée, le nombre de prises de parole et les délais. L'accord reste à l'éc
 message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
 message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ».
 
+### De la page au service
+
+La page ne parle qu'à l'Atelier, qui relaie sans lire ni garder (`voix_routes.py`, `voix.py`). Elle ne voit ni l'adresse du
+service, ni son jeton, ni l'accès à la conversation.
+
+| Route | Effet |
+|---|---|
+| `GET /v1/voix/etat` | `installee`, `joignable`, `occupee` ; répond en moins de deux secondes, relu toutes les cinq secondes au plus |
+| `POST /v1/voix/preparer` | réveille l'agent de la conversation pendant que le micro s'ouvre ; dit s'il l'a fait |
+| `WS /v1/voix/conversation/{id}` | un échange avec un Assistant, contrat `voix/1` |
+| `WS /v1/voix/dictee` | une dictée ; le service ne reçoit alors aucun accès |
+
+**On ne parle qu'à un Assistant** (celui de l'Atelier ou d'un projet), jamais dans une conversation rangée ni dans celle d'un
+agent lancé. La dictée, elle, sert partout.
+
+**Un seul échange à la fois.** En ouvrir un second ferme le premier, dans un autre onglet comme après une page disparue ;
+l'Atelier attend que le service ait rendu sa place, et le second passe du premier coup. L'accès à la conversation tombe à la
+fin de l'échange, quelle qu'en soit la cause.
+
+| Fermeture | Sens |
+|---|---|
+| 4401 | session finie |
+| 4403 | page étrangère, ou conversation à qui on ne parle pas ; un message `erreur` dit alors pourquoi |
+| 4409 | remplacé par un échange plus récent |
+| 1011 | service non installé, injoignable, ou qui refuse le jeton (le journal dit pourquoi) |
+
+**Le réveil** démarre le processus de l'agent sans lui écrire, avec exactement les réglages qu'aura le tour dit (hors du mode
+libre) : la première phrase le trouve prêt. Il ne touche jamais un agent qui travaille, ne prend la place de personne quand
+toutes sont prises, et un processus réveillé pour rien s'éteint comme les autres. À froid, 5,5 s et 11 s d'écart ont été
+mesurées sur deux conversations ; le gain exact du réveil n'est pas mesuré.
+
+**Réglages › Voix** dit l'état du service, et quoi faire quand il manque ou ne répond pas.
+
 ### Ce qu'il peut faire dans l'Atelier
 
-L'Atelier lui remettra, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus,
+L'Atelier lui remet, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus,
 gardé en mémoire sous forme d'empreinte, perdu au redémarrage. Il ouvre trois routes et rien d'autre ; ni la clé du
 propriétaire, ni le cookie de l'interface, ni l'accès du téléphone n'ouvrent ces trois-là.
 
@@ -1173,7 +1206,8 @@ la conversation, donc visible dans VS Code.
 Le chart `voix` n'est pas publié (`release.yml` n'empaquette que `atelier` et `diffusion`) : il s'installe depuis
 le dépôt. Il demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
 `atelier-voix-acces` (adresse interne et jeton, pour l'Atelier), un volume de 5 Gio pour les modèles et un pod de 2 à
-6 processeurs, sans droit dans le cluster ni adresse publique. Seuls les pods de l'Atelier le joignent ; il ne sort que vers
+6 processeurs, sans droit dans le cluster ni adresse publique. L'Atelier lit ce Secret à son démarrage : les commandes sont
+dans [`installer.md`](installer.md). Seuls les pods de l'Atelier le joignent ; il ne sort que vers
 les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`, qui ne peut pas être vide). Au premier démarrage il télécharge 1,6 Go de modèles à des
 révisions fixes, puis vérifie leur taille et leur empreinte à chaque démarrage. Si le programme de la voix rate deux
 démarrages de suite, ou deux synthèses de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même
@@ -1231,7 +1265,8 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 
 ### Ce qui n'est pas vérifié
 
-Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
+Le relais et le réveil ne sont essayés que sur un poste, avec le vrai serveur du service, une séance de carton et un faux
+CLI : ni navigateur, ni pod, ni vrai CLI démarré sans message. Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
 construite et le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
 délais sous une vraie limite de processeurs. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
 moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.

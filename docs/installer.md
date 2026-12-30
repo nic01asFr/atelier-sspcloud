@@ -61,6 +61,30 @@ helm upgrade --install atelier atelier/atelier \
   --set-string llm.apiKey=<clé de llm.lab.sspcloud.fr>
 ```
 
+## Le service voix, en option
+
+Parler à l'Assistant et dicter demandent un service à part, dans le même espace : un pod sans carte graphique (2 à
+6 processeurs, 4 à 6 Go de mémoire) et un volume de 5 Go. Son chart n'est pas encore dans le catalogue : il s'installe
+depuis ce dépôt, avec l'adresse publique de votre Atelier.
+
+```bash
+git clone https://github.com/nic01asFr/atelier-sspcloud && cd atelier-sspcloud
+helm upgrade --install voix charts/voix --set atelier.url=https://user-<idep>-atelier.user.lab.sspcloud.fr
+```
+
+Il crée le Secret `atelier-voix-acces`, que l'Atelier ne lit qu'à son démarrage. Mettez ensuite l'Atelier à jour (son chart
+doit connaître ce Secret), puis redémarrez-le s'il ne l'a pas fait de lui-même :
+
+```bash
+kubectl rollout restart statefulset -l app.kubernetes.io/name=atelier
+```
+
+Le premier démarrage de la voix télécharge 1,6 Go. **Réglages › Voix** dit où elle en est : non installée, disponible,
+occupée ou indisponible ; dans ce dernier cas, le journal de l'Atelier dit pourquoi.
+
+La retirer : `helm uninstall voix`, puis redémarrer l'Atelier de la même façon. Ses modèles partent avec elle, rien d'autre
+n'y était gardé. Réinstallée, elle a un nouveau jeton : redémarrez l'Atelier encore une fois.
+
 ## Sur un Jupyter du catalogue officiel — le chemin de secours
 
 Pour un pod déjà garni, ou sans le chart :
@@ -92,6 +116,7 @@ applications, et « Ouvrir » reste grisé pour les créations et les bureaux.
 | `ATELIER_GITHUB_TOKEN` | jeton pour publier un projet sur GitHub ; **sert seulement à poser le fichier `github_token` au premier démarrage** (ensuite, c'est le fichier, changé dans Réglages, qui fait foi ; la variable n'est plus transmise aux agents) | — |
 | `ATELIER_GITHUB_OWNER` | compte ou organisation GitHub où publier un projet | — |
 | `ATELIER_GARDIENS`, `ATELIER_GARDIENS_PORT` | `0` pour ne pas lancer les gardiens ; port de leur API locale | `1`, `8791` |
+| `ATELIER_VOIX_URL`, `ATELIER_VOIX_JETON` | le service voix ; posés par le Secret `atelier-voix-acces` quand il est installé, jamais transmis aux agents | — |
 | `GIT_USER_NAME`, `GIT_USER_EMAIL` | identité git de la machine, si elle n'en a pas | — |
 | `ATELIER_WORK` | le volume | `$HOME/work` |
 | `ATELIER_DEPOT`, `ATELIER_BRANCHE` | d'où vient l'Atelier ; vide = déjà dans l'image | ce dépôt, `main` |
