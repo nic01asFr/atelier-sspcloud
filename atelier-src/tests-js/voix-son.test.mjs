@@ -205,6 +205,18 @@ test("le contexte naît dans le clic, le micro s'ouvre avec ses trois correction
   assert.equal(nav.vus.modules.length, 2);
 });
 
+test("en dictée, rien ne se joue : la lecture ne se charge pas", async () => {
+  const nav = fauxNavigateur();
+  const trames = [];
+  const son = creerSon({ nav, avecLecture: false, surTrame: (t) => trames.push(t) });
+  await son.ouvrir();
+  assert.deepEqual([nav.vus.modules.length, Object.keys(nav.vus.noeuds)], [1, ["capture"]]);
+  nav.vus.noeuds.capture.port.onmessage({ data: new ArrayBuffer(1024) });
+  son.jouer(1, new ArrayBuffer(8));
+  son.vider();
+  assert.deepEqual([trames.length, son.aJouer], [1, false]);
+});
+
 test("le volume part de 60 %, baisse à 12 % pendant qu'on parle, puis revient", async () => {
   const nav = fauxNavigateur();
   const son = creerSon({ nav });

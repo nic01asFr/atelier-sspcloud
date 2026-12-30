@@ -36,7 +36,11 @@ async function monter({ session = "general", etat = { installee: true, joignable
     composer: poser("form", "composer", { hidden: false }),
     champ: poser("textarea", "composer-input", { value: "J’ai une question sur" }),
     bouton: poser("button", "btn-parler", { hidden: true }),
+    dicter: poser("button", "btn-dicter", { hidden: true }),
   };
+  page.dicter.appendChild(document.createElement("span"));
+  poser("div", "dictee-calque", { hidden: true });
+  poser("span", "dictee-etat");
   const state = createState();
   state.token = "cookie";
   state.projects = [{ slug: "demo", title: "Démo", kind: "code" }];

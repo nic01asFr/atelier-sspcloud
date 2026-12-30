@@ -252,7 +252,15 @@ ensemble : quitter la conversation, la page ou la session ferme les deux
 (`controllers/voix.js`). On ne parle qu'à un Assistant : dans une conversation de code,
 le bouton mène à celui du projet, et le micro attend le clic suivant.
 
-La dictée viendra à gauche de « Parler » ; l'étude est dans `docs/vision/voix.md`.
+« Dicter », à gauche de « Parler », est là dans toute conversation, agents de code compris, et avant
+qu'elle existe. Ce qu'on dit s'écrit au curseur (`voix/dictee.js`) : le provisoire est souligné, le
+définitif devient du texte ordinaire. Taper, effacer, coller ou déplacer le curseur gagne toujours :
+le provisoire reste tel quel et la suite s'écrit au nouvel endroit. Ctrl+Z retire une phrase d'un coup.
+Rien ne part sans la personne : « Envoyer » et Entrée éteignent le micro, puis envoient le texte affiché.
+Échap arrête la dictée. « Parler » et « Dicter » s'excluent.
+
+Quand des boutons en remplacent d'autres (la bande se ferme, la dictée commence ou finit), ils ignorent
+le pointeur pendant 400 ms, et une touche tenue ne les actionne pas.
 
 ### L'accueil d'une conversation et la fiche d'un projet
 

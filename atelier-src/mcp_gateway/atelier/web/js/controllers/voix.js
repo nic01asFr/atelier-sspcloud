@@ -1,8 +1,10 @@
 /**
- * « Parler » : ouvrir la voix sur la conversation d'un Assistant, et l'éteindre dès qu'on la quitte.
+ * « Parler » et « Dicter » : ouvrir le micro sur la conversation affichée, et l'éteindre dès qu'on la quitte.
  *
  * On parle à un Assistant, jamais à un agent de code : ailleurs, le bouton mène à l'Assistant, et le
  * micro attend le clic suivant. La bande et le micro vont ensemble : l'un ne reste jamais sans l'autre.
+ * On dicte partout : le texte s'écrit dans la zone de saisie, et part quand la personne l'envoie.
+ * Un seul des deux à la fois.
  */
 
 import * as S from "../state.js";
@@ -10,6 +12,8 @@ import { $ } from "../core/dom.js";
 import { tourDeLaConversation } from "../ui/etat-du-tour.js";
 import { onEcrit } from "../ui/raccourcis.js";
 import { creerBandeVoix, laisserPasserLeDoubleClic, montrerLaFin } from "../views/bande-voix.js";
+import { creerVueDictee } from "../views/dictee.js";
+import { creerDictee } from "../voix/dictee.js";
 import { ouvrirLaVoix } from "../voix/liaison.js";
 import { VOLUME_DE_DEPART } from "../voix/son.js";
 
@@ -52,8 +56,10 @@ export function createVoix({
 }) {
   let installee = false;
   let bande = null;
-  let ouverte = null; // l'échange en cours : { voix, espace, sessionId, vue, dit, micro, tenu, demandeVue }
-  let fin = null; // { code, phrase, espace, sessionId }
+  let saisie = null; // ce qu'on dicte dans la zone de saisie
+  let vueDictee = null;
+  let ouverte = null; // l'échange en cours : { dictee, voix, espace, sessionId, vue, dit, micro, tenu, demandeVue }
+  let fin = null; // { code, phrase, dictee, espace, sessionId }
   let volume = VOLUME_DE_DEPART;
   let sansRepetition = false; // la touche qui a ouvert ou fermé la voix est peut-être encore tenue
   let naissance = null; // la conversation qu'on crée, tant qu'elle n'est pas là
@@ -84,10 +90,34 @@ export function createVoix({
 
   // -- l'échange --------------------------------------------------------------
 
-  /** Dans le clic : le navigateur ne laisse naître le son que là. */
   function parler() {
-    if (ouverte) return;
+    if (ouverte && !ouverte.dictee) return;
+    fermer();
+    if (!commencer(false)) return;
+    if (ouverte.sessionId) reveiller(ouverte.sessionId);
+    if (volume !== VOLUME_DE_DEPART) ouverte.voix.volume(volume);
+    render();
+    bande.accueillir();
+  }
+
+  function dicter() {
+    if (ouverte?.dictee) {
+      fermer();
+      return;
+    }
+    fermer();
+    if (!commencer(true)) return;
+    render();
+    laisserPasserLeDoubleClic($("composer"), "composer-attend");
+    // Au doigt, le clavier de l'écran couvrirait la conversation.
+    const precis = window.matchMedia?.("(pointer: fine)").matches ?? true;
+    $(precis ? "composer-input" : "btn-dicter").focus({ preventScroll: true });
+  }
+
+  /** Dans le clic : le navigateur ne laisse naître le son que là. Faux s'il n'en a plus à donner. */
+  function commencer(dictee) {
     const ici = {
+      dictee,
       espace: state.espace,
       sessionId: state.sessionId, // nulle : la conversation est à naître
       vue: { etat: "prepare", etape: "", accord: null },
@@ -102,30 +132,32 @@ export function createVoix({
     sansRepetition = true;
     try {
       ici.voix = ouvrir({
-        sessionId: ici.sessionId || (() => naitre(ici)),
-        mode: "conversation",
+        ...(dictee ? { mode: "dictee" } : { mode: "conversation", sessionId: ici.sessionId || (() => naitre(ici)) }),
         surEtat(vue) {
           if (vue.accord !== ici.vue.accord) ici.demandeVue = false;
           if (vue.etat === "prepare") ici.dit = ""; // la ligne d'avant ne dira pas la fin de cette phrase
           ici.vue = vue;
-          if (encore()) rendre();
+          if (!encore()) return;
+          if (dictee && vue.etat === "prepare") saisie.deposer();
+          rendre();
         },
         surTexte({ qui, texte, definitif }) {
           if (qui !== "vous") return;
+          if (dictee) {
+            if (encore()) saisie.recevoir(texte, definitif);
+            return;
+          }
           ici.dit = definitif ? "" : texte;
           if (encore()) rendre();
         },
         surErreur: ({ code, phrase }) => encore() && fermer({ code, phrase }),
       });
     } catch {
-      fermer({ code: "indisponible", phrase: "" }); // le navigateur n'a plus de son à donner
-      return;
+      fermer({ code: "indisponible", phrase: "" });
+      return false;
     }
-    if (ici.sessionId) reveiller(ici.sessionId);
-    if (volume !== VOLUME_DE_DEPART) ici.voix.volume(volume);
     verifier(encore);
-    render();
-    bande.accueillir();
+    return true;
   }
 
   const reveiller = (id) => void api.preparerLaVoix(id).catch(() => {}); // il se réveillera à la première phrase
@@ -156,12 +188,13 @@ export function createVoix({
   /** `raison` nulle : on l'a voulu. Sinon l'alerte reste là où l'on parlait. */
   function fermer(raison = null) {
     if (!ouverte) return;
-    const { voix, espace, sessionId } = ouverte;
+    const { dictee, voix, espace, sessionId } = ouverte;
     const avaitLeFocus = !!document.activeElement?.closest?.("#bande-voix");
     ouverte = null;
     sansRepetition = true;
-    fin = raison && { ...raison, espace, sessionId };
+    fin = raison && { ...raison, dictee, espace, sessionId };
     voix?.terminer();
+    if (dictee) saisie.deposer();
     render();
     laisserPasserLeDoubleClic($("composer"), "composer-attend");
     if (avaitLeFocus) $("btn-parler").focus({ preventScroll: true });
@@ -206,7 +239,11 @@ export function createVoix({
 
   function auClavier(e) {
     if (!ouverte || fenetre || e.defaultPrevented) return;
-    if (e.key === "Escape" && ouverte.vue.etat === "parle") taire();
+    if (e.key === "Escape") {
+      if (ouverte.dictee && !e.isComposing) fermer();
+      else if (ouverte.vue.etat === "parle") taire();
+      return;
+    }
     if (e.key !== " " || ouverte.micro || aSaBarreDEspace(e.target)) return;
     e.preventDefault();
     tenir(true);
@@ -214,6 +251,13 @@ export function createVoix({
 
   function auRelachement(e) {
     if (e.key === " " && ouverte?.tenu) tenir(false);
+  }
+
+  function avantLEnvoi() {
+    fin = null;
+    const plein = $("composer-input").value.trim() || state.composerAttachments?.length;
+    if (ouverte?.dictee && plein) fermer();
+    else rendre();
   }
 
   function bind() {
@@ -225,11 +269,18 @@ export function createVoix({
       terminer: () => fermer(),
       volume: regler,
     });
-    $("btn-parler").addEventListener("click", cliquer);
-    $("composer").addEventListener("submit", () => {
-      fin = null;
-      rendre();
+    const champ = $("composer-input");
+    vueDictee = creerVueDictee({
+      composer: $("composer"),
+      champ,
+      calque: $("dictee-calque"),
+      bouton: $("btn-dicter"),
+      etat: $("dictee-etat"),
     });
+    saisie = creerDictee(champ, () => vueDictee.souligner(saisie.provisoire));
+    $("btn-parler").addEventListener("click", cliquer);
+    $("btn-dicter").addEventListener("click", dicter);
+    $("composer").addEventListener("submit", avantLEnvoi, true); // le micro s'éteint, puis le message part
     document.addEventListener("keydown", auClavierDAbord, true);
     document.addEventListener("keydown", auClavier);
     document.addEventListener("keyup", auRelachement);
@@ -264,16 +315,19 @@ export function createVoix({
     }
     if (fin && !aLEcran(fin)) fin = null;
     const bouton = $("btn-parler");
-    bouton.hidden = !installee;
+    const dictee = !!ouverte?.dictee;
+    bouton.hidden = !installee || dictee;
     bouton.title = TITRES[destination().vers];
-    $("composer").hidden = !!ouverte;
-    $("bande-voix").hidden = !ouverte;
+    $("btn-dicter").hidden = !installee;
+    vueDictee.montrer(!dictee ? "" : ouverte.vue.etat === "prepare" ? "prepare" : "ecoute");
+    $("composer").hidden = !!ouverte && !dictee;
+    $("bande-voix").hidden = !ouverte || dictee;
     const alerte = $("voix-alerte");
     if (alerte.dataset.fin !== JSON.stringify(fin)) {
       alerte.dataset.fin = JSON.stringify(fin);
-      montrerLaFin(alerte, fin, cliquer);
+      montrerLaFin(alerte, fin, fin?.dictee ? dicter : cliquer);
     }
-    if (!ouverte) return;
+    if (!ouverte || dictee) return;
     bande.montrer({
       ...ouverte.vue,
       accord: accordAMontrer(),

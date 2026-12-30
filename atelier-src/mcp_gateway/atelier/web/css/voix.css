@@ -1,4 +1,4 @@
-/* La bande de voix : elle prend la place de la zone de saisie pendant qu'on parle à un Assistant.
+/* La bande de voix prend la place de la zone de saisie pendant qu'on parle à un Assistant ; la dictée écrit dedans.
  *
  * Aucune couleur ici : uniquement les jetons de css/jetons.css. L'état se lit au texte et à l'icône ;
  * la couleur ne fait que les accompagner. */
@@ -44,7 +44,8 @@
 }
 
 .bouton-voix-actif,
-.bouton-voix-actif:hover {
+.bouton-voix-actif:hover,
+.composer-input-footer .composer-actions .bouton-voix-actif {
   border-color: var(--accent);
   background: var(--surface-active);
 }
@@ -154,6 +155,66 @@
   width: 7rem;
   height: var(--cible);
   accent-color: var(--accent);
+}
+
+/* La dictée : le calque est posé sur le champ, avec le même texte aux mêmes places, et ne montre que le provisoire. */
+.composer-champ {
+  position: relative;
+  display: grid;
+}
+
+/* Le cadre porte déjà l'anneau du focus : le liseré du champ en effacerait la bordure. */
+.composer-champ textarea:focus-visible {
+  box-shadow: none;
+}
+
+.composer-dicte .composer-input-wrap {
+  border-color: var(--accent);
+}
+
+.dictee-calque {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  padding: 0.65rem 0.85rem;
+  font-size: var(--t-base);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.dictee-provisoire {
+  background: var(--surface-2);
+  color: var(--texte-2);
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  visibility: visible;
+}
+
+.dictee-etat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espace-2);
+  color: var(--texte-1);
+  font-size: var(--fs-1);
+}
+
+/* Vide, il reste dans la page pour que son texte s'annonce, sans prendre de place. */
+.dictee-etat:empty {
+  margin-left: calc(-1 * var(--esp-2));
+}
+
+.dictee-etat:not(:empty)::before {
+  padding: 3px;
+  border: 2px solid var(--erreur);
+  border-radius: 50%;
+  content: "";
+}
+
+.dictee-etat[data-phase="ecoute"]::before {
+  background: var(--erreur);
 }
 
 .alerte-voix {

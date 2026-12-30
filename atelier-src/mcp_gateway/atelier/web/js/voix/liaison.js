@@ -27,15 +27,15 @@ const FINS_DU_SON = ["refuse", "sans_micro", "indisponible"];
  * À appeler dans le clic qui la demande.
  *
  * @param {object} ctx
- * @param {string | (() => Promise<string>)} ctx.sessionId — une fonction : la conversation à faire naître, une fois le
- *   micro accordé
+ * @param {string | (() => Promise<string>)} [ctx.sessionId] — sans objet en dictée. Une fonction : la conversation à
+ *   faire naître, une fois le micro accordé
  * @param {"conversation" | "dictee"} [ctx.mode]
  * @param {(e: { etat: string, etape: string, accord: { outil: string } | null }) => void} ctx.surEtat
  * @param {(t: { qui: string, texte: string, definitif: boolean }) => void} ctx.surTexte
  * @param {(e: { code: string, phrase: string }) => void} ctx.surErreur
  */
 export function ouvrirLaVoix({
-  sessionId,
+  sessionId = "",
   mode = "conversation",
   surEtat,
   surTexte,
@@ -44,7 +44,7 @@ export function ouvrirLaVoix({
   creerSon = creerLeSon,
   creerSocket = (url) => new WebSocket(url),
 }) {
-  const son = creerSon({ surTrame, surLecture, surPerte: () => finir("sans_micro") });
+  const son = creerSon({ surTrame, surLecture, surPerte: () => finir("sans_micro"), avecLecture: mode !== "dictee" });
   let vue = { etat: "prepare", etape: "", accord: null };
   let conversation = "";
   let socket = null;

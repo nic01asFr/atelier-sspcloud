@@ -22,11 +22,12 @@ function retenue() {
 async function monter({ refus = "", joignable = true } = {}) {
   installerDom();
   globalThis.window = new (document.body.constructor)("window");
-  for (const [balise, id] of [["div", "voix-alerte"], ["section", "bande-voix"], ["form", "composer"], ["button", "btn-parler"]]) {
+  for (const [balise, id] of [["div", "voix-alerte"], ["section", "bande-voix"], ["form", "composer"], ["textarea", "composer-input"], ["button", "btn-parler"], ["button", "btn-dicter"], ["div", "dictee-calque"], ["span", "dictee-etat"]]) {
     const n = document.createElement(balise);
     n.id = id;
     document.body.appendChild(n);
   }
+  document.getElementById("btn-dicter").appendChild(document.createElement("span"));
   const banc = { creees: 0, modeles: [], connecteurs: [], preparees: [], liaisons: [], micros: [], naissance: retenue(), liste: retenue(), micro: retenue() };
   const sessions = [{ session_id: "ancienne", kind: "assistant", slug: "assistant", state: "idle" }];
   globalThis.fetch = async (adresse, options = {}) => {

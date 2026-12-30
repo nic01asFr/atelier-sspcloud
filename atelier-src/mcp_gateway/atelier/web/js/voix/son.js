@@ -30,8 +30,9 @@ const erreur = (code) => Object.assign(new Error(code), { code });
  * @param {(pcm: ArrayBuffer) => void} [ctx.surTrame] — 32 ms du micro, à 16 kHz
  * @param {(e: { actif: boolean, generation: number }) => void} [ctx.surLecture] — la lecture commence ou finit
  * @param {() => void} [ctx.surPerte] — le micro s'est arrêté sans qu'on le demande
+ * @param {boolean} [ctx.avecLecture] — faux pour la dictée, qui ne fait rien entendre
  */
-export function creerSon({ surTrame, surLecture, surPerte, nav = navigateurCourant() } = {}) {
+export function creerSon({ surTrame, surLecture, surPerte, avecLecture = true, nav = navigateurCourant() } = {}) {
   const contexte = new nav.AudioContext({ latencyHint: "interactive" });
   const gain = contexte.createGain();
   gain.gain.value = VOLUME_DE_DEPART;
@@ -63,8 +64,9 @@ export function creerSon({ surTrame, surLecture, surPerte, nav = navigateurCoura
 
   async function chargerLesModules() {
     const adresse = (nom) => new URL(`./${nom}.worklet.js`, import.meta.url);
+    const modules = avecLecture ? ["capture", "lecture"] : ["capture"];
     try {
-      await Promise.all(["capture", "lecture"].map((nom) => contexte.audioWorklet.addModule(adresse(nom))));
+      await Promise.all(modules.map((nom) => contexte.audioWorklet.addModule(adresse(nom))));
     } catch {
       throw erreur("indisponible");
     }
@@ -89,13 +91,17 @@ export function creerSon({ surTrame, surLecture, surPerte, nav = navigateurCoura
     capture.port.onmessage = ({ data }) => ferme || surTrame?.(data);
     contexte.createMediaStreamSource(flux).connect(capture);
 
+    if (avecLecture) brancherLaLecture();
+    return reprendre();
+  }
+
+  function brancherLaLecture() {
     lecture = new nav.AudioWorkletNode(contexte, "lecture", { numberOfInputs: 0, outputChannelCount: [1] });
     lecture.port.onmessage = ({ data }) => {
       aJouer = data.actif;
       if (!ferme) surLecture?.(data);
     };
     lecture.connect(gain);
-    return reprendre();
   }
 
   /** Un navigateur suspend le son d'une page passée en arrière-plan. */

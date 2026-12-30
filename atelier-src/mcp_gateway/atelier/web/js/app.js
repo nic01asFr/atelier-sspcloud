@@ -462,7 +462,7 @@ function createApp() {
     writeQuery,
   });
 
-  // « Parler » : la voix, sur la conversation d'un Assistant.
+  // « Parler » à un Assistant, « Dicter » dans la zone de saisie.
   voix = createVoix({
     state,
     api,

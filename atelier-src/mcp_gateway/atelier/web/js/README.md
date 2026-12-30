@@ -28,6 +28,7 @@ js/
     capture.worklet.js   # le micro en trames de 32 ms, 16 kHz
     lecture.worklet.js   # la voix, jouée et vidée par génération
     cadence.js           # changer de fréquence, PCM 16 bits
+    dictee.js            # écrire dans un champ ce qu'on dicte, sans défaire ce que la personne y écrit
     liaison.js           # une conversation ou une dictée avec le service (contrat voix/1), reprises
   services/
     catalog.js           # refresh projects/sessions/mcp
@@ -38,6 +39,7 @@ js/
     code-tree.js         # arbre projets code
     code-chat.js         # thread + composer + barre session
     bande-voix.js        # la bande de voix, à la place du composeur pendant qu'on parle
+    dictee.js            # la dictée dans le composeur : son bouton, son état, le provisoire souligné
     connectors.js        # liste MCP
     agent.js             # profils gateway (M6/M7)
   controllers/
@@ -45,7 +47,7 @@ js/
     projects.js
     sessions.js
     chat.js
-    voix.js              # « Parler » : ouvrir la voix sur un Assistant, l'éteindre quand on le quitte
+    voix.js              # « Parler » et « Dicter » : un seul micro à la fois, éteint dès qu'on quitte la conversation
     connectors.js
     agent.js
 ```
