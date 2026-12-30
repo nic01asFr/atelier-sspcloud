@@ -9,6 +9,8 @@ Du client : « ouvrir » (`mode`, `canal`, `cadence_sortie`), « couper », « f
 Du service : « etat » (`etat` parmi ETATS), « texte » (`qui` parmi QUI, `texte`, `definitif`), « etape » (`texte`),
 « baisser » (`actif`), « accord_attendu » (`outil`, `objet`), « vider » (`generation`), « erreur » (`code`, `phrase`).
 
+« accord_attendu » vaut jusqu'à l'état « reflechit » ; une demande endormie est donc redite juste après lui.
+
 En dictée, « fin_de_parole » reçoit toujours sa réponse, une fois tout le texte parti : un « texte » de `qui` « vous »,
 vide et définitif. Il ne remplace rien et n'efface rien.
 

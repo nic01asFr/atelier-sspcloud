@@ -1618,6 +1618,43 @@ def test_un_oui_apres_un_accord_endormi_renvoie_a_l_ecran() -> None:
     essai(scenario)
 
 
+def annonce(banc) -> dict | None:
+    """La demande que la page annonce : elle l'oublie quand l'agent se remet à réfléchir."""
+    demande = None
+    for type, champs in banc.sortie.envois:
+        if type == "accord_attendu":
+            demande = champs
+        elif type == "etat" and champs["etat"] == "reflechit":
+            demande = None
+    return demande
+
+
+def test_l_accord_endormi_reste_annonce_jusqu_a_sa_reponse() -> None:
+    async def scenario(banc) -> None:
+        attendue = {"outil": "WebSearch", "objet": "actus"}
+        await banc.dire("Cherche les actualités.")
+        banc.atelier.demander_l_accord("WebSearch", query="actus")
+        await laisser_faire()
+        await banc.temps.avancer(10.0)
+        await banc.se_taire(40)
+        avant = len(banc.etats)
+        banc.atelier.endormir("WebSearch", query="actus")
+        await laisser_faire()
+        await banc.temps.avancer(10.0)
+        await banc.se_taire(40)
+        assert "reflechit" not in banc.etats[avant:], "personne ne travaille"
+        assert banc.etats[-1] == "ecoute" and annonce(banc) == attendue
+
+        await un_tour_dit(banc, "Oui.")
+        assert banc.etats[-1] == "ecoute" and annonce(banc) == attendue, "un oui dit n'y répond pas"
+
+        banc.atelier.repondre_a_l_endormie("WebSearch")
+        await laisser_faire()
+        assert banc.etats[-1] == "reflechit" and annonce(banc) is None
+
+    essai(scenario)
+
+
 async def un_tour_dit(banc, texte: str) -> list[str]:
     """Une phrase, sa réponse, puis le calme. Rend ce qui s'est dit avant la réponse."""
     banc.oublier()

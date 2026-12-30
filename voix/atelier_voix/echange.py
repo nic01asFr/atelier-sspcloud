@@ -119,7 +119,8 @@ class Echange:
         self._tour = False  # un tour est ouvert, ou va l'être
         self._outils: set[str] = set()  # ceux de ce tour, chacun étant annoncé deux fois
         self._accords: set[str] = set()  # les demandes qui tiennent ce tour, posées à l'écran
-        self._endormies: set[str] = set()  # celles d'un tour arrêté : posées jusqu'à leur réponse
+        # Celles d'un tour arrêté, posées jusqu'à leur réponse : ce qu'en montre la page.
+        self._endormies: dict[str, dict[str, str]] = {}
         self._en_file: set[str] = set()  # les messages, de nous ou de l'écran, qui attendent qu'il les lise
         self._en_suspens: list[Evenement] | None = None  # ce qu'il fait tant qu'on ne sait pas s'il s'arrête
 
@@ -386,7 +387,7 @@ class Echange:
         self._suivre_la_file(ev)
         if ev.kind == "decision_rendue":  # à l'écran, même quand l'agent vient d'être arrêté
             self._accords.discard(ev.tool_id)
-            self._endormies.discard(ev.tool_id)
+            self._endormies.pop(ev.tool_id, None)
         for phrase in self._reponse.lire(ev):
             self._repondre(phrase)
         if self._reponse.depassee:
@@ -448,7 +449,8 @@ class Echange:
             case "veille":  # la demande s'endort avec son tour, et reste posée
                 self._demander_l_accord(ev)
                 self._accords.discard(ev.tool_id)
-                self._endormies.add(ev.tool_id)
+                self._endormies[ev.tool_id] = {"outil": ev.tool, "objet": lire_la_demande(ev)[1]}
+                self._tour = False
 
     def _finir_le_tour(self, *, fait: bool = False) -> None:
         self._tour = self._sans_reponse = self._a_lire = False
@@ -562,6 +564,9 @@ class Echange:
         if etat != self._etat:
             self._etat = etat
             self._montrer("etat", etat=etat)
+            if etat == "reflechit":  # la page y oublie la demande : celle qui dort attend toujours
+                for demande in self._endormies.values():
+                    self._montrer("accord_attendu", **demande)
 
     async def _diffuser(self) -> None:
         while (message := await self._messages.get()) is not None:

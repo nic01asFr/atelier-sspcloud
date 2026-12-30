@@ -281,6 +281,9 @@ test("l'état, l'étape et la demande d'accord suivent le service", async () => 
   assert.deepEqual(dernier(banc), { etat: "ecoute", etape: "", accord: { outil: "Bash" } }, "dite, la demande attend toujours");
   banc.socket.dire("etat", { etat: "reflechit" });
   assert.equal(dernier(banc).accord, null, "accordée, l'agent reprend");
+  banc.socket.dire("accord_attendu", { outil: "Read", objet: "" });
+  banc.socket.dire("etat", { etat: "parle" });
+  assert.deepEqual(dernier(banc).accord, { outil: "Read" }, "une autre dort encore : le service la redit");
 });
 
 test("ce qui est dit remonte avec qui l'a dit", async () => {
