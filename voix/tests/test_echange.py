@@ -89,7 +89,15 @@ class FausseSortie:
 
 
 class Banc:
-    def __init__(self, *, mode: str = "conversation", flux=(), voix: FauxVoix | None = None, tour: float = 1.0) -> None:
+    def __init__(
+        self,
+        *,
+        mode: str = "conversation",
+        canal: str = "page",
+        flux=(),
+        voix: FauxVoix | None = None,
+        tour: float = 1.0,
+    ) -> None:
         self.temps = Temps()
         self.atelier = FauxAtelier()
         self.sortie = FausseSortie()
@@ -103,7 +111,7 @@ class Banc:
             voix or VoixDUneSeconde(),
         )
         self.echange = Echange(
-            contrat.Ouvrir(mode, "page", 24000),
+            contrat.Ouvrir(mode, canal, 24000),
             ACCES if mode == "conversation" else "",
             self.sortie,
             moteurs,
@@ -2488,3 +2496,105 @@ def test_la_fin_de_parole_ne_dit_rien_de_plus_en_conversation() -> None:
         assert banc.recus("texte") == [{"qui": "vous", "texte": "Où en est le toit ?", "definitif": True}]
 
     essai(scenario)
+
+
+# --- Au téléphone ----------------------------------------------------------------------------------------------------
+
+ACCUEIL = "Bonjour, je suis l'assistant de l'Atelier, une intelligence artificielle."
+
+
+def test_l_accueil_et_la_fin_qui_approche_se_disent() -> None:
+    async def scenario(banc) -> None:
+        banc.echange.accueillir()
+        await laisser_faire()
+        assert banc.dites == [ACCUEIL] and banc.etats[-1] == "parle"
+        banc.echange.prevenir_de_la_fin()
+        await laisser_faire()
+        assert banc.dites == [ACCUEIL, "Il nous reste une minute."]
+        assert banc.atelier.messages == []
+
+    essai(scenario, canal="telephone")
+
+
+def test_un_allo_redit_l_accueil_une_fois_puis_part_a_l_agent() -> None:
+    async def scenario(banc) -> None:
+        banc.echange.accueillir()
+        await laisser_faire()
+        await banc.dire("Allô ?")  # assez long pour couper l'accueil
+        assert banc.dites == [ACCUEIL, ACCUEIL] and banc.atelier.messages == []
+        await banc.dire("Allô, oui.")
+        assert banc.dites == [ACCUEIL, ACCUEIL] and banc.atelier.messages == ["Allô, oui."]
+
+    essai(scenario, canal="telephone")
+
+
+def test_un_allo_bref_laisse_finir_l_accueil() -> None:
+    async def scenario(banc) -> None:
+        banc.echange.accueillir()
+        await laisser_faire()
+        await banc.jouer(True)
+        await banc.dire("Allô ?", 5)
+        assert banc.dites == [ACCUEIL] and banc.recus("vider") == []
+        await banc.temps.avancer(2.0)
+        await banc.jouer(False)
+        await banc.dire("Allô ?", 5)
+        assert banc.dites == [ACCUEIL, ACCUEIL], "il lui reste une redite"
+        assert banc.atelier.messages == []
+
+    essai(scenario, canal="telephone")
+
+
+def test_un_accueil_retenu_ne_se_dit_qu_une_fois() -> None:
+    async def scenario(banc) -> None:
+        banc.relecteur.textes.append("Allô ?")
+        await banc.parler()
+        banc.echange.accueillir()
+        await laisser_faire()
+        assert banc.dites == []
+        await banc.se_taire()
+        assert banc.dites == [ACCUEIL] and banc.atelier.messages == []
+
+    essai(scenario, canal="telephone")
+
+
+def test_l_accueil_redit_prend_la_place_de_ce_qui_se_disait() -> None:
+    async def scenario(banc) -> None:
+        banc.echange.accueillir()
+        await laisser_faire()
+        await banc.dire("Я не понимаю")  # incompris, et l'accueil est coupé
+        assert banc.dites[-1] == "Pardon, je n'ai pas compris."
+        await banc.jouer(True)
+        vides = len(banc.recus("vider"))
+        await banc.dire("Allô ?", 5)
+        assert banc.dites[-1] == ACCUEIL and len(banc.recus("vider")) == vides + 1
+
+    essai(scenario, canal="telephone")
+
+
+def test_apres_un_premier_message_un_allo_part_a_l_agent() -> None:
+    async def scenario(banc) -> None:
+        banc.echange.accueillir()
+        await laisser_faire()
+        await banc.dire("Où en est le toit ?")
+        await banc.dire("Allô ?")
+        assert "Allô ?" in banc.atelier.messages[-1] and len(banc.atelier.messages) == 2
+        assert banc.dites.count(ACCUEIL) == 1
+
+    essai(scenario, canal="telephone")
+
+
+def test_sans_accueil_un_allo_est_un_message() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Allô ?")
+        assert banc.atelier.messages == ["Allô ?"] and banc.dites == []
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("canal, debut", [("telephone", "Reçu au téléphone :"), ("page", "Reçu à la voix :")])
+def test_la_note_dit_le_telephone(canal: str, debut: str) -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        assert debut in banc.atelier.notes[0]
+
+    essai(scenario, canal=canal)

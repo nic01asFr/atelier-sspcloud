@@ -71,3 +71,15 @@ def test_la_note_ne_dit_pas_fait_un_travail_en_cours(entendu: str, attendu: str)
     note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu, en_cours=True)
     assert attendu in note
     assert "est fait" not in note
+
+
+def test_la_note_du_telephone_ne_change_que_le_debut_de_l_oral() -> None:
+    quand = datetime(2026, 1, 5, tzinfo=UTC)
+    page = consigne.note(quand, "Le toit est posé.")
+    telephone = consigne.note(quand, "Le toit est posé.", au_telephone=True)
+    assert telephone == page.replace(
+        "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant.",
+        "Reçu au téléphone : la personne t'entend et n'a pas l'écran sous les yeux. Réponds en une à trois phrases, "
+        "sans liste ni code, en vouvoyant.",
+    )
+    assert telephone != page

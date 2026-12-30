@@ -12,8 +12,12 @@ _MOIS = (
     "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 )  # fmt: skip
 
+_A_LA_VOIX = "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant. "
+_AU_TELEPHONE = (
+    "Reçu au téléphone : la personne t'entend et n'a pas l'écran sous les yeux. "
+    "Réponds en une à trois phrases, sans liste ni code, en vouvoyant. "
+)
 _ORAL = (
-    "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant. "
     "Si on te demande une liste, dis combien il y en a, cites-en trois et propose la suite : c'est la réponse "
     "attendue, même si on demande tout. "
     "Tes outils habituels restent là : lire et chercher dans les fichiers (Read, Grep, Glob), lire une page web "
@@ -29,6 +33,7 @@ def note(
     en_cours: bool = False,
     debut: str | None = None,
     non_dite: str | None = None,
+    au_telephone: bool = False,
 ) -> str:
     """`maintenant` porte son fuseau.
 
@@ -47,7 +52,8 @@ def note(
     """
     ici = maintenant.astimezone(_PARIS)
     jour = f"{_JOURS[ici.weekday()]} {ici.day}{'er' if ici.day == 1 else ''} {_MOIS[ici.month - 1]} {ici.year}"
-    lignes = [f"Nous sommes le {jour}, il est {ici.hour} h {ici.minute:02} à Paris.", _ORAL]
+    oral = (_AU_TELEPHONE if au_telephone else _A_LA_VOIX) + _ORAL
+    lignes = [f"Nous sommes le {jour}, il est {ici.hour} h {ici.minute:02} à Paris.", oral]
     travail = "Ton travail n'a pas été arrêté" if en_cours else "Ton travail est fait"
     if debut:
         lignes.append(

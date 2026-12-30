@@ -115,3 +115,13 @@ def test_mot_seul(lu: str, dit: str) -> None:
 @pytest.mark.parametrize("texte", ["Oui.", "stop", "No, attends.", "What?", "What time", "Au top", "Topo.", "", "..."])
 def test_mot_seul_ne_touche_a_rien_d_autre(texte: str) -> None:
     assert francais.mot_seul(texte) == texte
+
+
+@pytest.mark.parametrize("texte", ["Allô ?", "allo allo", "Allô, oui.", "ALLÔ !", "Allo\u0302", "Oui, allô ?", "allô-allô…"])
+def test_un_allo(texte: str) -> None:
+    assert francais.est_un_allo(texte)
+
+
+@pytest.mark.parametrize("texte", ["Oui.", "Allô, où en est le toit ?", "Allons", "", "?", "Allô non"])
+def test_ce_qui_n_est_pas_un_allo(texte: str) -> None:
+    assert not francais.est_un_allo(texte)

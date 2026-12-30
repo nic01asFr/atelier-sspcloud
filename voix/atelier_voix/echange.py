@@ -54,6 +54,8 @@ FIN_S = 2.0  # ce qu'on laisse au client pour recevoir l'erreur qui met fin à l
 # Les formes sous lesquelles arrive le texte d'une réponse ; son raisonnement n'en est pas.
 _TEXTE_A_LIRE = ("content_block_delta", "assistant", "result_text")
 
+ACCUEIL = "Bonjour, je suis l'assistant de l'Atelier, une intelligence artificielle."
+FIN_PROCHE = "Il nous reste une minute."
 NOTE = "C'est noté."
 ACCORD_A_L_ECRAN = "Votre accord se donne à l'écran."
 QUESTION = "J'ai une question pour vous, elle est à l'écran."
@@ -99,6 +101,9 @@ class Echange:
         self._agent: Agent | None = None
         if ouverture.mode == "conversation":
             self._agent = Agent(reglages.atelier, acces, transport=transport, dormir=dormir)
+
+        self._au_telephone = ouverture.canal == "telephone"
+        self._accueil_a_redire = False  # un « allô » vaut encore pour l'accueil, et non pour un message
 
         self._debut = horloge()
         self._prises = 0
@@ -176,6 +181,19 @@ class Echange:
                 self._bouche.joue(actif, generation)
         self._actualiser()
 
+    def accueillir(self) -> None:
+        if self._fini:
+            return
+        self._accueil_a_redire = self._prises == 0  # rien n'est encore parti à l'agent
+        self._dire(ACCUEIL, "annonce")
+        self._actualiser()
+
+    def prevenir_de_la_fin(self) -> None:
+        if self._fini:
+            return
+        self._dire(FIN_PROCHE, "annonce")
+        self._actualiser()
+
     async def fermer(self) -> None:
         self._fini = True
         self._noter_la_fin()
@@ -225,6 +243,10 @@ class Echange:
         if francais.est_une_hesitation(texte):
             self._parole_sans_suite()
             return
+        if self._accueil_a_redire and francais.est_un_allo(texte):
+            self._redire_l_accueil()
+            return
+        self._accueil_a_redire = False
         self._prises += 1
         self._couper_la_parole()  # un mot très court n'a pas donné de voix nette
         self._parole_finie()
@@ -232,6 +254,16 @@ class Echange:
             self._montrer_la_phrase(texte)
         else:
             self._a_envoyer.put_nowait(phrase)  # ce qui est retenu attend de savoir si l'on interrompt
+
+    def _redire_l_accueil(self) -> None:
+        """Une seule fois, et pas s'il était retenu ou se dit encore."""
+        self._parole_sans_suite()
+        if ACCUEIL in self._bouche.annonces_a_finir():
+            return
+        self._accueil_a_redire = False
+        if self._bouche.parle:
+            self._bouche.trancher("tout")  # sans attendre : l'accueil se dit aussitôt
+        self._dire(ACCUEIL, "annonce")
 
     async def _dire_la_phrase_finie(self) -> None:
         """Le client attend ce signal pour fermer ou envoyer : il part même si rien n'a été dit."""
@@ -338,7 +370,14 @@ class Echange:
                     en_plus = not await self._interrompre(agent)
                 # Coupée avant ou pendant l'annonce, la note de coupure dit jusqu'où ; après, c'est encore le début seul.
                 debut = debut_seul if entendu in (None, SUITE) else None
-                note = consigne.note(datetime.now(UTC), entendu, en_cours=en_plus, debut=debut, non_dite=non_dite)
+                note = consigne.note(
+                    datetime.now(UTC),
+                    entendu,
+                    en_cours=en_plus,
+                    debut=debut,
+                    non_dite=non_dite,
+                    au_telephone=self._au_telephone,
+                )
                 etat = await agent.envoyer(texte, note)
             except EnvoiRate as echec:
                 self._debut_seul = self._debut_seul or debut_seul  # pas confirmé : la personne va le redire

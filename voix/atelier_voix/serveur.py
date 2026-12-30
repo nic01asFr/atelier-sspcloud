@@ -1,4 +1,4 @@
-"""Le serveur qui tient l'échange voix/1 : `GET /sante` et `WS /echange`.
+"""Le serveur qui tient l'échange voix/1 : `GET /sante` et `WS /echange`. Les appels sont dans `telephone.py`.
 
 `/sante` répond 503 quand la voix ou l'écoute est en panne.
 
@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import hmac
 import logging
+import time
 import traceback
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
@@ -74,6 +75,14 @@ class Seance(Protocol):
         """« couper », « fin_de_parole » ou « joue » : l'ouverture et la fermeture restent au serveur."""
         ...
 
+    def accueillir(self) -> None:
+        """Au téléphone seulement, une fois : dit qui répond."""
+        ...
+
+    def prevenir_de_la_fin(self) -> None:
+        """Au téléphone seulement, une fois : dit que l'appel finit dans une minute."""
+        ...
+
     async def fermer(self) -> None:
         """Appelée une fois, quoi qu'il arrive."""
         ...
@@ -84,13 +93,24 @@ class Seance(Protocol):
 Fabrique = Callable[[contrat.Ouvrir, str, Sortie], Seance]
 
 
-def creer(fabrique: Fabrique, jeton: str, *, en_panne: Callable[[], bool] = lambda: False) -> FastAPI:
-    """L'application. `app.state.place` est la place unique."""
+def creer(
+    fabrique: Fabrique,
+    jeton: str,
+    *,
+    en_panne: Callable[[], bool] = lambda: False,
+    horloge: Callable[[], float] = time.monotonic,
+    dormir: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> FastAPI:
+    """L'application. `app.state.place` est la place unique. `horloge` et `dormir` ne servent qu'aux appels."""
+    from atelier_voix import telephone  # ici seulement : il se sert de ce module
+
     jeton = jeton.strip()  # lu dans un fichier, il finit souvent par un retour à la ligne
     if not jeton:
         raise ValueError("le jeton du service est vide")
     app = FastAPI(title="Service voix", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     place = app.state.place = Place()
+    appels = telephone.Appels(fabrique, place, horloge=horloge, dormir=dormir)
+    app.include_router(telephone.routes(appels, jeton))
 
     @app.get("/sante")
     async def sante() -> JSONResponse:
@@ -99,7 +119,7 @@ def creer(fabrique: Fabrique, jeton: str, *, en_panne: Callable[[], bool] = lamb
 
     @app.websocket("/echange")
     async def echange(websocket: WebSocket) -> None:
-        if not _jeton_valide(websocket.headers.get("authorization"), jeton):
+        if not jeton_valide(websocket.headers.get("authorization"), jeton):
             await websocket.close(FERME_NON_AUTHENTIFIE)
             return
         await websocket.accept()
@@ -140,13 +160,13 @@ def creer(fabrique: Fabrique, jeton: str, *, en_panne: Callable[[], bool] = lamb
             code = FERME_MESSAGE_REFUSE
             erreur = (refus.code, refus.phrase)
         except Exception as exc:
-            _noter_echec("l'échange", exc)
+            noter_echec("l'échange", exc)
             code = FERME_ERREUR_INTERNE
             erreur = ("interne", "La voix a rencontré une erreur.")
         finally:
             # La place est rendue avant tout envoi : un client qui ne lit plus ne la retient pas,
             # et celui qui apprend la fermeture peut revenir aussitôt.
-            await _clore(seance, place)
+            await clore(seance, place)
             if erreur is not None:
                 await sortie.refuser(code, *erreur)
             else:
@@ -155,7 +175,7 @@ def creer(fabrique: Fabrique, jeton: str, *, en_panne: Callable[[], bool] = lamb
     return app
 
 
-def _jeton_valide(autorisation: str | None, jeton: str) -> bool:
+def jeton_valide(autorisation: str | None, jeton: str) -> bool:
     schema, _, presente = (autorisation or "").partition(" ")
     # En octets : `compare_digest` refuse les chaînes hors ASCII.
     egal = hmac.compare_digest(presente.strip().encode("utf-8"), jeton.encode("utf-8"))
@@ -170,7 +190,7 @@ async def _attendre_ouvrir(websocket: WebSocket) -> contrat.Ouvrir:
             raise WebSocketDisconnect(recu.get("code", FERME_NORMAL))
         if recu.get("text") is None:
             raise attendu
-        message = _lire_texte(recu["text"])
+        message = lire_texte(recu["text"])
         if message is None:
             continue
         if not isinstance(message, contrat.Ouvrir):
@@ -178,7 +198,7 @@ async def _attendre_ouvrir(websocket: WebSocket) -> contrat.Ouvrir:
         return message
 
 
-def _lire_texte(brut: str) -> contrat.Message | None:
+def lire_texte(brut: str) -> contrat.Message | None:
     """Le message, ou None pour un type inconnu, qu'on ignore."""
     try:
         return contrat.lire(brut)
@@ -205,7 +225,7 @@ async def _lire(websocket: WebSocket, seance: Seance, fin: asyncio.Event) -> Non
             if son:
                 await seance.recevoir_son(son)
             continue
-        message = _lire_texte(recu["text"])
+        message = lire_texte(recu["text"])
         if isinstance(message, contrat.Fermer):
             return
         if message is not None and not isinstance(message, contrat.Ouvrir):
@@ -232,15 +252,20 @@ async def _tenir(websocket: WebSocket, seance: Seance, place: Place, fin: asynci
             return True
         return fin.is_set()
     finally:
-        for tache in taches:
-            tache.cancel()
-            tache.add_done_callback(_lire_l_echec)
-        _, sourdes = await asyncio.wait(taches, timeout=DELAI_ANNULATION_S)
-        if sourdes:
-            journal.error("La séance n'a pas cédé à temps ce qu'elle recevait.")
+        await faire_ceder(*taches)
 
 
-def _lire_l_echec(tache: asyncio.Task[None]) -> None:
+async def faire_ceder(*taches: asyncio.Task[None]) -> None:
+    """Annule ce qui est remis à la séance, avant de la fermer."""
+    for tache in taches:
+        tache.cancel()
+        tache.add_done_callback(lire_l_echec)
+    _, sourdes = await asyncio.wait(taches, timeout=DELAI_ANNULATION_S)
+    if sourdes:
+        journal.error("La séance n'a pas cédé à temps ce qu'elle recevait.")
+
+
+def lire_l_echec(tache: asyncio.Future[Any]) -> None:
     """Sans cela, asyncio écrirait lui-même au journal une exception que personne n'attend plus."""
     if not tache.cancelled():
         tache.exception()
@@ -250,7 +275,7 @@ def _lire_l_echec(tache: asyncio.Task[None]) -> None:
 _fermetures: set[asyncio.Task[None]] = set()
 
 
-def _clore(seance: Seance | None, place: Place) -> Awaitable[None]:
+def clore(seance: Seance | None, place: Place) -> Awaitable[None]:
     """Ferme la séance, puis rend la place, dans une tâche à part qu'une annulation n'interrompt pas."""
 
     async def clore() -> None:
@@ -264,7 +289,7 @@ def _clore(seance: Seance | None, place: Place) -> Awaitable[None]:
                 fermeture.cancel()
                 journal.error("La séance ne s'est pas fermée à temps.")
             elif not fermeture.cancelled() and (exc := fermeture.exception()) is not None:
-                _noter_echec("la fermeture de la séance", exc)
+                noter_echec("la fermeture de la séance", exc)
         finally:
             place.rendre()
 
@@ -274,18 +299,18 @@ def _clore(seance: Seance | None, place: Place) -> Awaitable[None]:
     return asyncio.shield(tache)
 
 
-def _noter_echec(quoi: str, exc: BaseException) -> None:
+def noter_echec(quoi: str, exc: BaseException) -> None:
     """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit."""
     cadres = traceback.extract_tb(exc.__traceback__)
     lieu = f"{Path(cadres[-1].filename).name}:{cadres[-1].lineno}" if cadres else "lieu inconnu"
     journal.error("Échec de %s : %s (%s)", quoi, type(exc).__name__, lieu)
 
 
-def _octets_par_trame(cadence: int) -> int:
+def octets_par_trame(cadence: int) -> int:
     return 2 * cadence * contrat.DUREE_TRAME_SORTIE_MS // 1000
 
 
-def _en_trames(pcm: bytes, taille: int) -> Iterator[bytes]:
+def en_trames(pcm: bytes, taille: int) -> Iterator[bytes]:
     """Des parts égales à un échantillon près, de `taille` octets au plus."""
     echantillons = len(pcm) // 2
     parts = -(-2 * echantillons // taille)
@@ -301,11 +326,11 @@ class _SortieWebSocket:
         self.fin_demandee = asyncio.Event()
         self._vers_16k: Vers16k | None = None
         self._generation = 0  # celle du son que tient le filtre
-        self._trame = _octets_par_trame(contrat.CADENCES_SORTIE[-1])
+        self._trame = octets_par_trame(contrat.CADENCES_SORTIE[-1])
 
     def cadence(self, cadence: int) -> None:
         self._vers_16k = Vers16k() if cadence == 16000 else None
-        self._trame = _octets_par_trame(cadence)
+        self._trame = octets_par_trame(cadence)
 
     async def terminer(self) -> None:
         # Un signal seulement : attendre la fermeture bloquerait la séance qui attend elle-même cette tâche.
@@ -321,7 +346,7 @@ class _SortieWebSocket:
                 self._generation = generation
             pcm = self._vers_16k.passer(pcm)
         # La voix arrive par lectures du réseau, parfois d'une seconde : le client, lui, reçoit des trames courtes.
-        for rang, morceau in enumerate(_en_trames(pcm, self._trame)):
+        for rang, morceau in enumerate(en_trames(pcm, self._trame)):
             if rang:
                 await asyncio.sleep(0)  # une coupure arrivée entre-temps arrête ici les trames suivantes
             await self._envoyer(self._websocket.send_bytes, contrat.trame(generation, morceau))
