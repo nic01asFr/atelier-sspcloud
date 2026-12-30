@@ -319,3 +319,39 @@ def test_un_amont_qui_ne_rend_pas_la_fermeture_ne_retient_pas_le_relais() -> Non
                 with pytest.raises(WebSocketDisconnect):
                     ws.receive_text()
     assert finis and finis[0] < 4
+
+
+# --- ligne amont rompue sans trame de fermeture --------------------------------------
+
+
+class AmontRompu(FauxService):
+    """Ferme avec le code qu'on lui écrit ; sur « rompre », la connexion tombe sans un mot."""
+
+    async def _ws(self, ws: Any) -> None:
+        self.vu.connexions.append(ws)
+        with contextlib.suppress(Exception):
+            async for message in ws:
+                if message == "rompre":
+                    ws.transport.abort()
+                else:
+                    await ws.close(int(message))
+
+
+@pytest.mark.parametrize(
+    ("options", "ordre", "attendu"),
+    [
+        ({}, "rompre", 1000),  # /vscode et les applications : comme avant
+        ({"code_rompu": 1011}, "rompre", 1011),
+        ({"code_rompu": 1011}, "1000", 1000),
+        ({"code_rompu": 1011}, "4409", 4409),
+    ],
+    ids=["défaut", "rompue", "fermeture normale", "fermeture codée"],
+)
+def test_une_ligne_amont_rompue_se_dit_a_qui_le_demande(options: dict[str, int], ordre: str, attendu: int) -> None:
+    with AmontRompu(sous_protocoles=()) as amont:
+        with TestClient(_app(f"ws://127.0.0.1:{amont.port}/", **options)) as c:
+            with c.websocket_connect("/ws") as ws:
+                ws.send_text(ordre)
+                with pytest.raises(WebSocketDisconnect) as exc:
+                    ws.receive_text()
+    assert exc.value.code == attendu

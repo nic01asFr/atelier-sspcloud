@@ -5,8 +5,8 @@ conversation dont il s'agit (`acces_conversation`), et le reprend à la fin, quo
 accès, ni le jeton du service.
 
 Fermetures lues par la page : 4401 session finie, 4403 refusé, 4409 remplacé par un échange plus récent, 1011 voix
-injoignable. Tout échange est donc accepté d'abord : refusé avant, un navigateur ne lit que 1006. Et le serveur coupe une
-poignée de main de plus de 10 s, moins que ce que le service peut mettre à rendre sa place.
+injoignable ou ligne rompue. Tout échange est donc accepté d'abord : refusé avant, un navigateur ne lit que 1006. Et le
+serveur coupe une poignée de main de plus de 10 s, moins que ce que le service peut mettre à rendre sa place.
 """
 
 from __future__ import annotations
@@ -87,6 +87,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
                             arret=arret,
                             fermeture_s=FERMETURE_S,
                             par_le_proxy=False,
+                            code_rompu=FERME_AMONT_INJOIGNABLE,  # la page revient d'elle-même
                         )
                     finally:
                         acces.fermer(jeton)

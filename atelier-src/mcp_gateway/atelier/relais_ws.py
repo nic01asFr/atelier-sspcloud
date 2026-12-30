@@ -109,16 +109,17 @@ def sous_protocoles_demandes(websocket: WebSocket) -> list[str]:
     return [p.strip() for p in brut.split(",") if p.strip()]
 
 
-def _code_recu(exc: websockets.ConnectionClosed) -> int | None:
+def _code_recu(exc: websockets.ConnectionClosed, code_rompu: int | None) -> int | None:
     """Le code de la fermeture : celui que l'amont a envoyé, sinon le nôtre.
 
     Quand c'est notre côté qui coupe l'amont — message au-delà du plafond
     (1009), ping resté sans réponse (1011) — il n'y a rien de reçu, et le
-    client doit apprendre pourquoi plutôt qu'un 1000 muet.
+    client doit apprendre pourquoi plutôt qu'un 1000 muet. `code_rompu` : la
+    ligne est tombée sans que personne ait rien envoyé.
     """
     if exc.rcvd is not None:
         return exc.rcvd.code
-    return exc.sent.code if exc.sent is not None else None
+    return exc.sent.code if exc.sent is not None else code_rompu
 
 
 def _raison_recue(exc: websockets.ConnectionClosed) -> str:
@@ -178,6 +179,7 @@ async def relayer(
     arret: asyncio.Future[int] | None = None,
     fermeture_s: float | None = None,
     par_le_proxy: bool = True,
+    code_rompu: int | None = None,
 ) -> None:
     """Joint l'amont, accepte le client, relaie jusqu'à ce qu'un côté raccroche.
 
@@ -203,6 +205,7 @@ async def relayer(
     - `fermeture_s` : ce qu'on laisse à chaque côté pour rendre la fermeture ; une ligne morte ne la rend jamais.
       None : les délais de `websockets` et du serveur, comme avant.
     - `par_le_proxy` : suivre le proxy de l'environnement, comme avant. Faux : joindre l'amont directement.
+    - `code_rompu` : le code rendu au client quand l'amont tombe sans trame de fermeture. None : 1000, comme avant.
     """
     with connexion if connexion is not None else contextlib.nullcontext():
         await _relayer(
@@ -217,6 +220,7 @@ async def relayer(
             arret=arret,
             fermeture_s=fermeture_s,
             par_le_proxy=par_le_proxy,
+            code_rompu=code_rompu,
         )
 
 
@@ -233,6 +237,7 @@ async def _relayer(
     arret: asyncio.Future[int] | None,
     fermeture_s: float | None,
     par_le_proxy: bool,
+    code_rompu: int | None,
 ) -> None:
     demandes = sous_protocoles_demandes(client)
     options: dict[str, Any] = dict(
@@ -290,7 +295,7 @@ async def _relayer(
             fin.setdefault("code", exc.code)
         except websockets.ConnectionClosed as exc:
             fin.setdefault("cote", "amont")
-            fin.setdefault("code", _code_recu(exc))
+            fin.setdefault("code", _code_recu(exc, code_rompu))
             fin.setdefault("raison", _raison_recue(exc))
 
     async def vers_client() -> None:
@@ -305,7 +310,7 @@ async def _relayer(
             fin.setdefault("raison", amont.close_reason or "")
         except websockets.ConnectionClosed as exc:
             fin.setdefault("cote", "amont")
-            fin.setdefault("code", _code_recu(exc))
+            fin.setdefault("code", _code_recu(exc, code_rompu))
             fin.setdefault("raison", _raison_recue(exc))
         except (WebSocketDisconnect, RuntimeError):
             fin.setdefault("cote", "client")

@@ -79,6 +79,11 @@ class ServiceDeTest:
     def __exit__(self, *exc: Any) -> None:
         self.arreter()
 
+    def rompre(self) -> None:
+        """Toutes les lignes tombent sans trame de fermeture, comme quand le service est tué."""
+        for ligne in list(self._serveur.server_state.connections):
+            ligne.loop.call_soon_threadsafe(ligne.transport.abort)
+
     def arreter(self) -> None:
         self._serveur.should_exit = True
         self._fil.join(15)

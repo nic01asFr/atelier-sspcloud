@@ -379,26 +379,32 @@ test("conclure sans ligne ouverte n'attend rien", async (t) => {
 
 // ── Les coupures ────────────────────────────────────────────────────────
 
-test("connexion perdue : trois reprises à 1, 2 et 4 s, puis la voix est coupée", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const banc = await ouvrir();
-  banc.socket.dire("baisser", { actif: true });
-  for (const [n, delai] of [1000, 2000, 4000].entries()) {
-    banc.socket.couper(1006);
-    assert.equal(dernier(banc).etat, "prepare");
-    assert.deepEqual(banc.son.reglages.at(-1), ["baisser", false]);
-    t.mock.timers.tick(delai - 1);
-    assert.equal(banc.sockets.length, n + 1);
-    t.mock.timers.tick(1);
-    assert.equal(banc.sockets.length, n + 2);
-  }
-  assert.deepEqual(banc.erreurs, []);
-  banc.socket.couper(1006);
-  assert.deepEqual(banc.erreurs, [{ code: "coupee", phrase: "" }]);
-  assert.equal(banc.son.fermetures, 1);
-  t.mock.timers.tick(60000);
-  assert.equal(banc.sockets.length, 4);
-});
+for (const [nom, code, mode] of [
+  ["la page perd l'Atelier", 1006, "conversation"],
+  ["l'Atelier perd le service", 1011, "conversation"],
+  ["l'Atelier perd le service, en dictée", 1011, "dictee"],
+]) {
+  test(`${nom} : trois reprises à 1, 2 et 4 s, puis la voix est coupée`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const banc = await ouvrir({ mode });
+    banc.socket.dire("baisser", { actif: true });
+    for (const [n, delai] of [1000, 2000, 4000].entries()) {
+      banc.socket.couper(code);
+      assert.equal(dernier(banc).etat, "prepare");
+      assert.deepEqual(banc.son.reglages.at(-1), ["baisser", false]);
+      t.mock.timers.tick(delai - 1);
+      assert.equal(banc.sockets.length, n + 1);
+      t.mock.timers.tick(1);
+      assert.equal(banc.sockets.length, n + 2);
+    }
+    assert.deepEqual(banc.erreurs, []);
+    banc.socket.couper(code);
+    assert.deepEqual(banc.erreurs, [{ code: "coupee", phrase: "" }]);
+    assert.equal(banc.son.fermetures, 1);
+    t.mock.timers.tick(60000);
+    assert.equal(banc.sockets.length, 4);
+  });
+}
 
 test("une reprise réussie repart de la génération zéro, et rend ses trois essais", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

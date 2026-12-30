@@ -1181,7 +1181,7 @@ fin de l'échange, quelle qu'en soit la cause.
 | 4401 | session finie |
 | 4403 | page étrangère, ou conversation à qui on ne parle pas ; un message `erreur` dit alors pourquoi |
 | 4409 | remplacé par un échange plus récent |
-| 1011 | service non installé, injoignable, ou qui refuse le jeton (le journal dit pourquoi) |
+| 1011 | service non installé, injoignable, ou qui refuse le jeton (le journal dit pourquoi) ; ou ligne rompue entre l'Atelier et lui |
 
 **Le réveil** démarre le processus de l'agent sans lui écrire, avec exactement les réglages qu'aura le tour dit (hors du mode
 libre) : la première phrase le trouve prêt. Il ne touche jamais un agent qui travaille, ne prend la place de personne quand

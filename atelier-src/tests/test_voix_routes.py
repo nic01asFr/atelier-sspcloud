@@ -346,6 +346,17 @@ def test_service_absent(banc: Banc, etat: str) -> None:
             attendre(lambda: _ouverts(banc) == 1)
 
 
+@pytest.mark.parametrize(("chemin", "mode"), [("", "conversation"), ("dictee", "dictee")])
+def test_une_ligne_rompue_vers_le_service_n_est_pas_une_fin_ordinaire(
+    banc: Banc, voix: ServiceDeTest, chemin: str, mode: str
+) -> None:
+    """La page ne revient pas d'elle-même après un 1000 ; après un 1011, si."""
+    ligne = _parler(banc, chemin, mode)
+    voix.rompre()
+    assert _fin(ligne)[0] == 1011
+    _parler(banc, chemin, mode).close()
+
+
 def test_sans_adresse_la_voix_n_est_pas_installee(banc: Banc, voix: ServiceDeTest) -> None:
     banc.app.state.voix.regler("", JETON)
     assert _etat(banc) == {"installee": False, "joignable": False, "occupee": False}
