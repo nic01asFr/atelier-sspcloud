@@ -165,9 +165,24 @@ class FileDesMessages:
         self._verrou = threading.Lock()
         self._files: dict[str, list[dict[str, Any]]] = {}
         self._noms: dict[str, str] = {}
+        # Le tour en cours est, ou a été, en mode libre ; ou bien une phrase dite y est entrée. Jamais les deux.
+        self._libres: set[str] = set()
+        self._dits: set[str] = set()
 
-    def deposer(self, session_id: str, texte: str, *, complet: str = "", autonome: bool = False) -> str:
-        """`complet` : ce que l'agent reçoit quand il diffère de ce qu'on montre (pièces jointes)."""
+    def deposer(
+        self,
+        session_id: str,
+        texte: str,
+        *,
+        complet: str = "",
+        autonome: bool = False,
+        options: dict[str, Any] | None = None,
+    ) -> str:
+        """`complet` : ce que l'agent reçoit quand il diffère de ce qu'on montre (pièces jointes).
+
+        `options` : comment jouer le tour que ce message ouvrirait. Avec `jamais_libre` (une phrase dite), il
+        n'entre pas non plus dans un tour en mode libre : il attend le sien.
+        """
         message = {
             # Un UUID entier : c'est sous ce nom que le CLI connaît le message.
             "id": str(uuid.uuid4()),
@@ -175,6 +190,7 @@ class FileDesMessages:
             "depose_le": datetime.now(timezone.utc).isoformat(),
             "complet": complet or texte,
             "autonome": autonome,
+            "options": options or {},
             "transmis": False,
         }
         with self._verrou:
@@ -210,10 +226,45 @@ class FileDesMessages:
     def a_transmettre(self, session_id: str) -> list[dict[str, Any]]:
         """Les messages que le CLI n'a pas encore reçus, marqués transmis du même geste."""
         with self._verrou:
-            neufs = [m for m in self._files.get(session_id) or [] if not m["transmis"]]
+            neufs = [m for m in self._a_lire(session_id) if not m["transmis"]]
             for m in neufs:
                 m["transmis"] = True
+                if m["options"].get("jamais_libre"):
+                    self._dits.add(session_id)
             return [dict(m) for m in neufs]
+
+    def _a_lire(self, session_id: str) -> list[dict[str, Any]]:
+        """Sous le verrou : la file, moins ce qui n'entre pas dans un tour libre."""
+        libre = session_id in self._libres
+        return [m for m in self._files.get(session_id) or [] if not (libre and m["options"].get("jamais_libre"))]
+
+    def reste_a_lire(self, session_id: str) -> bool:
+        """Un message attend-il que ce tour le lise ?"""
+        with self._verrou:
+            return bool(self._a_lire(session_id))
+
+    def ouvrir_le_tour(self, session_id: str, *, libre: bool, dit: bool) -> None:
+        with self._verrou:
+            for ensemble, oui in ((self._libres, libre), (self._dits, dit)):
+                (ensemble.add if oui else ensemble.discard)(session_id)
+
+    def dit(self, session_id: str) -> bool:
+        """Une phrase dite a-t-elle ouvert le tour en cours, ou y est-elle entrée ?"""
+        with self._verrou:
+            return session_id in self._dits
+
+    def passer_en(self, session_id: str, mode: str) -> str:
+        """Le mode du tour en cours change : rend celui à lui donner.
+
+        Un tour où la voix est entrée ne devient pas libre. Et un tour qui l'a été ne prend plus de phrase dite,
+        même repassé dans un autre mode : on ne sait pas quand le CLI l'applique.
+        """
+        with self._verrou:
+            if mode == BYPASS and session_id in self._dits:
+                return "default"
+            if mode == BYPASS:
+                self._libres.add(session_id)
+            return mode
 
     def reprendre_les_transmis(self, session_id: str) -> None:
         """Le CLI s'est éteint sans les prendre : ils sont de nouveau à transmettre."""
@@ -451,6 +502,7 @@ class FakeHarness(Harness):
 # d'écrire là où `acceptEdits` écrit : il devient `default`, qui n'accorde rien
 # de plus. `dontAsk` refuse tout : il n'est pas proposé.
 from mcp_gateway.atelier.modes_permission import (  # noqa: E402
+    BYPASS,
     MODE_DU_SERVICE as MODE_PERMISSION_DEFAUT,
     MODES as MODES_PERMISSION,
     normaliser as _normaliser_le_mode,
@@ -1486,7 +1538,7 @@ class ClaudeHarness(Harness):
                             with self._verrou:
                                 interrompu = session_id in self._interrompus
                                 self._interrompus.discard(session_id)
-                                encore = session_id not in self._seuls and bool(self.messages.en_attente(session_id))
+                                encore = session_id not in self._seuls and self.messages.reste_a_lire(session_id)
                                 if not encore:
                                     self._en_tour.discard(session_id)
                                     vivant.dernier_usage = time.monotonic()
@@ -1888,16 +1940,17 @@ class ClaudeHarness(Harness):
         if not en_tour:
             self._eteindre(session_id)
             return "eteint"
+        mode = self.messages.passer_en(session_id, mode_permission_valide(mode))
         demande = {
             "type": "control_request",
             "request_id": f"atelier-mode-{uuid.uuid4().hex[:12]}",
-            "request": {"subtype": "set_permission_mode", "mode": mode_permission_valide(mode)},
+            "request": {"subtype": "set_permission_mode", "mode": mode},
         }
         if not ecrire_a_l_entree(vivant.proc, demande):
             return "aucun"
         try:
             with vivant.log_path.open("a", encoding="utf-8") as lf:
-                lf.write(f"mode changé en cours de tour : {mode_permission_valide(mode)}" + chr(10))
+                lf.write(f"mode changé en cours de tour : {mode}" + chr(10))
         except OSError:
             pass
         return "envoye"

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
-from banc_acces import NOTE, Banc, HarnaisTenu, attendre, demande, servir
+from banc_acces import NOTE, Banc, Flux, HarnaisTenu, attendre, demande, servir
 
 from mcp_gateway.atelier import harness as module
 from mcp_gateway.atelier.api import DecisionBody
@@ -131,6 +131,32 @@ def test_interrompre_arrete_le_tour(banc: Banc) -> None:
     banc.libre()
 
 
+def test_interrompre_vaut_aussi_pendant_la_preparation(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp_gateway.atelier import project_context
+
+    en_preparation, reprendre = threading.Event(), threading.Event()
+    ecrire = project_context.ecrire_contexte
+
+    def lentement(*args: Any) -> Any:
+        en_preparation.set()
+        assert reprendre.wait(15)
+        return ecrire(*args)
+
+    monkeypatch.setattr(project_context, "ecrire_contexte", lentement)
+    flux = banc.suivre()
+    banc.dire("un")
+    assert en_preparation.wait(10)
+    assert banc.store.get(banc.sid).state != "running", "la fiche ne le dit pas encore"
+    assert banc.interrompre().json() == {"interrompu": True}
+    reprendre.set()
+    banc.libre()
+    assert banc.harnais.recus == [] and banc.store.get(banc.sid).state == "interrupted"
+    attendre(lambda: flux.de("interrompu"))
+    banc.dire("deux")
+    banc.libre()
+    assert len(banc.harnais.recus) == 1, "l'arrêt ne vaut que pour la réponse coupée"
+
+
 # -- ce qui est déjà là à l'ouverture --------------------------------------------------------------
 
 
@@ -238,7 +264,6 @@ def test_mode(banc: Banc, choisi: str, attendu: str) -> None:
     attendre(lambda: len(banc.harnais.recus) == 3)
     banc.libre()
     assert [a["permission_mode"] for a in banc.harnais.appels] == [attendu, attendu, choisi]
-    assert banc.store._options_des_messages == {}
 
 
 def test_mode_libre_choisi_par_le_projet(banc: Banc) -> None:
@@ -248,6 +273,75 @@ def test_mode_libre_choisi_par_le_projet(banc: Banc) -> None:
     banc.dire("un")
     banc.libre()
     assert banc.harnais.appels[-1]["permission_mode"] == "default"
+
+
+def test_le_mode_se_lit_au_depart_du_tour(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp_gateway.atelier import modes_permission
+
+    rafraichis: list[str] = []
+    monkeypatch.setattr(modes_permission, "rafraichir_la_conversation", rafraichis.append)
+    banc.harnais.lacher.clear()
+    banc.dire("un")
+    attendre(lambda: banc.harnais.tour_en_cours(banc.sid))
+    banc.dire("deux")
+    banc.store.patch(banc.sid, permission_mode="plan")
+    banc.harnais.lacher.set()
+    attendre(lambda: len(banc.harnais.recus) == 2)
+    banc.libre()
+    assert [a["permission_mode"] for a in banc.harnais.appels] == ["acceptEdits", "plan"]
+    assert len(rafraichis) == 2, "un choix qu'on applique reste en vie, à la voix comme à l'écran"
+
+
+def _reponses(flux: Flux) -> str:
+    return "".join(e["text"] for e in flux.de("texte"))
+
+
+def test_une_phrase_dite_n_entre_pas_dans_un_tour_libre(vrai: Banc) -> None:
+    """Elle attend la fin du tour, sans le retenir, puis ouvre le sien. Ce qui est écrit à l'écran y entre toujours."""
+    vrai.store.patch(vrai.sid, permission_mode="bypassPermissions")
+    flux = vrai.suivre()
+    vrai.store.envoyer(vrai.sid, "dors 1.5")
+    attendre(lambda: vrai.harnais.tour_en_cours(vrai.sid))
+    dite = vrai.dire("mode ?", note="").json()
+    ecrite = vrai.store.envoyer(vrai.sid, "mode ?")
+    assert dite["etat"] == "en_file"
+    attendre(lambda: "mode:default" in _reponses(flux), 20)
+    vrai.libre()
+    assert [e["tool_id"] for e in flux.de("message_suivant")] == [ecrite]
+    assert flux.de("message_parti")[-1]["tool_id"] == dite["message_id"]
+    assert _reponses(flux).index("mode:bypassPermissions") < _reponses(flux).index("mode:default")
+    causes = flux.causes()
+    assert causes.count("message_parti") == 2 and causes.count("success") >= 2
+
+
+def test_un_tour_passe_en_mode_libre_ne_prend_plus_de_phrase_dite(vrai: Banc) -> None:
+    flux = vrai.suivre()
+    vrai.store.envoyer(vrai.sid, "dors 1.5")
+    attendre(lambda: vrai.harnais.tour_en_cours(vrai.sid))
+    vrai.store.patch(vrai.sid, permission_mode="bypassPermissions")
+    dite = vrai.dire("mode ?", note="").json()
+    attendre(lambda: "mode:" in _reponses(flux), 20)
+    vrai.libre()
+    assert "mode:default" in _reponses(flux) and not flux.de("message_suivant")
+    assert flux.de("message_parti")[-1]["tool_id"] == dite["message_id"]
+
+
+@pytest.mark.parametrize("ouvert_par", ["la voix", "l'écran"])
+def test_un_tour_ou_la_voix_est_entree_ne_devient_pas_libre(vrai: Banc, ouvert_par: str) -> None:
+    flux = vrai.suivre()
+    if ouvert_par == "la voix":
+        vrai.dire("dors 1.5", note="")
+    else:
+        vrai.store.envoyer(vrai.sid, "dors 1.5")
+    attendre(lambda: vrai.harnais.tour_en_cours(vrai.sid))
+    vrai.dire("mode ?", note="")
+    vrai.store.patch(vrai.sid, permission_mode="bypassPermissions")
+    attendre(lambda: "mode:" in _reponses(flux), 20)
+    vrai.libre()
+    assert "mode:default" in _reponses(flux)
+    # Le choix vaut dès le tour suivant de la personne.
+    vrai.store.send(vrai.sid, "mode ?")
+    assert "mode:bypassPermissions" in _reponses(flux)
 
 
 # -- la note ---------------------------------------------------------------------------------------
@@ -344,6 +438,82 @@ def test_un_accord_endormi_reste_a_l_ecran(vrai: Banc) -> None:
     attendre(lambda: any("Elle l'a accordé" in e["text"] for e in flux.de("message_parti")), 20)
     vrai.libre()
     assert vrai.store.get(vrai.sid).en_attente_de == "" and _posees(vrai) == []
+
+
+def _modes(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    modes: list[str] = []
+    jouer = banc.harnais.run_turn
+
+    def noter(*args: Any, **options: Any) -> Any:
+        modes.append(options["permission_mode"])
+        return jouer(*args, **options)
+
+    monkeypatch.setattr(banc.harnais, "run_turn", noter)
+    return modes
+
+
+def _accorder(banc: Banc, question: str, sid: str) -> None:
+    rendu = banc.client.post(f"/v1/decisions/{question}", headers=banc.cle, json={"decision": "allow"})
+    assert rendu.json()["relance"] is True
+    attendre(lambda: any("Elle l'a accordé" in m for m in _montres(banc, sid)), 20)
+    assert banc.store.attendre_la_fin_du_tour(sid, 20)
+
+
+def _montres(banc: Banc, sid: str) -> list[str]:
+    fil = Path(banc.store.get(sid).transcript_path).read_text(encoding="utf-8")
+    return [ligne for ligne in fil.splitlines() if '"user"' in ligne]
+
+
+def _endormir_a_la_voix(banc: Banc) -> str:
+    banc.store.patch(banc.sid, permission_mode="bypassPermissions")
+    banc.dire("demande Bash rm -r dossier", note="")
+    question = attendre(lambda: banc.store.get(banc.sid).en_attente_de, 20)
+    banc.libre()
+    return question
+
+
+def test_accorder_une_demande_dite_ne_relance_pas_en_mode_libre(vrai: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    modes = _modes(vrai, monkeypatch)
+    _accorder(vrai, _endormir_a_la_voix(vrai), vrai.sid)
+    assert modes == ["default", "default"]
+    vrai.store.send(vrai.sid, "à l'écran")
+    assert modes[-1] == "bypassPermissions", "la marque part avec la demande"
+
+
+def test_la_demande_dite_garde_sa_marque_apres_un_redemarrage(
+    vrai: Banc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    question = _endormir_a_la_voix(vrai)
+    suivant = Banc(vrai.reglages, ClaudeHarness(vrai.reglages))
+    try:
+        modes = _modes(suivant, monkeypatch)
+        _accorder(suivant, question, vrai.sid)
+        assert modes == ["default"]
+    finally:
+        for sid in suivant.harnais.processus_vivants():
+            suivant.harnais.interrupt(sid)
+        suivant.harnais.attendre_le_menage()
+        suivant.arreter()
+
+
+def test_la_demande_dite_garde_sa_marque_derriere_un_message_ecrit(
+    vrai: Banc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le message prend la place de l'attente, mais la demande reste à l'écran et peut encore être accordée."""
+    question = _endormir_a_la_voix(vrai)
+    modes = _modes(vrai, monkeypatch)
+    vrai.store.send(vrai.sid, "à l'écran")
+    assert _posees(vrai) == [question]
+    _accorder(vrai, question, vrai.sid)
+    assert modes == ["bypassPermissions", "default"]
+
+
+def test_accorder_une_demande_de_l_ecran_suit_le_mode_choisi(vrai: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    question = _endormir(vrai)
+    vrai.store.patch(vrai.sid, permission_mode="bypassPermissions")
+    modes = _modes(vrai, monkeypatch)
+    _accorder(vrai, question, vrai.sid)
+    assert modes == ["bypassPermissions"]
 
 
 def test_repondre_pendant_la_phrase_dite_ne_laisse_pas_d_attente(vrai: Banc) -> None:

@@ -25,7 +25,6 @@ from starlette.concurrency import run_in_threadpool
 from mcp_gateway.atelier.acces_conversation import AccesConversation
 from mcp_gateway.atelier.decisions import Demande
 from mcp_gateway.atelier.events import AtelierEvent
-from mcp_gateway.atelier.modes_permission import BYPASS, mode_resolu
 from mcp_gateway.auth import bearer_from_header
 
 # À elles deux, moins des 15 s que le service attend entre deux battements.
@@ -58,12 +57,6 @@ class _Flux(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             self._au_terme()
-
-
-def _mode(app: Any, rec: Any) -> str:
-    """Celui de la conversation, sauf le mode libre : un mot mal compris ne doit pas agir sans question."""
-    mode, _source = mode_resolu(app.state.settings, rec.cwd, app.state.store.identifiant_claude(rec))
-    return "default" if mode == BYPASS else mode
 
 
 def _deja_la(app: Any, session_id: str) -> list[AtelierEvent]:
@@ -114,7 +107,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
 
     @router.post("/message")
     def dire(corps: PhraseDite, ici: _Ouvert = Depends(ouvert)) -> dict[str, str]:
-        """`parti` : la phrase ouvre un tour. `en_file` : un tour travaille, l'agent la lira à la prochaine étape."""
+        """`parti` : la phrase ouvre un tour. `en_file` : l'agent la lira dans celui qui travaille, ou juste après."""
         if not acces.compter_un_message(ici.jeton):
             raise HTTPException(429, "trop de messages en une minute")
         try:
@@ -122,7 +115,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
                 ici.session_id,
                 corps.texte,
                 note=corps.note,
-                mode=_mode(app, la_conversation(ici.session_id)),
+                jamais_libre=True,
                 garder_la_demande=True,
             )
         except KeyError:
@@ -179,7 +172,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
                     controle = maintenant
                 if ev is not None:
                     yield ev.as_sse()
-                    if ev.cause == "relire":  # ce qui manque ne reviendra pas : l'état du moment en tient lieu
+                    if ev.cause == "relire":  # toujours en tête : ce qui attendait à l'ouverture
                         for attend in deja_la:
                             yield attend.as_sse()
                 elif maintenant - ecrit < BATTEMENT_S:

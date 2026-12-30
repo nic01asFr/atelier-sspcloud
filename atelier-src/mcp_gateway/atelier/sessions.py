@@ -28,6 +28,7 @@ from mcp_gateway.atelier.harness import (
     new_session_id,
 )
 from mcp_gateway.atelier.filtre_transcripts import filtre_pour
+from mcp_gateway.atelier.modes_permission import BYPASS
 from mcp_gateway.atelier.outils_d_agent import profils_du_projet, regles_du_tour
 from mcp_gateway.atelier.projects import ProjectStore
 from mcp_gateway.atelier.vscode_handoff import (
@@ -488,6 +489,9 @@ class SessionRecord:
     # sans réponse, la conversation attend la personne, et sa réponse relance le
     # travail (`decisions.message_de_reprise`). Vide sinon.
     en_attente_de: str = ""
+    # Les demandes posées par un tour où la voix est entrée : accordées plus
+    # tard, même après un redémarrage, elles ne relancent pas en mode libre.
+    demandes_dites: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -556,6 +560,9 @@ class _RelaisDuTour:
         elif ev.kind == "systeme" and ev.cause == "contexte_compacte":
             # Le tour coupé par le plafond reprend : ce n'était pas une fin.
             self._fins.clear()
+        elif ev.kind == "decision_attendue" or (ev.kind == "systeme" and ev.cause == "veille"):
+            # Avant de la montrer : la réponse peut venir aussitôt.
+            self._store._noter_la_demande(self._session_id, ev.tool_id)
         self._dire(ev)
 
     def _dire(self, ev: AtelierEvent, *, a_l_appelant: bool = True) -> None:
@@ -603,8 +610,6 @@ class SessionStore:
         # Celles qu'on arrête alors que leur tour se prépare encore : le harnais
         # ne le connaît pas, il n'aurait rien à arrêter, et le tour partait quand même.
         self._a_arreter: set[str] = set()
-        # Par conversation et par message en file : comment jouer le tour qu'il ouvrirait (une phrase dite).
-        self._options_des_messages: dict[str, dict[str, dict[str, Any]]] = {}
         self._lecture_du_fil = LectureDuFil(filtrer=lambda texte: filtre_pour(settings).texte(texte))
         self._marquees_du_telephone: set[str] = set()  # vaut aussi quand le repère n'a pas pu s'écrire
         self._verrou_des_tours = threading.Lock()
@@ -1621,6 +1626,7 @@ class SessionStore:
         regles: dict[str, list[str]] | None = None,
         env_tour: dict[str, str] | None = None,
         autonome: bool = False,
+        jamais_libre: bool = False,
         envoi: str = "",
     ) -> TurnResult:
         """Joue un tour — ou, si la conversation en joue déjà un, y glisse le message.
@@ -1629,7 +1635,8 @@ class SessionStore:
         ici, avant tout le reste, et se rend à la fin du tour (réussi, en échec
         ou interrompu). Le détail d'un tour est dans `_send`.
         """
-        depose = self._prendre_ou_deposer(session_id, message, attachment_ids, autonome)
+        options = {"jamais_libre": jamais_libre}
+        depose = self._prendre_ou_deposer(session_id, message, attachment_ids, autonome, options=options)
         if depose is not None:
             return depose
         return self._jouer(
@@ -1646,6 +1653,7 @@ class SessionStore:
             regles=regles,
             env_tour=env_tour,
             autonome=autonome,
+            **options,
         )
 
     def envoyer(
@@ -1657,7 +1665,7 @@ class SessionStore:
         envoi: str = "",
         autonome: bool = False,
         note: str = "",
-        mode: str = "",
+        jamais_libre: bool = False,
         garder_la_demande: bool = False,
     ) -> str:
         """Prend un message et rend la main aussitôt ; ce qui suit se lit dans le flux en direct.
@@ -1666,11 +1674,10 @@ class SessionStore:
         s'il en a ouvert un.
 
         Pour une phrase dite : `note`, que l'agent reçoit et que le fil ne
-        montre pas ; `mode`, celui du tour qu'elle ouvre, tout de suite ou au
-        sortir de la file ; `garder_la_demande`, pour qu'elle ne remplace pas la
-        réponse que la conversation attend de la personne.
+        montre pas ; `jamais_libre` et `garder_la_demande`, comme dans `_send`,
+        pour le tour qu'elle ouvre, tout de suite ou au sortir de la file.
         """
-        options: dict[str, Any] = {"mode": mode, "garder_la_demande": garder_la_demande}
+        options: dict[str, Any] = {"jamais_libre": jamais_libre, "garder_la_demande": garder_la_demande}
         depose = self._prendre_ou_deposer(session_id, message, attachment_ids, autonome, note=note, options=options)
         if depose is not None:
             return depose.events[0].tool_id
@@ -1764,10 +1771,8 @@ class SessionStore:
                 self._a_arreter.discard(session_id)
                 return None
             identifiant = self.harness.messages.deposer(
-                session_id, message, complet=avec_la_note(complet, note), autonome=autonome
+                session_id, message, complet=avec_la_note(complet, note), autonome=autonome, options=options
             )
-            if options:
-                self._options_des_messages.setdefault(session_id, {})[identifiant] = options
         return self._mettre_en_file(session_id, message, identifiant)
 
     def _jouer(
@@ -1823,6 +1828,19 @@ class SessionStore:
             rec.en_attente_de = ""
             self.save(rec)
 
+    def _noter_la_demande(self, session_id: str, request_id: str) -> None:
+        """Marque sur la fiche une demande née d'un tour où la voix est entrée ; oublie celles qui sont réglées."""
+        rec = self.get(session_id)
+        if rec is None or request_id in rec.demandes_dites or not self.harness.messages.dit(session_id):
+            return
+        posees = [d for d in rec.demandes_dites if self.harness.decisions.demande_tracee(d) is not None]
+        rec.demandes_dites = [*posees, request_id]
+        self.save(rec)
+
+    def demande_dite(self, session_id: str, request_id: str) -> bool:
+        rec = self.get(session_id)
+        return rec is not None and request_id in rec.demandes_dites
+
     def _passer_la_main(self, session_id: str, *, endormi: bool = False) -> None:
         """Le tour a fini : au message suivant, ou à la personne.
 
@@ -1840,11 +1858,9 @@ class SessionStore:
             if libre and not self.harness.tour_en_cours(session_id):
                 suivant = self.harness.messages.retirer(session_id)
             if suivant is not None:
-                options = self._options_des_messages.get(session_id, {}).pop(suivant["id"], {})
+                options = suivant["options"]
                 if rec.en_attente_de:  # gardée par une phrase dite : ce qu'elle emmène n'y répond pas non plus
                     options = {**options, "garder_la_demande": True}
-            if not self.harness.messages.en_attente(session_id):
-                self._options_des_messages.pop(session_id, None)
             if suivant is None:
                 self._reservees.discard(session_id)
                 return
@@ -2024,7 +2040,9 @@ class SessionStore:
         except Exception as exc:  # noqa: BLE001 — la fin d'un tour ne casse jamais pour une synchro
             log.warning("synchro des apps non lancée pour %s : %s", slug, type(exc).__name__)
 
-    def _mettre_en_file(self, session_id: str, message: str, identifiant: str = "") -> TurnResult:
+    def _mettre_en_file(
+        self, session_id: str, message: str, identifiant: str = "", options: dict[str, Any] | None = None
+    ) -> TurnResult:
         """Le message rejoint le tour en cours, à la première occasion (`Harness.glisser`).
 
         Deux processus sur le même identifiant de session se marcheraient dessus ;
@@ -2033,7 +2051,7 @@ class SessionStore:
         """
         if not identifiant:
             complet, message = message, sans_la_note(message)
-            identifiant = self.harness.messages.deposer(session_id, message, complet=complet)
+            identifiant = self.harness.messages.deposer(session_id, message, complet=complet, options=options)
         ev = AtelierEvent(
             kind="systeme",
             session_id=session_id,
@@ -2059,6 +2077,7 @@ class SessionStore:
         regles: dict[str, list[str]] | None = None,
         env_tour: dict[str, str] | None = None,
         autonome: bool = False,
+        jamais_libre: bool = False,
         garder_la_demande: bool = False,
     ) -> TurnResult:
         """Joue un tour.
@@ -2081,6 +2100,10 @@ class SessionStore:
         pour toujours. On y refuse donc d'office, ce que le CLI faisait déjà
         avant que ce canal existe.
 
+        `jamais_libre` : une phrase dite, ou la suite de son travail. Le mode de
+        la conversation vaut, sauf le mode libre : un mot mal compris ne doit
+        pas agir sans question.
+
         `garder_la_demande` : la conversation dormait sur une demande, et ce
         message n'y répond pas. Elle attend toujours la personne.
         """
@@ -2098,7 +2121,11 @@ class SessionStore:
             self.save(rec)
         if rec.state == "running":
             # Un tour travaille vraiment (lancé hors de ce processus) : le message attend.
-            return self._mettre_en_file(session_id, message)
+            return self._mettre_en_file(
+                session_id,
+                message,
+                options={"jamais_libre": jamais_libre, "garder_la_demande": garder_la_demande},
+            )
         if rec.kind == "assistant":
             _normalize_assistant_cwd(self.settings, rec)
             self.save(rec)
@@ -2176,6 +2203,13 @@ class SessionStore:
             if regles is None:
                 regles, env_tour = self._regles_d_un_message(rec, autonome)
             regles = self._avec_les_reserves(rec, regles)
+            # `mode` : celui qu'un appelant demande pour ce seul tour
+            # (atelier_envoyer), déjà vérifié par lui — jamais un bypass que
+            # ni la conversation ni le projet n'accordaient.
+            mode_du_tour = mode or self._mode_du_tour(rec, claude_cli_id)
+            if jamais_libre and mode_du_tour == BYPASS:
+                mode_du_tour = "default"
+            self.harness.messages.ouvrir_le_tour(session_id, libre=mode_du_tour == BYPASS, dit=jamais_libre)
             result = self.harness.run_turn(
                 session_id,
                 full_message,
@@ -2195,11 +2229,7 @@ class SessionStore:
                 # conversation, sinon le défaut du projet, sinon celui du
                 # service (`modes_permission.mode_resolu`). Plus de bypass
                 # implicite pour un tour sans interlocuteur.
-                #
-                # `mode` : celui qu'un appelant demande pour ce seul tour
-                # (atelier_envoyer), déjà vérifié par lui — jamais un bypass que
-                # ni la conversation ni le projet n'accordaient.
-                permission_mode=mode or self._mode_du_tour(rec, claude_cli_id),
+                permission_mode=mode_du_tour,
                 peut_attendre=peut_attendre,
                 effort=rec.effort or self.settings.effort,
                 agent_name=self._nom_wikichat(rec),
@@ -2255,6 +2285,7 @@ class SessionStore:
                 regles=regles,
                 env_tour=env_tour,
                 autonome=autonome,
+                jamais_libre=self.harness.messages.dit(session_id),  # aussi pour une phrase entrée en route
                 garder_la_demande=garder_la_demande,
             )
 
@@ -2386,14 +2417,22 @@ class SessionStore:
         par son lanceur, une durée dépassée), tout s'arrête, file comprise.
 
         `seulement_un_tour` : la voix qui coupe. Au repos, rien ne bouge, ni le
-        processus gardé, ni la question d'une conversation qui dort.
+        processus gardé, ni la question d'une conversation qui dort. Un tour qui
+        se prépare encore ne partira pas.
         """
+        en_preparation = False
+        if seulement_un_tour:
+            # Avant de lire la fiche : `_send` y écrit « en cours », puis regarde s'il est arrêté.
+            with self._verrou_des_tours:
+                en_preparation = session_id in self._reservees
+                if en_preparation:
+                    self._a_arreter.add(session_id)
         rec = self.get(session_id)
         if not rec:
             raise KeyError(session_id)
         tournait = rec.state == "running" or self.harness.tour_en_cours(session_id)
         if seulement_un_tour and not tournait:
-            return rec, False
+            return rec, en_preparation
         if tournait:
             # Écrit avant l'arrêt : la fin du tour suit de près, et lit la fiche.
             rec.state = "interrupted"

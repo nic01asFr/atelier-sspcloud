@@ -2411,12 +2411,13 @@ def build_app(
             messages_humains.reprendre(session_id)
         return rec.to_dict()
 
-    def relancer_apres_la_decision(session_id: str, message: str) -> bool:
+    def relancer_apres_la_decision(session_id: str, message: str, *, jamais_libre: bool = False) -> bool:
         """Relance le travail d'une conversation qui dormait en attendant la personne.
 
         Le tour part dans un fil, comme celui d'un envoi : ses événements
         rejoignent le flux en direct de la conversation, que l'écran écoute
         déjà. Il peut attendre une autre question — qui s'endormira à son tour.
+        `jamais_libre` : la demande venait d'un travail demandé à la voix.
         """
 
         diffusion.publier(
@@ -2450,6 +2451,7 @@ def build_app(
                     peut_attendre=True,
                     # Le message est de l'Atelier : l'agent reprend ce qu'il faisait.
                     autonome=True,
+                    jamais_libre=jamais_libre,
                 )
             except Exception:  # noqa: BLE001 — l'erreur est déjà dite dans le flux
                 log.exception("reprise de %s", session_id[:8])
@@ -2549,6 +2551,7 @@ def build_app(
                     message_de_reprise(
                         demande, choix, motif=body.motif or "", reponses=body.reponses
                     ),
+                    jamais_libre=store.demande_dite(demande.session_id, request_id),
                 )
         # Les autres appareils : la notification de cette question se referme.
         notifieur.decision_prise(request_id, choix == "allow")
