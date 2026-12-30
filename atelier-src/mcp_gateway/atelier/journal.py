@@ -63,6 +63,44 @@ def texte_dune_entree(entree: dict[str, Any]) -> str:
     return " ".join(m for m in morceaux if m)
 
 
+# La note que le service voix joint à une phrase dite : l'agent la lit, le fil montre la phrase seule.
+_NOTE_VOIX = re.compile(r"\A<note-voix>\n.*?\n</note-voix>\n\n", re.S)
+_BALISE_DE_NOTE = re.compile(r"<(?=\s*/?\s*note-voix)", re.I)
+
+
+def avec_la_note(texte: str, note: str = "") -> str:
+    """Ce que l'agent reçoit.
+
+    La note passe en tête et ne contient aucune de ses balises : la première qui ferme est la bonne. Un message sans
+    note qui en imite une en reçoit une vide, sinon son début ne s'afficherait pas.
+    """
+    if not note and not texte.startswith("<note-voix>"):
+        return texte
+    return f"<note-voix>\n{_BALISE_DE_NOTE.sub('‹', note)}\n</note-voix>\n\n{texte}"
+
+
+def sans_la_note(texte: str) -> str:
+    """Ce qu'on en montre."""
+    return _NOTE_VOIX.sub("", texte, count=1)
+
+
+def _entree_sans_la_note(entree: dict[str, Any]) -> dict[str, Any]:
+    message = entree.get("message")
+    contenu = message.get("content") if isinstance(message, dict) else None
+    if isinstance(contenu, str):
+        contenu = sans_la_note(contenu)
+    elif isinstance(contenu, list):
+        contenu = [
+            {**b, "text": sans_la_note(b["text"])}
+            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+            else b
+            for b in contenu
+        ]
+    else:
+        return entree
+    return {**entree, "message": {**message, "content": contenu}}
+
+
 def normaliser(texte: str) -> str:
     """Ramène deux graphies d'un même message à une seule."""
     sans_couleur = _ANSI.sub("", texte or "")
@@ -189,8 +227,10 @@ def _entree_montree(
     # que `json.loads` accepte mais que la réponse JSON refuse ensuite
     # d'encoder : on le retire ici.
     e = sans_substituts(e)
-    if e.get("type") == "user" and est_machinal(texte_dune_entree(e)):
-        return None
+    if e.get("type") == "user":
+        e = _entree_sans_la_note(e)
+        if est_machinal(texte_dune_entree(e)):
+            return None
     return e
 
 

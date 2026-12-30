@@ -41,8 +41,10 @@ from mcp_gateway.atelier.journal import (
     REPERE_D_ARRET,
     LectureDuFil,
     a_absorber,
+    avec_la_note,
     fondre,
     paroles_humaines,
+    sans_la_note,
     uuids_connus,
 )
 
@@ -601,6 +603,8 @@ class SessionStore:
         # Celles qu'on arrête alors que leur tour se prépare encore : le harnais
         # ne le connaît pas, il n'aurait rien à arrêter, et le tour partait quand même.
         self._a_arreter: set[str] = set()
+        # Par conversation et par message en file : comment jouer le tour qu'il ouvrirait (une phrase dite).
+        self._options_des_messages: dict[str, dict[str, dict[str, Any]]] = {}
         self._lecture_du_fil = LectureDuFil(filtrer=lambda texte: filtre_pour(settings).texte(texte))
         self._marquees_du_telephone: set[str] = set()  # vaut aussi quand le repère n'a pas pu s'écrire
         self._verrou_des_tours = threading.Lock()
@@ -1056,7 +1060,7 @@ class SessionStore:
                         )
                     else:
                         continue
-                    texte = " ".join(texte.split())
+                    texte = " ".join(sans_la_note(texte).split())
                     if texte and not texte.startswith(PREAMBULES_SYNTHETIQUES):
                         lisible = titre_lisible(texte)
                         if lisible:
@@ -1255,7 +1259,7 @@ class SessionStore:
             return
         if not _is_auto_title(rec.title, rec.slug, rec.session_id):
             return
-        lisible = titre_lisible(" ".join((message or "").split()))
+        lisible = titre_lisible(" ".join(sans_la_note(message or "").split()))
         if not lisible or not titre_utilisable(lisible) or lisible == rec.title:
             return
         rec.title = lisible
@@ -1630,7 +1634,8 @@ class SessionStore:
             return depose
         return self._jouer(
             session_id,
-            message,
+            avec_la_note(message),
+            montre=message,
             on_event=on_event,
             envoi=envoi,
             attachment_ids=attachment_ids,
@@ -1651,13 +1656,22 @@ class SessionStore:
         attachment_ids: list[str] | None = None,
         envoi: str = "",
         autonome: bool = False,
+        note: str = "",
+        mode: str = "",
+        garder_la_demande: bool = False,
     ) -> str:
         """Prend un message et rend la main aussitôt ; ce qui suit se lit dans le flux en direct.
 
         Rend l'identifiant du message s'il attend dans un tour en cours, vide
         s'il en a ouvert un.
+
+        Pour une phrase dite : `note`, que l'agent reçoit et que le fil ne
+        montre pas ; `mode`, celui du tour qu'elle ouvre, tout de suite ou au
+        sortir de la file ; `garder_la_demande`, pour qu'elle ne remplace pas la
+        réponse que la conversation attend de la personne.
         """
-        depose = self._prendre_ou_deposer(session_id, message, attachment_ids, autonome)
+        options: dict[str, Any] = {"mode": mode, "garder_la_demande": garder_la_demande}
+        depose = self._prendre_ou_deposer(session_id, message, attachment_ids, autonome, note=note, options=options)
         if depose is not None:
             return depose.events[0].tool_id
 
@@ -1665,11 +1679,13 @@ class SessionStore:
             try:
                 self._jouer(
                     session_id,
-                    message,
+                    avec_la_note(message, note),
+                    montre=message,
                     envoi=envoi,
                     attachment_ids=attachment_ids,
                     peut_attendre=True,
                     autonome=autonome,
+                    **options,
                 )
             except Exception:  # noqa: BLE001 — déjà dit dans le flux
                 log.exception("tour de %s", session_id[:8])
@@ -1694,7 +1710,11 @@ class SessionStore:
             self._a_arreter.discard(session_id)
         fiches: list[SessionRecord] = []
         resultat = self._jouer(
-            session_id, message, au_terme=lambda: fiches.append(self.get(session_id) or rec), **options
+            session_id,
+            avec_la_note(message),
+            montre=message,
+            au_terme=lambda: fiches.append(self.get(session_id) or rec),
+            **options,
         )
         return resultat, fiches[0]
 
@@ -1709,12 +1729,21 @@ class SessionStore:
         with self._verrou_des_tours:
             if session_id not in self._reservees:
                 return ""
-            identifiant = self.harness.messages.deposer(session_id, message, autonome=autonome)
+            identifiant = self.harness.messages.deposer(
+                session_id, message, complet=avec_la_note(message), autonome=autonome
+            )
         self._mettre_en_file(session_id, message, identifiant)
         return identifiant
 
     def _prendre_ou_deposer(
-        self, session_id: str, message: str, attachment_ids: list[str] | None, autonome: bool
+        self,
+        session_id: str,
+        message: str,
+        attachment_ids: list[str] | None,
+        autonome: bool,
+        *,
+        note: str = "",
+        options: dict[str, Any] | None = None,
     ) -> TurnResult | None:
         """Réserve la conversation (`None`), ou dépose le message dans le tour qui la tient.
 
@@ -1734,7 +1763,11 @@ class SessionStore:
                 self._reservees.add(session_id)
                 self._a_arreter.discard(session_id)
                 return None
-            identifiant = self.harness.messages.deposer(session_id, message, complet=complet, autonome=autonome)
+            identifiant = self.harness.messages.deposer(
+                session_id, message, complet=avec_la_note(complet, note), autonome=autonome
+            )
+            if options:
+                self._options_des_messages.setdefault(session_id, {})[identifiant] = options
         return self._mettre_en_file(session_id, message, identifiant)
 
     def _jouer(
@@ -1759,10 +1792,11 @@ class SessionStore:
         relais = _RelaisDuTour(self, session_id, envoi, on_event)
         relais.commencer(montre or message, message_id)
         erreur = ""
-        en_file = False
+        en_file = endormi = False
         try:
             resultat = self._send(session_id, message, on_event=relais, **options)
             en_file = any(e.cause == "message_en_file" for e in resultat.events)
+            endormi = any(e.kind == "systeme" and e.cause == "veille" for e in resultat.events)
             if au_terme is not None:
                 au_terme()
             return resultat
@@ -1770,9 +1804,11 @@ class SessionStore:
             erreur = str(exc) or type(exc).__name__
             raise
         finally:
+            if options.get("garder_la_demande") and not endormi:
+                self._oublier_une_demande_reglee(session_id)
             if not en_file:
                 relais.conclure(erreur)
-            self._passer_la_main(session_id)
+            self._passer_la_main(session_id, endormi=endormi)
             # Après avoir rendu la conversation : relire les titres parcourt
             # toutes les fiches, et personne n'a à l'attendre pour écrire.
             try:
@@ -1780,20 +1816,35 @@ class SessionStore:
             except OSError:
                 pass
 
-    def _passer_la_main(self, session_id: str) -> None:
+    def _oublier_une_demande_reglee(self, session_id: str) -> None:
+        """La demande gardée pendant ce tour a pu être réglée à l'écran : la fiche, écrite à la fin, ne le sait pas."""
+        rec = self.get(session_id)
+        if rec is not None and rec.en_attente_de and self.harness.decisions.demande_tracee(rec.en_attente_de) is None:
+            rec.en_attente_de = ""
+            self.save(rec)
+
+    def _passer_la_main(self, session_id: str, *, endormi: bool = False) -> None:
         """Le tour a fini : au message suivant, ou à la personne.
 
         Ce qui est arrivé pendant que le tour se refermait n'a été lu par
         aucun : on ouvre un tour pour lui, sans rendre la réservation. Une
         conversation qui dort en attendant un accord garde ses messages : ils
-        partiront avec la réponse, pas à sa place.
+        partiront avec la réponse, pas à sa place. `endormi` : c'est ce tour qui
+        vient de s'endormir ; une demande plus ancienne ne retient rien.
         """
+        options: dict[str, Any] = {}
         with self._verrou_des_tours:
             rec = self.get(session_id)
             suivant = None
-            libre = rec is not None and rec.state != "archived" and not rec.en_attente_de
+            libre = rec is not None and rec.state != "archived" and not (endormi and rec.en_attente_de)
             if libre and not self.harness.tour_en_cours(session_id):
                 suivant = self.harness.messages.retirer(session_id)
+            if suivant is not None:
+                options = self._options_des_messages.get(session_id, {}).pop(suivant["id"], {})
+                if rec.en_attente_de:  # gardée par une phrase dite : ce qu'elle emmène n'y répond pas non plus
+                    options = {**options, "garder_la_demande": True}
+            if not self.harness.messages.en_attente(session_id):
+                self._options_des_messages.pop(session_id, None)
             if suivant is None:
                 self._reservees.discard(session_id)
                 return
@@ -1808,6 +1859,7 @@ class SessionStore:
                     message_id=suivant["id"],
                     peut_attendre=self.publier is not None,
                     autonome=bool(suivant["autonome"]),
+                    **options,
                 )
             except Exception:  # noqa: BLE001 — déjà dit dans le flux
                 log.exception("suite de %s", session_id[:8])
@@ -1980,7 +2032,8 @@ class SessionStore:
         réponse.
         """
         if not identifiant:
-            identifiant = self.harness.messages.deposer(session_id, message)
+            complet, message = message, sans_la_note(message)
+            identifiant = self.harness.messages.deposer(session_id, message, complet=complet)
         ev = AtelierEvent(
             kind="systeme",
             session_id=session_id,
@@ -2006,6 +2059,7 @@ class SessionStore:
         regles: dict[str, list[str]] | None = None,
         env_tour: dict[str, str] | None = None,
         autonome: bool = False,
+        garder_la_demande: bool = False,
     ) -> TurnResult:
         """Joue un tour.
 
@@ -2026,6 +2080,9 @@ class SessionStore:
         les scripts — personne ne verrait rien, et attendre figerait le tour
         pour toujours. On y refuse donc d'office, ce que le CLI faisait déjà
         avant que ce canal existe.
+
+        `garder_la_demande` : la conversation dormait sur une demande, et ce
+        message n'y répond pas. Elle attend toujours la personne.
         """
         rec = self.get(session_id)
         if not rec:
@@ -2078,7 +2135,8 @@ class SessionStore:
         rec.state = "running"
         # Un nouveau tour part : la veille d'avant est terminée (c'est
         # peut-être justement la réponse qui le relance).
-        rec.en_attente_de = ""
+        if not garder_la_demande:
+            rec.en_attente_de = ""
         self.save(rec)
         mcp_config_path: Path | None = None
         try:
@@ -2197,6 +2255,7 @@ class SessionStore:
                 regles=regles,
                 env_tour=env_tour,
                 autonome=autonome,
+                garder_la_demande=garder_la_demande,
             )
 
         # Un tour peut traiter plusieurs messages depuis qu'on écrit pendant
@@ -2310,7 +2369,9 @@ class SessionStore:
     def interrupt(self, session_id: str) -> SessionRecord:
         return self.interrompre(session_id)[0]
 
-    def interrompre(self, session_id: str, *, doux: bool = False) -> tuple[SessionRecord, bool]:
+    def interrompre(
+        self, session_id: str, *, doux: bool = False, seulement_un_tour: bool = False
+    ) -> tuple[SessionRecord, bool]:
         """Arrête ce qui tourne, et dit s'il y avait quelque chose à arrêter.
 
         Interrompre une conversation au repos la marquait « interrompue » alors
@@ -2323,11 +2384,16 @@ class SessionStore:
         fait sans que son processus s'éteigne, et ce qu'elle a écrit entre-temps
         part aussitôt après, comme dans Claude Code. Sans lui (un agent arrêté
         par son lanceur, une durée dépassée), tout s'arrête, file comprise.
+
+        `seulement_un_tour` : la voix qui coupe. Au repos, rien ne bouge, ni le
+        processus gardé, ni la question d'une conversation qui dort.
         """
         rec = self.get(session_id)
         if not rec:
             raise KeyError(session_id)
         tournait = rec.state == "running" or self.harness.tour_en_cours(session_id)
+        if seulement_un_tour and not tournait:
+            return rec, False
         if tournait:
             # Écrit avant l'arrêt : la fin du tour suit de près, et lit la fiche.
             rec.state = "interrupted"
