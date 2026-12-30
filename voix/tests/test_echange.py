@@ -462,6 +462,96 @@ def test_une_ligne_qui_ne_revient_pas_se_dit(deja: bool) -> None:
     essai(scenario)
 
 
+@pytest.mark.parametrize("morceaux", [2, 3])
+def test_un_morceau_perdu_ligne_coupee_part_avec_sa_suite(morceaux: int) -> None:
+    async def scenario(banc) -> None:
+        banc.atelier.statuts["live"] = 503
+        banc.atelier.couper_la_ligne()
+        await laisser_faire()
+        await banc.dire("Je voudrais savoir")
+        await banc.dire("où en est")
+        if morceaux == 3:
+            await banc.dire("le toit.")
+        await banc.temps.avancer(10.0 * (morceaux - 1))
+        assert banc.atelier.actions == []
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(6.0)
+        entier = "Je voudrais savoir où en est" + (" le toit." if morceaux == 3 else "")
+        assert banc.atelier.actions == [entier]
+        assert [t["texte"] for t in banc.recus("texte") if t["qui"] == "vous"][-1] == entier
+
+    essai(scenario)
+
+
+def test_un_morceau_perdu_ne_part_pas_avec_une_autre_phrase() -> None:
+    async def scenario(banc) -> None:
+        banc.atelier.statuts["live"] = 503
+        banc.atelier.couper_la_ligne()
+        await laisser_faire()
+        await banc.dire("Où en est le toit ?")
+        await banc.temps.avancer(12.0)
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(6.0)
+        await banc.se_taire(40)
+        await banc.dire("Et le mur ?")
+        await banc.dire("Et la cour ?")
+        assert "Où en est le toit" not in " ".join(banc.atelier.messages)
+
+    essai(scenario)
+
+
+def test_seul_le_morceau_perdu_repart() -> None:
+    """Le début est parti : seul ce qui s'est perdu ensuite accompagne la suite."""
+
+    async def scenario(banc) -> None:
+        await banc.dire("Je voudrais")
+        banc.atelier.outil("Read")
+        await laisser_faire()
+        banc.atelier.statuts["live"] = 503
+        banc.atelier.couper_la_ligne()
+        await laisser_faire()
+        await banc.dire("savoir,")
+        await banc.dire("où en est le toit.")
+        await banc.temps.avancer(10.0)
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(6.0)
+        assert banc.atelier.actions == ["Je voudrais", "savoir où en est le toit."]
+
+    essai(scenario)
+
+
+def test_un_morceau_perdu_ne_repart_qu_une_fois() -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, utilise_un_outil)
+        banc.atelier.statuts["live"] = 503
+        banc.atelier.couper_la_ligne()
+        await laisser_faire()
+        await banc.dire("Je voudrais savoir")
+        await banc.dire("où en est le toit")
+        await banc.dire("et la cour.")
+        await banc.temps.avancer(10.0)
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(6.0)
+        assert banc.atelier.actions == ["Je voudrais savoir où en est le toit", "et la cour."]
+
+    essai(scenario)
+
+
+def test_un_morceau_perdu_trop_long_pour_sa_suite() -> None:
+    async def scenario(banc) -> None:
+        banc.atelier.statuts["live"] = 503
+        banc.atelier.couper_la_ligne()
+        await laisser_faire()
+        await banc.dire("mot " * 995)
+        await banc.dire("où en est le toit et la cour ?")
+        await banc.temps.avancer(10.0)
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(6.0)
+        assert banc.atelier.actions == ["où en est le toit et la cour ?"]
+
+    essai(scenario)
+
+
 # --- Couper la parole ------------------------------------------------------------------------------------------------
 
 
@@ -618,6 +708,134 @@ def test_c_est_note_ne_suit_pas_la_reponse(en_plein_tour: bool) -> None:
         abouti.set()
         await laisser_faire()
         assert banc.dites == ["Le mur est droit."]
+
+    essai(scenario)
+
+
+def test_un_message_mis_en_file_derriere_un_tour_qu_on_ignorait() -> None:
+    async def scenario(banc) -> None:
+        banc.atelier.tour = True  # son début n'est pas encore arrivé
+        await banc.dire("Et le mur ?")
+        await banc.temps.avancer(6.0)
+        assert banc.dites == ["C'est noté."]
+
+    essai(scenario)
+
+
+async def un_message_attend_et_l_agent_ecrit(banc) -> None:
+    await en_situation(banc, utilise_un_outil)
+    await banc.dire("Et le mur ?")
+    assert banc.dites == ["C'est noté."]
+    banc.atelier.resultat()
+    banc.atelier.ecrire("Le toit est posé. Reste ")
+    await laisser_faire()
+    await banc.temps.avancer(1.5)
+    banc.oublier()
+
+
+@pytest.mark.parametrize("enchaine", ["pendant", "à cheval", "après"])
+def test_arreter_l_agent_quand_un_message_attend_deja(enchaine: str, caplog: pytest.LogCaptureFixture) -> None:
+    """L'arrêt réussit, et l'Atelier enchaîne sur le message d'avant.
+
+    On l'apprend pendant la demande, après sa réponse, ou l'arrêt d'abord et le message ensuite.
+    """
+
+    async def scenario(banc) -> None:
+        await un_message_attend_et_l_agent_ecrit(banc)
+        banc.atelier.arret_lent = True
+        prendre = banc.atelier.handle_async_request
+
+        async def arreter(request):
+            rendu = await prendre(request)
+            if request.url.path.endswith("/interrompre"):
+                if enchaine == "pendant":
+                    banc.atelier.finir()
+                elif enchaine == "à cheval":
+                    banc.atelier.interrompu = False
+                    banc.atelier.publier("systeme", cause="interrompu")
+                await laisser_faire()
+            return rendu
+
+        banc.atelier.handle_async_request = arreter
+        await banc.dire("Et la cour ?")
+        await laisser_faire()
+        assert banc.atelier.actions == ["(interrompre)", "Et la cour ?"]
+        assert NOTE_EN_COURS in banc.atelier.notes[0] and NOTE_COUPEE not in banc.atelier.notes[0]
+        assert banc.dites == ["C'est noté."], "la cour attend derrière le mur"
+        if enchaine != "pendant":
+            banc.atelier.finir()
+            await laisser_faire()
+        await banc.temps.avancer(6.0)
+        await banc.se_taire(1)
+        assert banc.dites == ["C'est noté."], "ni liaison, ni retard annoncé"
+        assert banc.etats[-1] == "reflechit"
+
+        banc.atelier.repondre("Le mur est droit.")
+        banc.atelier.finir()
+        banc.atelier.repondre("La cour est vide.")
+        banc.atelier.finir()
+        await laisser_faire()
+        assert banc.dites == ["C'est noté.", "Le mur est droit.", "La cour est vide."]
+
+    with caplog.at_level(logging.INFO, "atelier_voix"):
+        essai(scenario)
+    assert "délai médian 0.3 s, le plus long 0.3 s" in caplog.text, "des messages mis en file ne comptent pas"
+
+
+def test_arreter_l_agent_puis_reprendre_n_arrete_pas_le_travail_suivant() -> None:
+    async def scenario(banc) -> None:
+        await un_message_attend_et_l_agent_ecrit(banc)
+        await banc.dire("Je voudrais savoir")
+        await banc.dire("où en est la cour.")
+        assert banc.atelier.actions == ["(interrompre)", "Je voudrais savoir", "où en est la cour."]
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize(
+    "reste",
+    [
+        "attend",
+        "attend depuis une erreur",
+        "retiré",
+        "lu en plein tour",
+        "parti après une erreur",
+        "lu pendant une coupure, tour fini",
+        "lu pendant une coupure, tour arrêté",
+    ],
+)
+def test_la_note_suit_ce_qui_attend_vraiment(reste: str) -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, utilise_un_outil)
+        banc.atelier.ecrire_a_l_ecran("Écrit à l'écran")
+        await laisser_faire()
+        if reste == "retiré":
+            banc.atelier.retirer_de_la_file()
+        elif reste == "attend depuis une erreur":
+            banc.atelier.echouer("plafond")
+            banc.atelier.ouvrir_un_tour("Autre")
+        elif reste == "lu en plein tour":
+            banc.atelier.prendre_en_plein_tour()
+        elif reste == "parti après une erreur":
+            banc.atelier.echouer("plafond")
+            identifiant, texte = banc.atelier.file.pop(0)
+            banc.atelier.ouvrir_un_tour(texte, identifiant)
+        elif reste.startswith("lu pendant une coupure"):
+            banc.atelier.file.clear()
+            banc.atelier.redemarrer()
+            await banc.temps.avancer(0.3)
+            banc.atelier.interrompu = reste.endswith("arrêté")
+            banc.atelier.finir()
+            banc.atelier.ouvrir_un_tour("Autre")
+        banc.atelier.resultat()
+        banc.atelier.ecrire("Le toit est posé. Reste ")
+        await laisser_faire()
+        banc.atelier.arret_lent = True
+        await banc.dire("Et la cour ?")
+        assert banc.atelier.actions[-2:] == ["(interrompre)", "Et la cour ?"]
+        attend = reste.startswith("attend")
+        assert (NOTE_EN_COURS in banc.atelier.notes[-1]) is attend
+        assert (NOTE_COUPEE in banc.atelier.notes[-1]) is not attend
 
     essai(scenario)
 
@@ -1300,6 +1518,21 @@ def test_un_arret_rate_entre_deux_phrases_tait_la_suite() -> None:
         banc.atelier.ecrire("la cour. Et ")
         await laisser_faire()
         assert banc.dites == ["Il est posé.", "C'est noté."]
+
+    essai(scenario)
+
+
+def test_apres_deux_arrets_rates_une_phrase_coupee_n_est_pas_dite_entendue() -> None:
+    async def scenario(banc) -> None:
+        await en_situation(banc, ecrit_sa_reponse)
+        await banc.jouer(True)
+        banc.atelier.statuts["interrompre"] = 503
+        await banc.dire("Et le mur ?")
+        await banc.jouer(True)
+        await banc.temps.avancer(1.5)  # « C'est noté. » joue plus longtemps que la phrase coupée
+        await banc.dire("Stop.")
+        assert "Reste la cour." not in banc.atelier.notes[1]
+        assert "n'a peut-être pas entendu ta réponse" in banc.atelier.notes[1]
 
     essai(scenario)
 

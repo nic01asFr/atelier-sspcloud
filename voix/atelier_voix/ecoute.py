@@ -318,7 +318,7 @@ class Oreille:
             self._precedente = (texte, dernier)
             await self._emettre(PhraseFinie(texte, fin))
         else:
-            reuni = f"{reprend.rstrip(' .…,;:')} {texte}"
+            reuni = reunir(reprend, texte)
             self._precedente = (reuni, dernier)
             await self._emettre(PhraseReprise(reuni, fin, suite=texte))
 
@@ -382,6 +382,11 @@ class Oreille:
             await self._sortie(evenement)
         except Exception as erreur:
             self._noter_echec("la sortie de l'écoute", erreur)
+
+
+def reunir(debut: str, suite: str) -> str:
+    """Deux morceaux d'une même phrase : la ponctuation qui les séparait n'était qu'une pause."""
+    return f"{debut.rstrip(' .…,;:')} {suite}"
 
 
 def _blocs(duree_s: float) -> int:

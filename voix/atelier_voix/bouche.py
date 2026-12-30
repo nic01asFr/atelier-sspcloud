@@ -216,8 +216,9 @@ class Bouche:
         return attendu and self._horloge() < self._fin + self._retard + SANS_NOUVELLES_S
 
     def _finie(self, dite: Dite) -> bool:
-        """Le client l'a sûrement jouée en entier."""
-        return dite.jouee or (self._joue and dite.entiere and dite.fin + self._retard <= self._horloge())
+        """Le client l'a sûrement jouée en entier : ce qu'on a vidé chez lui ne le sera jamais."""
+        ecoulee = dite.entiere and dite.fin + self._retard <= self._horloge()
+        return dite.jouee or (ecoulee and self._joue and dite in self._chez_le_client)
 
     def _a_finir(self) -> list[Dite]:
         """Ce que le client n'a peut-être pas fini de jouer."""

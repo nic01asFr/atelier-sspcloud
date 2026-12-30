@@ -329,6 +329,26 @@ def test_ce_que_le_client_joue_encore_apres_sa_duree(genre, vide: bool) -> None:
     essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
 
 
+def test_une_phrase_videe_n_est_jamais_entendue() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+        bouche.joue(True, 0)
+        horloge.instant += 0.5
+        await bouche.couper("tout")
+        bouche.dire("C'est noté.", "annonce")
+        await laisser_faire()
+        bouche.joue(True, 1)
+        horloge.instant += 1.5
+        assert bouche.entendu() == ""
+        bouche.joue(False, 1)
+        assert bouche.entendu() == ""
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
+
+
 def test_entendu_ne_promet_que_les_phrases_surement_finies() -> None:
     horloge = Horloge()
 

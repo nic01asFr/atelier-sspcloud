@@ -103,10 +103,12 @@ class Echange:
         self._tour = False  # un tour est ouvert, ou va l'être
         self._outils: set[str] = set()  # ceux de ce tour, chacun étant annoncé deux fois
         self._accords: set[str] = set()  # les demandes posées à l'écran
+        self._en_file: set[str] = set()  # les messages, de nous ou de l'écran, qui attendent qu'il les lise
         self._en_suspens: list[Evenement] | None = None  # ce qu'il fait tant qu'on ne sait pas s'il s'arrête
 
         # Notre dernier message.
         self._envoye = ""
+        self._perdu = ("", 0.0)  # il n'est pas parti, ligne coupée, et on l'a dit à cet instant
         self._sans_reponse = False  # il a ouvert un tour, et l'agent n'a encore ni écrit ni agi
         self._a_nous = False  # le tour en cours est le sien
         self._mesure: float | None = None  # la fin de sa parole, tant que la réponse se fait attendre
@@ -234,10 +236,15 @@ class Echange:
         while True:
             phrase = await self._a_envoyer.get()
             texte = _dernier_morceau(phrase)
-            # La parole a repris avant le premier mot de l'agent : les deux morceaux font un seul message.
-            reunir = isinstance(phrase, PhraseReprise) and self._sans_reponse and len(phrase.texte_reuni) <= TEXTE_MAX
-            if reunir:
-                texte = phrase.texte_reuni
+            (perdu, annonce), self._perdu = self._perdu, ("", 0.0)
+            reunir = False
+            if isinstance(phrase, PhraseReprise):
+                # La parole a repris avant le premier mot de l'agent : les deux morceaux font un seul message.
+                reunir = self._sans_reponse and len(phrase.texte_reuni) <= TEXTE_MAX
+                if reunir:
+                    texte = phrase.texte_reuni
+                elif phrase.fin < annonce and len(entier := ecoute.reunir(perdu, texte)) <= TEXTE_MAX:
+                    texte = entier  # dit avant l'annonce, c'est bien la suite ; après, la personne le redit
             interrompre = reunir or self._reponse.ecrit
             en_plus = self._tour and not interrompre  # l'agent travaille : le message attendra son tour
             if interrompre:
@@ -255,23 +262,25 @@ class Echange:
             entendu, self._entendu = self._entendu, None
             self._actualiser()
 
-            interrompu = False
             try:
                 if interrompre:
-                    interrompu = await self._interrompre(agent)
-                    en_plus = not interrompu  # l'arrêt raté, il travaille encore
+                    en_plus = not await self._interrompre(agent)
                 etat = await agent.envoyer(texte, consigne.note(datetime.now(UTC), entendu, en_cours=en_plus))
             except EnvoiRate as echec:
                 self._calmer()
                 self._tour = self._tour and en_plus
                 self._sans_reponse = False
-                self._dire(LIGNE_COUPEE if isinstance(echec, LigneCoupee) else ENVOI_RATE, "annonce")
+                if isinstance(echec, LigneCoupee):
+                    self._perdu = (texte, self._horloge())
+                    self._dire(LIGNE_COUPEE, "annonce")
+                else:
+                    self._dire(ENVOI_RATE, "annonce")
             else:
                 lu = self._a_nous  # l'agent a pu lire le message, et même y répondre, avant que l'envoi n'aboutisse
                 if etat == "parti" and en_plus:  # le tour s'est fini entre-temps
                     if self._sans_reponse or not lu:
                         self._patienter(phrase.fin)
-                elif etat == "en_file" and not interrompu:
+                elif etat == "en_file" and (en_plus or not interrompre):
                     self._calmer()
                     self._sans_reponse = False
                     self._mesure = None
@@ -280,7 +289,10 @@ class Echange:
             self._actualiser()
 
     async def _interrompre(self, agent: Agent) -> bool:
-        """Faux si l'arrêt a raté : le message attendra la fin de la réponse, qui reste tue.
+        """Vrai si l'agent est libre pour le message qui va partir.
+
+        Faux si l'arrêt a raté : le message attendra la fin de la réponse, qui reste tue. Faux aussi si un autre
+        message attendait : l'agent, arrêté, enchaîne sur lui, et on peut l'apprendre avant ou après la réponse.
 
         Ce que l'agent fait pendant la demande est en suspens : arrêté, c'est du passé ; sinon, un accord qu'il
         demande compte encore.
@@ -298,7 +310,7 @@ class Echange:
             self._suivre_l_agent(ev)
         if isinstance(echec, LigneCoupee):
             raise echec
-        return echec is None
+        return self._reponse.depassee and not self._en_file  # un message déjà pris a mis fin à « dépassée »
 
     # -- ce que fait l'agent ------------------------------------------------------------------------------------------
 
@@ -312,6 +324,7 @@ class Echange:
                 self._actualiser()
 
     def _suivre_l_agent(self, ev: Evenement) -> None:
+        self._suivre_la_file(ev)
         for phrase in self._reponse.lire(ev):
             self._repondre(phrase)
         if self._reponse.depassee:
@@ -337,6 +350,15 @@ class Echange:
                 self._finir_le_tour()
             case "systeme":
                 self._lire_un_signe(ev)
+
+    def _suivre_la_file(self, ev: Evenement) -> None:
+        match ev.cause:
+            case "message_en_file":
+                self._en_file.add(ev.tool_id)
+            case "message_suivant" | "message_parti" | "message_retire":
+                self._en_file.discard(ev.tool_id)
+            case "success" | "interrompu" if ev.kind == "fin":  # l'Atelier n'annonce cette fin que si rien n'attend
+                self._en_file.clear()
 
     def _lire_un_signe(self, ev: Evenement) -> None:
         match ev.cause:
