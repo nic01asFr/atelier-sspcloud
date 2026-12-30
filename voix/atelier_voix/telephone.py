@@ -124,7 +124,7 @@ class Appels:
         self._horloge = horloge
         self._dormir = dormir
         self._appel: Appel | None = None
-        self._inconnus = 0
+        self._inconnus: list[_Liaison] = []  # de la plus ancienne à la plus récente
 
     def reserver(self, id: str, cle: bytes, acces: str) -> str | None:
         """Le billet, ou None si la voix est prise."""
@@ -148,16 +148,21 @@ class Appels:
     async def repondre(self, websocket: WebSocket) -> None:
         await websocket.accept()
         liaison = _Liaison(websocket, self._dormir)
-        code = FERME_COMPLET if self._inconnus >= INCONNUS_MAX else await self._servir(liaison)
-        await liaison.fermer(code)
+        await liaison.fermer(await self._servir(liaison))
 
     async def _servir(self, liaison: _Liaison) -> int:
         """Rend le code de fermeture."""
-        self._inconnus += 1
+        if len(self._inconnus) >= INCONNUS_MAX:
+            # La plus ancienne, et non celle-ci : le téléphone parle dès l'ouverture, une muette ne lui barre pas la route.
+            self._inconnus.pop(0).finir(FERME_COMPLET)
+        self._inconnus.append(liaison)
         try:
-            recu = await _borner(liaison.recevoir(), self._dormir(serveur.DELAI_OUVERTURE_S))
+            recu = await _borner(liaison.recevoir(), liaison.finie.wait(), self._dormir(serveur.DELAI_OUVERTURE_S))
         finally:
-            self._inconnus -= 1
+            if liaison in self._inconnus:
+                self._inconnus.remove(liaison)
+        if liaison.finie.is_set():
+            return liaison.code
         try:
             ouverture = contrat.lire_appel((recu or {}).get("text") or "")
         except contrat.Refus:

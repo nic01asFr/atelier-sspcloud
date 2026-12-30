@@ -444,21 +444,6 @@ def test_un_vieil_appel_est_ferme_par_le_suivant(pret: TestClient, relais, voix)
     assert acces_ouverts(pret) == 1
 
 
-def test_l_extinction_finit_l_appel(reglages, relais, voix) -> None:
-    from mcp_gateway.atelier.api import build_app
-
-    with TestClient(build_app(settings=reglages, use_fake=True), base_url="https://testserver") as client:
-        cle = reglages.owner_key_path.read_text(encoding="utf-8").strip()
-        client.post("/v1/auth/cookie", headers={"Authorization": f"Bearer {cle}"})
-        client.headers.update({"X-Atelier-Interface": "1", "Sec-Fetch-Site": "same-origin"})
-        client.put("/v1/ligne", json={"adresse": relais.adresse, "jeton": JETON, "sms": True})
-        client.post("/v1/ligne/liaison")
-        client.put("/v1/ligne", json={"appels": True})
-        attendre(lambda: client.get("/v1/ligne").json()["connexion"] == "connectee")
-        decrocher(client, relais)
-    assert voix.rendus == ["a1"] and acces_ouverts(client) == 0
-
-
 # -- la conversation -------------------------------------------------------------------------------
 
 

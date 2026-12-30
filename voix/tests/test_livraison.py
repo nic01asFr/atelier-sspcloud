@@ -125,7 +125,19 @@ def test_sans_nom_d_hote_le_service_n_a_pas_d_adresse_publique() -> None:
     rendus = objets()
     assert "Ingress" not in rendus
     assert len(rendus["NetworkPolicy"]["spec"]["ingress"]) == 1
-    assert set(rendus["Secret"]["stringData"]) == {"url", "jeton"}
+    # Écrite vide, et non absente : ôtée du chart, elle resterait dans le Secret déjà posé.
+    assert rendus["Secret"]["stringData"]["telephone"] == ""
+
+
+def test_des_valeurs_d_avant_les_appels_passent_encore() -> None:
+    """`--reuse-values` garde celles de l'ancienne version, où `telephone` n'existe pas."""
+    assert "Ingress" not in objets("--set", "telephone=null")
+
+
+def test_une_mise_a_jour_du_chart_relance_le_service() -> None:
+    """Sans cela, l'ancienne image continuerait, et l'Atelier appellerait des routes qu'elle n'a pas."""
+    version = yaml.safe_load(lire(CHART / "Chart.yaml"))["version"]
+    assert objets()["Deployment"]["spec"]["template"]["metadata"]["annotations"] == {"atelier/chart": f"voix-{version}"}
 
 
 def test_seule_la_route_du_telephone_est_publique() -> None:

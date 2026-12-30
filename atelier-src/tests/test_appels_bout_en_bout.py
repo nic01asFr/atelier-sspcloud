@@ -9,11 +9,13 @@ import base64
 import hashlib
 import hmac
 import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 from banc_acces import Banc, HarnaisTenu, attendre, servir
 from banc_voix import JETON as JETON_VOIX
@@ -154,6 +156,30 @@ def test_couper_les_appels_raccroche(banc: Banc, voix: ServiceDeTest, relais: Fa
     ligne, _ = FauxTelephone(voix, banc.lien).ouvrir("a1", _decroche(banc, relais, "a1"))
     _faire(banc, "PUT", "", {"appels": False})
     assert _code(ligne) == 1000 and not voix.place.occupee
+
+
+def test_l_arret_de_l_atelier_raccroche_sans_attendre(banc: Banc, voix: ServiceDeTest, relais: FauxRelais) -> None:
+    """La voix suit la conversation pendant tout l'appel, et uvicorn attend la fin de ce flux avant tout le reste."""
+    banc._serveur.config.timeout_graceful_shutdown = None  # comme en production
+    ligne, _ = FauxTelephone(voix, banc.lien).ouvrir("a1", _decroche(banc, relais, "a1"))
+    ouvert = threading.Event()
+
+    def suivre() -> None:
+        jeton = {"Authorization": f"Bearer {voix.seances[0].acces}"}
+        with httpx.stream("GET", f"{banc.base}/v1/acces/live", headers=jeton, timeout=30) as flux:
+            for _ in flux.iter_raw():
+                ouvert.set()
+
+    suivi = threading.Thread(target=suivre, daemon=True)
+    suivi.start()
+    assert ouvert.wait(10)
+    banc._serveur.should_exit = True
+    try:
+        attendre(lambda: not voix.place.occupee, 5)
+    finally:
+        banc.acces.fermer_tout()  # si l'essai échoue, le serveur attendrait sans fin
+    assert _code(ligne) == 1000
+    suivi.join(10)
 
 
 def test_une_autre_cle_n_ouvre_rien(banc: Banc, voix: ServiceDeTest, relais: FauxRelais) -> None:

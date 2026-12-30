@@ -2,7 +2,7 @@
 ### Votre service voix
 
 Les pods de l'Atelier le joignent avec l'adresse et le jeton du Secret `atelier-voix-acces`.
-{{- if .Values.telephone.hostname }}
+{{- if (.Values.telephone).hostname }}
 Le téléphone le joint à wss://{{ .Values.telephone.hostname }}/telephone, et rien d'autre n'y répond. Redémarrez l'Atelier,
 puis reliez le téléphone dans Réglages > Appels.
 {{- else }}
@@ -16,7 +16,7 @@ Voix : Pocket TTS de Kyutai (CC-BY-4.0). Reconnaissance : Nemotron (OpenMDW-1.1)
 ### Your voice service
 
 The Atelier pods reach it with the address and token held in the `atelier-voix-acces` Secret.
-{{- if .Values.telephone.hostname }}
+{{- if (.Values.telephone).hostname }}
 The phone reaches it at wss://{{ .Values.telephone.hostname }}/telephone; nothing else answers there. Restart the Atelier,
 then link the phone under Réglages > Appels.
 {{- else }}

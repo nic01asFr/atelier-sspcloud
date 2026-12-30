@@ -1208,7 +1208,8 @@ téléphone dédié. Celui-ci décroche, dit « Bonjour, je suis l'assistant de 
 parlez à l'Assistant général dans la conversation « Messages du téléphone », celle des SMS (§6.3).
 
 - **Il ne décroche que si vous l'avez demandé**, dans les deux minutes, et une seule fois. Sans cela, il sonne comme un
-  téléphone ordinaire. La demande est un geste de la personne : un agent qui a la clé reçoit un refus ;
+  téléphone ordinaire. La demande est un geste de la personne : la clé
+  de l'Atelier seule reçoit un refus ;
 - **Les règles sont celles des SMS** : l'Assistant lit librement, et ce qui modifie quelque chose attend votre accord à l'écran.
   Rien ne s'accorde au téléphone ;
 - **Une coupure du réseau de 10 s au plus** ne met pas fin à l'appel : la phrase reprend. Un appel dure 30 minutes au plus ; la
@@ -1221,7 +1222,8 @@ décroché à votre place. Il pourrait alors poser des questions sur vos projets
 
 **Ce qui est exposé.** Avec `telephone.hostname`, une adresse publique où seul `/telephone` répond. Pour l'ouvrir, il faut un
 billet donné par l'Atelier pour cet appel, bon une minute et une seule fois, et la preuve que le téléphone connaît la clé de
-liaison, qui ne circule jamais. Huit liaisons au plus attendent de se présenter. Après une coupure, le téléphone revient
+liaison, qui ne passe ni par le relais, ni par cette adresse. Huit liaisons au plus attendent de se présenter ; une neuvième
+prend la place de la plus ancienne. Après une coupure, le téléphone revient
 avec un jeton qui change à chaque fois. Ni la clé, ni le numéro, ni ce qui est dit ne va au journal.
 
 | Route | Effet |
@@ -1232,8 +1234,8 @@ avec un jeton qui change à chaque fois. Ni la clé, ni le numéro, ni ce qui es
 | `POST /appel`, `DELETE /appel/{appel}` | du service voix, pour l'Atelier seul : réserver la voix et obtenir le billet, ou finir l'appel |
 | `WS /telephone` | du service voix, publique : l'appel, contrat `voix/1` |
 
-L'Assistant n'appelle pas encore de lui-même. Si le téléphone disparaît sans prévenir pendant que la voix se tait, le
-service peut mettre près d'une minute à rendre la place.
+L'Assistant n'appelle pas encore de lui-même. Si le téléphone disparaît sans prévenir, le service met jusqu'à une
+demi-minute à rendre la place. Redémarrer l'Atelier raccroche.
 
 ### Ce qu'il peut faire dans l'Atelier
 

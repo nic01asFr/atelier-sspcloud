@@ -89,14 +89,17 @@ n'y était gardé. Réinstallée, elle a un nouveau jeton : redémarrez l'Atelie
 
 Il faut en plus un téléphone Android dédié, avec sa carte SIM et l'application « Ligne » reliée à votre relais, et les SMS ouverts
 ([`fonctionnalites.md`](fonctionnalites.md) §6.3). Le téléphone rejoint la voix de l'extérieur : donnez-lui une adresse publique, où
-seul `/telephone` répond.
+seul `/telephone` répond. Mettez d'abord l'Atelier à jour, chart compris : c'est lui qui lit cette adresse.
 
 ```bash
-helm upgrade --install voix charts/voix \
+helm upgrade --install voix charts/voix --reset-then-reuse-values \
   --set atelier.url=https://user-<idep>-atelier.user.lab.sspcloud.fr \
   --set telephone.hostname=user-<idep>-voix.user.lab.sspcloud.fr
 kubectl rollout restart statefulset -l app.kubernetes.io/name=atelier
 ```
+
+`--reset-then-reuse-values` (helm 3.14) garde vos réglages et prend les valeurs nouvelles du chart ; `--reuse-values` seul est
+refusé, faute de ces valeurs. Si vous avez fixé l'image de la voix (`image.tag`), donnez-en une qui connaît les appels.
 
 Puis, dans **Réglages › Appels** :
 

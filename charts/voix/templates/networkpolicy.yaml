@@ -18,7 +18,7 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
-    {{- if .Values.telephone.hostname }}
+    {{- if (.Values.telephone).hostname }}
     - from:
         {{- toYaml .Values.telephone.depuis | nindent 8 }}
       ports:

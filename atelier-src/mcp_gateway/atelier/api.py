@@ -935,7 +935,6 @@ def build_app(
         yield
         # On ne relève plus ; une réponse en cours se finit avec les autres tours, ci-dessous.
         app.state.ligne.arreter()
-        await asyncio.to_thread(app.state.appels.couper)
         # Un agent qui finit pendant l'arrêt ne reprend pas sa composition ici
         # (`etape_agent.py`) : le prochain démarrage le fera.
         app.state.arret_en_cours = True

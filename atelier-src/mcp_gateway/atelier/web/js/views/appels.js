@@ -229,7 +229,9 @@ export function createAppels({
 
   const aLEcran = () => !!state.token && state.view === "reglages";
 
+  /** De la page aussi : une vue quittée est cachée, sans être redessinée. */
   function oublierLeLien() {
+    document.querySelector(".appel-lien")?.remove();
     x.lien = "";
     x.copie = false;
   }

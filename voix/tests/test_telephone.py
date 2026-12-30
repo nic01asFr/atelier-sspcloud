@@ -384,12 +384,25 @@ def test_dix_secondes_pour_le_premier_message() -> None:
 def test_huit_inconnus_au_plus() -> None:
     async def scenario(banc) -> None:
         inconnus = [await banc.relier() for _ in range(8)]
-        assert (await banc.relier()).code == 1013
-        await inconnus[0].partir()
+        neuvieme = await banc.relier()
+        assert [inconnu.code for inconnu in [*inconnus, neuvieme]] == [1013] + [None] * 8
         ligne = await banc.appeler()  # ouvert, il n'est plus un inconnu
+        assert [inconnu.code for inconnu in inconnus] == [1013] * 2 + [None] * 6
         await banc.relier()
-        assert (await banc.relier()).code == 1013
-        assert ligne.code is None and [inconnu.code for inconnu in inconnus[1:]] == [None] * 7
+        assert ligne.code is None and inconnus[2].code is None
+
+    essai(scenario)
+
+
+def test_des_liaisons_muettes_n_empechent_pas_une_reprise() -> None:
+    """N'importe qui peut en ouvrir : elles cèdent leur tour au téléphone, qui parle dès l'ouverture."""
+
+    async def scenario(banc) -> None:
+        ligne = await banc.appeler()
+        await ligne.partir()
+        for _ in range(20):
+            await banc.relier()
+        assert (await banc.reprendre(ligne)).ouvert["generation"] == 2
 
     essai(scenario)
 

@@ -63,11 +63,15 @@ function monter(appels = OUVERTS, { ligne = {}, stockage = { "atelier.telephone"
     return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(rendu)) };
   };
   const render = () => {
-    m.page.innerHTML = "";
-    if (m.state.view === "reglages") rendreAppels(m.page, m.state, m.appels);
+    // Comme la coquille : une vue quittée est cachée, sans être redessinée.
+    if (m.state.view === "reglages") {
+      m.page.innerHTML = "";
+      rendreAppels(m.page, m.state, m.appels);
+    }
     m.appels?.rendre();
   };
   m.render = render;
+  doc.body.appendChild(m.page);
   m.appels = createAppels({
     state: m.state,
     api,
@@ -280,6 +284,7 @@ for (const [comment, quitter] of [
   egal(m.copies, [LIEN], "il se copie");
   verifier(!!bouton(m.page, "Copié"), "et cela se voit");
   quitter(m);
+  nePorte(texte(m.page), LIEN, `plus dans la page dès que ${comment}`);
   m.state.view = "reglages";
   m.state.token = "session";
   m.render();

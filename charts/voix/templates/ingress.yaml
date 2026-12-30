@@ -1,4 +1,5 @@
-{{- if .Values.telephone.hostname }}
+{{- /* Les parenthèses : `telephone` manque aux valeurs d'une version d'avant (`--reuse-values`). */}}
+{{- if (.Values.telephone).hostname }}
 {{/*
 L'adresse du téléphone, et rien d'autre du service : ni `/echange`, ni `/appel`, ni `/sante` n'en répondent.
 Pas de bloc `tls` : le certificat de la classe `onyxia` couvre l'hôte, comme celui de l'Atelier.
