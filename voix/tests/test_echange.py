@@ -798,6 +798,7 @@ def test_arreter_l_agent_puis_reprendre_n_arrete_pas_le_travail_suivant() -> Non
         "attend",
         "attend depuis une erreur",
         "retiré",
+        "abandonné à un arrêt",
         "lu en plein tour",
         "parti après une erreur",
         "lu pendant une coupure, tour fini",
@@ -811,6 +812,9 @@ def test_la_note_suit_ce_qui_attend_vraiment(reste: str) -> None:
         await laisser_faire()
         if reste == "retiré":
             banc.atelier.retirer_de_la_file()
+        elif reste == "abandonné à un arrêt":
+            banc.atelier.file.clear()
+            banc.atelier.publier("systeme", cause="messages_abandonnes", text="1")
         elif reste == "attend depuis une erreur":
             banc.atelier.echouer("plafond")
             banc.atelier.ouvrir_un_tour("Autre")

@@ -357,7 +357,12 @@ class Echange:
                 self._en_file.add(ev.tool_id)
             case "message_suivant" | "message_parti" | "message_retire":
                 self._en_file.discard(ev.tool_id)
-            case "success" | "interrompu" if ev.kind == "fin":  # l'Atelier n'annonce cette fin que si rien n'attend
+            # Un arrêt a vidé la file.
+            case "messages_abandonnes":
+                self._en_file.clear()
+            # Ces fins disent que rien n'attend, à peu près : un « message_en_file » publié juste avant un « success »
+            # est oublié jusqu'à son « message_parti ».
+            case "success" | "interrompu" if ev.kind == "fin":
                 self._en_file.clear()
 
     def _lire_un_signe(self, ev: Evenement) -> None:
