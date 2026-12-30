@@ -12,7 +12,8 @@ import pytest
 from atelier_voix import __main__ as demarrage
 from atelier_voix import contrat
 from atelier_voix.echange import Echange, Reglages
-from atelier_voix.moteurs.faux import FauxFinDeTour, FauxRelecteur, FauxTranscripteur, FauxVoix
+from atelier_voix.moteurs.base import OCTETS_BLOC, Moteurs
+from atelier_voix.moteurs.faux import FauxDetecteur, FauxFinDeTour, FauxRelecteur, FauxTranscripteur, FauxVoix
 
 ENV = {"ATELIER_VOIX_JETON": "jeton-d-essai\n", "ATELIER_VOIX_ATELIER": "https://atelier.exemple.test/"}
 
@@ -156,4 +157,50 @@ def test_sante_suit_le_programme_de_la_voix(monkeypatch: pytest.MonkeyPatch, tmp
     asyncio.run(demarrage.servir(demarrage.Config("j", "https://a.exemple.test", tmp_path, "pocket", 1)))
     assert recu["en_panne"]() is False
     voix.en_panne = True
+    assert recu["en_panne"]() is True
+
+
+def test_sante_suit_aussi_l_ecoute(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Une écoute devenue sourde : le pod est à relancer, comme pour la voix en panne."""
+    recu = {}
+
+    class Detecteur(FauxDetecteur):
+        def parole(self, bloc: bytes) -> float:
+            raise RuntimeError("panne")
+
+    class Voix(FauxVoix):
+        async def fermer(self) -> None:
+            pass
+
+    moteurs = Moteurs(FauxTranscripteur(), FauxRelecteur(), Detecteur(), FauxFinDeTour(), Voix())
+
+    def creer(fabrique, jeton, *, en_panne):
+        recu.update(fabrique=fabrique, en_panne=en_panne)
+        return object()
+
+    async def rien(*arguments) -> None:
+        pass
+
+    class Sortie:
+        async def message(self, type: str, **champs) -> None:
+            pass
+
+        async def terminer(self) -> None:
+            pass
+
+    monkeypatch.setattr(demarrage.pocket, "Pocket", lambda *a, **k: Voix())
+    monkeypatch.setattr(demarrage, "charger", lambda *a: lambda: moteurs)
+    monkeypatch.setattr(demarrage, "chauffer", rien)
+    monkeypatch.setattr(demarrage.serveur, "creer", creer)
+    monkeypatch.setattr(demarrage.uvicorn.Server, "serve", rien)
+    asyncio.run(demarrage.servir(demarrage.Config("j", "https://a.exemple.test", tmp_path, "pocket", 1)))
+    assert recu["en_panne"]() is False
+
+    async def parler() -> None:
+        seance = recu["fabrique"](contrat.Ouvrir("dictee", "page", 24000), "", Sortie())
+        await seance.recevoir_son(bytes(OCTETS_BLOC * 40))
+        await seance._oreille.attendre()
+        await seance.fermer()
+
+    asyncio.run(parler())
     assert recu["en_panne"]() is True

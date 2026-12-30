@@ -7,18 +7,22 @@ Une seule tâche traite les blocs dans l'ordre et émet les événements ; les m
 dans un fil à part. La relecture en a un second : elle se fait en même temps que la question de la fin de tour, et chaque
 moteur n'est appelé qu'une fois à la fois.
 Aucun son n'est gardé après la phrase.
+
+Un détecteur ou une transcription qui échoue une seconde de suite rend l'oreille sourde : elle le dit, une fois. La
+fin de tour et la relecture en panne ne comptent pas : le silence long et le texte au fil de la parole les remplacent.
 """
 
 from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import logging
 import math
 import re
 import time
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +41,7 @@ PERDUE_S = 0.9  # silence après lequel, sans voix nette, on annonce la voix per
 COURTE_S = 1.2  # en dessous de cette durée de parole, une relecture ratée est retentée
 SILENCES_AUTOUR_S = (0.5, 1.0)  # silence ajouté de part et d'autre pour ces nouvelles relectures
 SILENCE_VIDAGE_S = 0.6  # silence qui pousse hors du flux les derniers mots, quand la relecture ne suffit pas
+PANNE_S = 1.0  # son reçu perdu d'affilée, faute d'un moteur, avant de se dire en panne
 
 T = TypeVar("T")
 
@@ -98,7 +103,14 @@ class PhraseIncomprise:
     pass
 
 
-Evenement = Provisoire | VoixPresente | VoixNette | VoixPerdue | PhraseFinie | PhraseReprise | PhraseIncomprise
+@dataclass(frozen=True)
+class EcouteEnPanne:
+    """Le détecteur ou la transcription échoue sans relâche : plus rien ne sera entendu. Dite une fois."""
+
+
+Evenement = (
+    Provisoire | VoixPresente | VoixNette | VoixPerdue | PhraseFinie | PhraseReprise | PhraseIncomprise | EcouteEnPanne
+)
 
 
 @dataclass
@@ -142,6 +154,8 @@ class Oreille:
         self._blocs_en_file = 0
         self._retard_signale = False
         self._pannes: set[tuple[str, str]] = set()  # celles déjà journalisées : type et lieu
+        self._perdus: collections.Counter[str] = collections.Counter()  # blocs perdus d'affilée, par moteur
+        self._sourde = False
         self._travail = asyncio.Event()
         self._repos = asyncio.Event()
         self._repos.set()
@@ -242,13 +256,16 @@ class Oreille:
                 except Exception as erreur:
                     self._noter_echec("l'écoute", erreur)
                     await self._abandonner()
+                    await self._se_dire_sourde_s_il_le_faut()
                 element = None
             self._repos.set()
 
     # -- la phrase ----------------------------------------------------------------------------------------------------
 
     async def _entendre(self, numero: int, bloc: bytes, instant: float) -> None:
-        probabilite = await self._dans_le_fil(self._moteurs.detecteur.parole, bloc)
+        with self._compter("détecteur", 1):
+            probabilite = await self._dans_le_fil(self._moteurs.detecteur.parole, bloc)
+        self._perdus["détecteur"] = 0
         if self._phrase is not None:
             await self._poursuivre(self._phrase, numero, bloc, instant, probabilite > self._reglages.seuil_suite)
             return
@@ -266,8 +283,11 @@ class Oreille:
                 reprend = texte
         phrase = self._phrase = _Phrase(list(self._avant), self._reglages.debut_blocs, numero, instant, reprend)
         await self._emettre(VoixPresente())
-        phrase.flux = await self._dans_le_fil(self._moteurs.transcripteur.flux)
-        await self._transcrire(phrase, b"".join(phrase.blocs))
+        # Un flux ouvert ne prouve rien encore : seul un texte rendu remet le compte à zéro.
+        perdus = self._reglages.debut_blocs  # la parole que cette tentative emporte si elle échoue
+        with self._compter("transcription", perdus):
+            phrase.flux = await self._dans_le_fil(self._moteurs.transcripteur.flux)
+        await self._transcrire(phrase, b"".join(phrase.blocs), perdus)
 
     async def _poursuivre(self, phrase: _Phrase, numero: int, bloc: bytes, instant: float, parle: bool) -> None:
         phrase.blocs.append(bloc)
@@ -294,8 +314,10 @@ class Oreille:
             if await self._tour_fini(phrase):
                 await self._conclure(phrase)
 
-    async def _transcrire(self, phrase: _Phrase, pcm: bytes) -> None:
-        texte = await self._dans_le_fil(phrase.flux.ajouter, pcm)
+    async def _transcrire(self, phrase: _Phrase, pcm: bytes, perdus: int = 1) -> None:
+        with self._compter("transcription", perdus):
+            texte = await self._dans_le_fil(phrase.flux.ajouter, pcm)
+        self._perdus["transcription"] = 0
         if texte != phrase.provisoire:
             phrase.provisoire = texte
             await self._emettre(Provisoire(texte))
@@ -367,7 +389,8 @@ class Oreille:
         await self._relire(phrase)
         if _a_repecher(phrase):
             # La relecture ne suffit pas : le flux, clos, rend peut-être ses derniers mots.
-            phrase.provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or phrase.provisoire
+            with self._compter("transcription", 1):
+                phrase.provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or phrase.provisoire
         texte = await self._texte(phrase)
         reprend, dernier, fin = phrase.reprend, phrase.dernier, phrase.fin
         self._oublier_le_son()
@@ -405,6 +428,20 @@ class Oreille:
             self._phrase = None
         self._avant.clear()
         self._suite = 0
+
+    @contextlib.contextmanager
+    def _compter(self, moteur: str, blocs: int) -> Iterator[None]:
+        """Compte en son reçu ce qu'un échec de ce moteur fait perdre."""
+        try:
+            yield
+        except Exception:
+            self._perdus[moteur] += blocs
+            raise
+
+    async def _se_dire_sourde_s_il_le_faut(self) -> None:
+        if not self._sourde and max(self._perdus.values(), default=0) >= _blocs(PANNE_S):
+            self._sourde = True
+            await self._emettre(EcouteEnPanne())
 
     def _noter_echec(self, quoi: str, erreur: BaseException) -> None:
         """Le type et l'endroit, jamais le message : il peut reprendre ce qui a été dit. Une fois par panne."""

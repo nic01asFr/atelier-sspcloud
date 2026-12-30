@@ -14,6 +14,7 @@ import threading
 import pytest
 
 from atelier_voix.ecoute import (
+    EcouteEnPanne,
     Oreille,
     PhraseFinie,
     PhraseIncomprise,
@@ -926,6 +927,90 @@ def test_une_sortie_en_panne_n_arrete_pas_l_ecoute(caplog):
     with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
         essai(scenario)
     assert "secret" not in caplog.text
+
+
+# --- Devenue sourde --------------------------------------------------------------------------------------------------
+
+
+class FluxImpossible(FauxTranscripteur):
+    def flux(self) -> FauxFlux:
+        raise RuntimeError("panne")
+
+
+@pytest.mark.parametrize(
+    ("moteur", "panne", "blocs"),
+    [
+        ("detecteur", DetecteurEnPanne, 32),  # une seconde de son reçu
+        ("transcripteur", TranscripteurEnPanne, 33),  # une tentative tous les 3 blocs, qui en perd 3
+        ("transcripteur", FluxImpossible, 33),
+    ],
+)
+def test_une_seconde_d_echecs_de_suite_se_dit_une_fois(moteur, panne, blocs):
+    async def scenario(creer):
+        banc = creer(**{moteur: panne()})
+        await banc.parler(blocs - 1)
+        assert banc.de(EcouteEnPanne) == []
+        await banc.parler(1)
+        assert banc.de(EcouteEnPanne) == [EcouteEnPanne()]
+        await banc.parler(60)
+        assert banc.de(EcouteEnPanne) == [EcouteEnPanne()]
+
+    essai(scenario)
+
+
+class DetecteurParIntermittence(FauxDetecteur):
+    """Il échoue tant que `echecs` n'est pas épuisé."""
+
+    echecs = 0
+
+    def parole(self, bloc: bytes) -> float:
+        if self.echecs:
+            self.echecs -= 1
+            raise RuntimeError("panne")
+        return super().parole(bloc)
+
+
+def test_des_echecs_coupes_d_un_bloc_reussi_ne_ferment_rien():
+    async def scenario(creer):
+        detecteur = DetecteurParIntermittence()
+        banc = creer(detecteur=detecteur)
+        for _ in range(4):
+            detecteur.echecs = 31
+            await banc.taire(31)
+            await banc.taire(1)
+        assert banc.de(EcouteEnPanne) == []
+
+    essai(scenario)
+
+
+class TranscripteurUneFoisSurDeux(FauxTranscripteur):
+    def flux(self) -> FauxFlux:
+        self.demandes = getattr(self, "demandes", 0) + 1
+        return FluxEnPanne() if self.demandes % 2 else super().flux()
+
+
+def test_une_transcription_qui_repart_ne_ferme_rien():
+    async def scenario(creer):
+        banc = creer(transcripteur=TranscripteurUneFoisSurDeux(), relecture=["Ouvre le fichier."] * 20)
+        for _ in range(20):
+            await banc.parler()
+            await banc.taire(UNE_SECONDE_DEUX)
+        assert banc.phrases() and banc.de(EcouteEnPanne) == []
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("panne", [{"fin_de_tour": "tour"}, {"relecteur": "relecture"}])
+def test_la_fin_de_tour_ou_la_relecture_en_panne_ne_rendent_pas_sourd(panne):
+    async def scenario(creer):
+        moteurs = {"tour": TourEnPanne(), "relecture": RelecteurToujoursEnPanne()}
+        banc = creer(flux=[(["ouvre"], "ouvre")] * 5, **{nom: moteurs[quoi] for nom, quoi in panne.items()})
+        for _ in range(5):
+            await banc.parler()
+            await banc.taire(UNE_SECONDE_DEUX)
+        assert banc.de(EcouteEnPanne) == []
+
+    essai(scenario)
 
 
 # --- La fin de tour et la relecture, en même temps -------------------------------------------------------------------

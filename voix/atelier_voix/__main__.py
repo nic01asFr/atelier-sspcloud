@@ -14,6 +14,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,8 +91,12 @@ def assembler(
     return lambda: Moteurs(transcripteur, relecteur, tour.Silero(vad), fin_de_tour, voix)
 
 
-def fabrique(moteurs: Callable[[], Moteurs], reglages: Reglages) -> serveur.Fabrique:
-    return lambda ouverture, acces, sortie: Echange(ouverture, acces, sortie, moteurs(), reglages)
+def fabrique(
+    moteurs: Callable[[], Moteurs], reglages: Reglages, *, si_sourd: Callable[[], None] = lambda: None
+) -> serveur.Fabrique:
+    return lambda ouverture, acces, sortie: Echange(
+        ouverture, acces, sortie, moteurs(), reglages, si_sourd=si_sourd
+    )
 
 
 def charger(dossier: Path, fils: int, voix: Voix) -> Callable[[], Moteurs]:
@@ -120,8 +125,11 @@ async def servir(config: Config) -> None:
     try:
         moteurs = charger(config.modeles, config.fils, voix)
         await chauffer(moteurs())
+        sourd = threading.Event()  # une écoute tombée en panne : seul un redémarrage la relève
         app = serveur.creer(
-            fabrique(moteurs, Reglages(config.atelier)), config.jeton, en_panne=lambda: voix.en_panne
+            fabrique(moteurs, Reglages(config.atelier), si_sourd=sourd.set),
+            config.jeton,
+            en_panne=lambda: voix.en_panne or sourd.is_set(),
         )
         reglages = uvicorn.Config(
             app,

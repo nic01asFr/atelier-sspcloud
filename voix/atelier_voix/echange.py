@@ -29,7 +29,17 @@ import httpx
 from . import consigne, contrat, ecoute, francais, liaisons
 from .agent import TEXTE_MAX, AccesRetire, Agent, EnvoiRate, Evenement, LigneCoupee, lire_la_demande
 from .bouche import Bouche, Genre
-from .ecoute import Oreille, PhraseFinie, PhraseIncomprise, PhraseReprise, Provisoire, VoixNette, VoixPerdue, VoixPresente
+from .ecoute import (
+    EcouteEnPanne,
+    Oreille,
+    PhraseFinie,
+    PhraseIncomprise,
+    PhraseReprise,
+    Provisoire,
+    VoixNette,
+    VoixPerdue,
+    VoixPresente,
+)
 from .moteurs.base import Moteurs
 from .phrases import SUITE
 from .reponse import Reponse
@@ -76,8 +86,10 @@ class Echange:
         transport: httpx.AsyncBaseTransport | None = None,
         horloge: Callable[[], float] = time.monotonic,
         dormir: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        si_sourd: Callable[[], None] = lambda: None,  # appelée quand l'écoute tombe en panne
     ) -> None:
         self._sortie = sortie
+        self._si_sourd = si_sourd
         self._horloge = horloge
         self._dormir = dormir
         self._oreille = Oreille(moteurs, reglages.oreille, self._entendre, horloge=horloge)
@@ -194,6 +206,10 @@ class Echange:
                     self._dire(INCOMPRISE, "annonce")
             case PhraseFinie() | PhraseReprise():
                 self._entendre_une_phrase(ev)
+            case EcouteEnPanne():
+                self._si_sourd()
+                self._mettre_fin("ecoute_en_panne", "Je n'entends plus : continuez par écrit.")
+                return
         self._actualiser()
 
     def _entendre_une_phrase(self, phrase: PhraseFinie | PhraseReprise) -> None:

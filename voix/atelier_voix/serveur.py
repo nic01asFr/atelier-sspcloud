@@ -1,6 +1,6 @@
 """Le serveur qui tient l'échange voix/1 : `GET /sante` et `WS /echange`.
 
-`/sante` répond 503 quand la voix ne démarre plus.
+`/sante` répond 503 quand la voix ou l'écoute est en panne.
 
 Il ne connaît ni moteurs ni agent : une fabrique lui rend une séance, à qui il remet le son et les messages.
 Il vérifie qui appelle, n'admet qu'un échange à la fois, le borne dans le temps et ferme toujours la séance.

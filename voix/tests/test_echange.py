@@ -1904,6 +1904,34 @@ def test_une_panne_interne_met_fin_a_l_echange(caplog: pytest.LogCaptureFixture)
     assert "RuntimeError" in caplog.text and "secrète" not in caplog.text
 
 
+def casser_l_ecoute(banc, moteur: str) -> None:
+    def casse(*arguments):
+        raise RuntimeError("phrase secrète")
+
+    moteurs = banc.echange._oreille._moteurs
+    if moteur == "detecteur":
+        moteurs.detecteur.parole = casse
+    else:
+        moteurs.transcripteur.flux = casse
+
+
+@pytest.mark.parametrize("mode", ["dictee", "conversation"])
+@pytest.mark.parametrize("moteur", ["detecteur", "transcripteur"])
+def test_une_ecoute_en_panne_met_fin_a_l_echange(mode: str, moteur: str, caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario(banc) -> None:
+        casser_l_ecoute(banc, moteur)
+        await banc.parler(40)
+        assert banc.sortie.envois[-1] == (
+            "erreur",
+            {"code": "ecoute_en_panne", "phrase": "Je n'entends plus : continuez par écrit."},
+        )
+        assert len(banc.recus("erreur")) == 1
+        assert banc.sortie.fin
+
+    essai(scenario, mode=mode)
+    assert "secrète" not in caplog.text
+
+
 class VoixQuiEchoue(FauxVoix):
     def __init__(self, en_panne: bool) -> None:
         super().__init__()
