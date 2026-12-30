@@ -13,6 +13,11 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
+- **Voix, en préparation (rien n'est en service)** : un service à part (dossier `voix/`, chart `voix`, image `atelier-voix`)
+  écoute, transcrit et parle en français sans carte graphique, et relaie la conversation à un agent. L'Atelier n'a pas encore
+  de bouton pour s'en servir, et aucun son n'est conservé. *Mesuré sur un pod avec un faux agent et une voix de synthèse : le
+  texte arrive 1,1 à 1,9 s après la fin de la phrase, pour 0,6 s visé. Pas essayé avec une vraie voix, un navigateur, un
+  téléphone, l'image construite ni le chart installé.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais

@@ -1111,18 +1111,74 @@ profil (le plus récemment modifié).
 
 ## 15. Voix
 
-**Pas intégrée à l'Atelier.** Une équipe étudie son intégration.
+**Rien n'est en service.** Le service voix est écrit (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`),
+mais l'Atelier n'a encore ni bouton ni accès pour s'en servir, le chart n'est installé nulle part et l'image n'a jamais été
+construite. Le reste de cette section dit ce que fait le service et ce qui en a été mesuré.
 
-Ce qui existe : un **projet** du pod (`nouveau-projet-2`, consigne
-[`consignes/stt-tts-atelier.md`](consignes/stt-tts-atelier.md)) qui sert un STT (faster-whisper)
-et un TTS (Kokoro) auto-hébergés, avec un serveur MCP (`dire`, `ecouter`), un jeton dans
-`~/work/.secrets/voice_token`, et une déclaration en création serveur (`artifacts/voix/`).
-D'après sa consigne (24/09), il tourne aussi par `start.sh` sur `127.0.0.1:18920`, sans passer
-par l'Atelier (tension T4). L'interface de l'Atelier n'a ni micro ni
-lecture à voix haute ; l'Assistant n'a pas de canal oral.
+### Ce qu'il fait
 
-Décisions déjà prises pour la suite (`vision/decisions.md` A-8) : aucun audio conservé, aucun
-accord donné à l'oral, accusé par un son préenregistré, détection de fin de parole requise.
+Un échange à la fois, de deux heures au plus, sur une liaison ouverte par l'Atelier (contrat `voix/1`) : **conversation**
+avec un agent, ou **dictée**. Il reçoit le son à 16 kHz, affiche le texte pendant qu'on parle, relit la phrase finie,
+l'envoie à l'agent et dit sa réponse phrase par phrase (trois au plus, le reste à l'écran), à 24 kHz pour la page et 16 kHz
+pour le téléphone. La parole ou le bouton « couper » font taire la voix. Aucun son n'est conservé ; le journal ne garde que
+la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8).
+
+### Installer
+
+Le chart `voix` demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
+`atelier-voix-acces` (adresse interne et jeton, pour l'Atelier), un volume de 5 Gio pour les modèles et un pod de 2 à
+6 processeurs, sans droit dans le cluster ni adresse publique. Seuls les pods de l'Atelier le joignent ; il ne sort que vers
+les noms et le HTTPS. Au premier démarrage il télécharge 1,6 Go de modèles à des révisions fixes, puis vérifie leur taille et
+leur empreinte à chaque démarrage.
+
+### Moteurs, crédits et licences
+
+| Rôle | Moteur | Licence |
+|---|---|---|
+| Transcription au fil de la parole | NVIDIA Nemotron 3.5 ASR streaming 0.6B (int8, conversion sherpa-onnx) | OpenMDW-1.1 |
+| Relecture de la phrase finie | NVIDIA Parakeet TDT 0.6B v3 (int8, conversion sherpa-onnx) | CC-BY-4.0 |
+| Fin de tour | Smart Turn v3.2 (pipecat-ai) | BSD-2-Clause |
+| Détection de la parole | Silero VAD 5.1.2 | MIT |
+| Voix | Pocket TTS de Kyutai : programme compilé 3.3.0 et poids sans clonage de voix | MIT ; poids CC-BY-4.0 |
+| Timbre `estelle` | enregistrement de Kyutai | CC0 |
+| Exécution | sherpa-onnx 2.0.4, onnxruntime 1.32.0 | Apache-2.0 ; MIT |
+
+La fiche des poids de Pocket TTS interdit en plus d'imiter la voix de quelqu'un sans son accord et de faire passer un son
+fabriqué pour un enregistrement vrai.
+
+### Mesures
+
+`voix/banc/mesurer.py`, sur un pod SSPCloud sans carte graphique, 20 phrases, faux agent répondant en 0,9 s, voix de synthèse
+en guise de micro. Médianes ; la machine était partagée et chargée. Le réseau et le navigateur n'y sont pas.
+
+| Délai | Visé | 6 processeurs | Sans limite |
+|---|---|---|---|
+| Fin de phrase → texte | 0,6 s | 1,9 s | 1,1 s |
+| Première phrase de l'agent → premier son | 0,35 s | 0,15 s (9 sur 10 sous 1,2 s) | 0,14 s (9 sur 10 sous 0,9 s) |
+| Bouton « couper » → silence | 0,3 s | immédiat | immédiat |
+| Parole qui coupe → silence, depuis son début | 0,3 s | 0,85 s | 0,6 s |
+
+- **Le texte tarde** : après 0,3 s de silence viennent, l'un après l'autre, Smart Turn (0,14 à 0,19 s), le vidage de la
+  transcription en direct (0,3 à 0,5 s) et la relecture (0,25 à 0,4 s par passe).
+- **La liaison « D'accord. »** part donc avant presque chaque réponse ; quand l'agent répond vite, sa voix attend derrière.
+- **La parole qui coupe** n'est reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas ; le volume baisse
+  dès 0,12 s.
+- **Mots courts** : la relecture se trompe parfois (« Oui. » lu « We », « Stop. » lu « Top. »).
+- **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en a fait une deux fois sur
+  trois (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
+  « Yeah. ».
+- **Fin de tour** : avec une hésitation de 0,4 à 1 s au milieu, la phrase est souvent conclue trop tôt, puis réunie par la
+  reprise (toutes l'ont été au banc), y compris sur un son de téléphone (silences à -90 dB).
+- **Mémoire** : 1,8 Go pour le service, 0,5 Go au plus pour Pocket TTS.
+
+### Ce qui n'est pas vérifié
+
+Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
+construite et le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
+délais sous une vraie limite de processeurs.
+
+À part, un projet du pod sert aussi un STT (faster-whisper) et un TTS (Kokoro) auto-hébergés avec un serveur MCP
+(`dire`, `ecouter`), sans passer par l'interface de l'Atelier ([`consignes/stt-tts-atelier.md`](consignes/stt-tts-atelier.md)).
 
 ---
 
