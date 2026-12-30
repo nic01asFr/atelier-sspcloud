@@ -11,6 +11,7 @@ import hashlib
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from mcp_gateway.atelier.push import (
     CATEGORIES,
@@ -122,6 +123,7 @@ def construire_le_routeur_push(
         choix = str(corps.get("decision") or "").strip().lower()
         if choix not in ("allow", "deny"):
             raise HTTPException(400, "decision must be allow or deny")
-        return trancher(request_id, choix == "allow")
+        # Elle attend que la réponse de l'écran soit réglée, ce qui peut durer : jamais sur la boucle du serveur.
+        return await run_in_threadpool(trancher, request_id, choix == "allow")
 
     return personne, notification

@@ -97,6 +97,23 @@ def test_en_plein_tour_le_nouveau_mode_est_envoye_au_cli(harnais: ClaudeHarness)
     assert "mode:plan" in _tour(harnais, "s2", "mode ?", "plan").text
 
 
+@pytest.mark.parametrize("en_vol", ["bypassPermissions", "plan", ""])
+def test_un_processus_change_en_vol_ne_ressert_pas_dans_son_mode_de_depart(harnais: ClaudeHarness, en_vol: str) -> None:
+    """Parti en `default`, changé en vol : au tour `default` d'après, il n'est plus ce que dit son empreinte."""
+    resultat: dict = {}
+    fil = threading.Thread(target=lambda: resultat.setdefault("r", _tour(harnais, "s3", "dors 1.5", "default")))
+    fil.start()
+    while not harnais.tour_en_cours("s3"):
+        time.sleep(0.02)
+    if en_vol:
+        assert harnais.changer_de_mode("s3", en_vol) == "envoye"
+    fil.join(10)
+    suivant = _tour(harnais, "s3", "mode ?", "default").text
+    assert "mode:default" in suivant
+    meme = suivant.split("pid:")[1].split()[0] == resultat["r"].text.split("pid:")[1].split()[0]
+    assert meme == (not en_vol), "sans changement, le processus gardé ressert"
+
+
 def test_changer_le_mode_d_une_conversation_le_transmet_au_harnais(reglages: AtelierSettings, cle_du_proprietaire: str) -> None:
     (reglages.projects_dir / "alpha").mkdir(parents=True)
     with TestClient(build_app(settings=reglages, use_fake=True), base_url="https://testserver") as client:

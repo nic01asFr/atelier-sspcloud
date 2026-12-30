@@ -165,9 +165,24 @@ class FileDesMessages:
         self._verrou = threading.Lock()
         self._files: dict[str, list[dict[str, Any]]] = {}
         self._noms: dict[str, str] = {}
+        # Le tour en cours est, ou a été, en mode libre ; ou bien une phrase dite y est entrée. Jamais les deux.
+        self._libres: set[str] = set()
+        self._dits: set[str] = set()
 
-    def deposer(self, session_id: str, texte: str, *, complet: str = "", autonome: bool = False) -> str:
-        """`complet` : ce que l'agent reçoit quand il diffère de ce qu'on montre (pièces jointes)."""
+    def deposer(
+        self,
+        session_id: str,
+        texte: str,
+        *,
+        complet: str = "",
+        autonome: bool = False,
+        options: dict[str, Any] | None = None,
+    ) -> str:
+        """`complet` : ce que l'agent reçoit quand il diffère de ce qu'on montre (pièces jointes).
+
+        `options` : comment jouer le tour que ce message ouvrirait. Avec `jamais_libre` (une phrase dite), il
+        n'entre pas non plus dans un tour en mode libre : il attend le sien.
+        """
         message = {
             # Un UUID entier : c'est sous ce nom que le CLI connaît le message.
             "id": str(uuid.uuid4()),
@@ -175,6 +190,7 @@ class FileDesMessages:
             "depose_le": datetime.now(timezone.utc).isoformat(),
             "complet": complet or texte,
             "autonome": autonome,
+            "options": options or {},
             "transmis": False,
         }
         with self._verrou:
@@ -210,10 +226,45 @@ class FileDesMessages:
     def a_transmettre(self, session_id: str) -> list[dict[str, Any]]:
         """Les messages que le CLI n'a pas encore reçus, marqués transmis du même geste."""
         with self._verrou:
-            neufs = [m for m in self._files.get(session_id) or [] if not m["transmis"]]
+            neufs = [m for m in self._a_lire(session_id) if not m["transmis"]]
             for m in neufs:
                 m["transmis"] = True
+                if m["options"].get("jamais_libre"):
+                    self._dits.add(session_id)
             return [dict(m) for m in neufs]
+
+    def _a_lire(self, session_id: str) -> list[dict[str, Any]]:
+        """Sous le verrou : la file, moins ce qui n'entre pas dans un tour libre."""
+        libre = session_id in self._libres
+        return [m for m in self._files.get(session_id) or [] if not (libre and m["options"].get("jamais_libre"))]
+
+    def reste_a_lire(self, session_id: str) -> bool:
+        """Un message attend-il que ce tour le lise ?"""
+        with self._verrou:
+            return bool(self._a_lire(session_id))
+
+    def ouvrir_le_tour(self, session_id: str, *, libre: bool, dit: bool) -> None:
+        with self._verrou:
+            for ensemble, oui in ((self._libres, libre), (self._dits, dit)):
+                (ensemble.add if oui else ensemble.discard)(session_id)
+
+    def dit(self, session_id: str) -> bool:
+        """Une phrase dite a-t-elle ouvert le tour en cours, ou y est-elle entrée ?"""
+        with self._verrou:
+            return session_id in self._dits
+
+    def passer_en(self, session_id: str, mode: str) -> str:
+        """Le mode du tour en cours change : rend celui à lui donner.
+
+        Un tour où la voix est entrée ne devient pas libre. Et un tour qui l'a été ne prend plus de phrase dite,
+        même repassé dans un autre mode : on ne sait pas quand le CLI l'applique.
+        """
+        with self._verrou:
+            if mode == BYPASS and session_id in self._dits:
+                return "default"
+            if mode == BYPASS:
+                self._libres.add(session_id)
+            return mode
 
     def reprendre_les_transmis(self, session_id: str) -> None:
         """Le CLI s'est éteint sans les prendre : ils sont de nouveau à transmettre."""
@@ -286,6 +337,10 @@ class Harness(ABC):
     def annuler_un_message(self, session_id: str, message_id: str) -> bool:
         """Retire un message que l'agent n'a pas encore lu. Faux s'il est trop tard."""
         return self.messages.annuler(session_id, message_id)
+
+    def reveiller(self, session_id: str, **configuration: Any) -> bool:
+        """Tient l'agent prêt pour son prochain message. Faux : il travaille, ou n'a pas pu l'être."""
+        return False
 
     def changer_de_mode(self, session_id: str, mode: str) -> str:
         """Le mode de la conversation a changé : que son processus ne garde pas l'ancien.
@@ -451,6 +506,7 @@ class FakeHarness(Harness):
 # d'écrire là où `acceptEdits` écrit : il devient `default`, qui n'accorde rien
 # de plus. `dontAsk` refuse tout : il n'est pas proposé.
 from mcp_gateway.atelier.modes_permission import (  # noqa: E402
+    BYPASS,
     MODE_DU_SERVICE as MODE_PERMISSION_DEFAUT,
     MODES as MODES_PERMISSION,
     normaliser as _normaliser_le_mode,
@@ -777,6 +833,8 @@ class ClaudeHarness(Harness):
         # Un résumé de la conversation (`/compact`) se joue sans garde-fou et sans
         # outils : aucun message de la personne ne s'y glisse, il attend le vrai tour.
         self._seuls: set[str] = set()
+        # Un départ à la fois par conversation : un réveil et un tour n'en lancent pas chacun un.
+        self._departs: dict[str, threading.Lock] = {}
         self._verrou = threading.Lock()
         self._veilleur: threading.Thread | None = None
         self._menage: threading.Thread | None = None
@@ -845,6 +903,8 @@ class ClaudeHarness(Harness):
         env.pop("ATELIER_GITHUB_TOKEN", None)
         # Un agent partage par les commandes `atelier_diffusion_*`, qui attendent l'accord de la personne ; pas avec ce jeton.
         env.pop("ATELIER_DIFFUSION_JETON", None)
+        # Celui du service voix : l'Atelier seul l'appelle, pour la personne.
+        env.pop("ATELIER_VOIX_JETON", None)
         try:
             from mcp_gateway.atelier import git_repos
 
@@ -1193,28 +1253,24 @@ class ClaudeHarness(Harness):
                 for ensemble in (self._en_demarrage, self._arretes_au_depart, self._interrompus, self._seuls):
                     ensemble.discard(session_id)
 
-    def _jouer_le_tour(
+    def _le_processus(
         self,
         session_id: str,
-        message: str,
         *,
         cwd: Path,
         model: str | None,
         resume: bool,
-        transcript_path: Path,
         log_path: Path,
-        timeout_s: int,
         claude_session_id: str | None = None,
         mcp_config_path: Path | None = None,
         permission_mode: str = "",
         effort: str = "",
-        peut_attendre: bool = False,
         agent_name: str = "",
-        poids_initial: int = 0,
-        on_event: Callable[[AtelierEvent], None] | None = None,
         regles_imposees: dict[str, list[str]] | None = None,
         env_en_plus: dict[str, str] | None = None,
-    ) -> TurnResult:
+        quoi: str = "turn",
+    ) -> ProcessusVivant:
+        """Le processus gardé s'il convient encore, sinon un neuf. À appeler avec le verrou de `_depart`."""
         claude = self._resolve_claude_bin()
         cli_id = (claude_session_id or session_id).strip()
 
@@ -1256,7 +1312,6 @@ class ClaudeHarness(Harness):
         # du dossier, que Claude Code lit de lui-même (project_context).
 
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        transcript_path.parent.mkdir(parents=True, exist_ok=True)
         cwd.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -1271,7 +1326,7 @@ class ClaudeHarness(Harness):
         stamp = datetime.now(timezone.utc).isoformat()
         with log_path.open("a", encoding="utf-8") as lf:
             lf.write(
-                f"\n--- turn {stamp} resume={resume} cli_id={cli_id} atelier_id={session_id} "
+                f"\n--- {quoi} {stamp} resume={resume} cli_id={cli_id} atelier_id={session_id} "
                 f"mcp={mcp_config_path or 'bridge'} ---\n"
             )
             # Quatre mots ne disaient rien de ce qui compte pour comprendre
@@ -1322,6 +1377,48 @@ class ClaudeHarness(Harness):
             with log_path.open("a", encoding="utf-8") as lf:
                 lf.write("processus repris (pid %s)" % vivant.proc.pid + chr(10))
             vivant.purger_la_sortie()
+        return vivant
+
+    def _jouer_le_tour(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        cwd: Path,
+        model: str | None,
+        resume: bool,
+        transcript_path: Path,
+        log_path: Path,
+        timeout_s: int,
+        claude_session_id: str | None = None,
+        mcp_config_path: Path | None = None,
+        permission_mode: str = "",
+        effort: str = "",
+        peut_attendre: bool = False,
+        agent_name: str = "",
+        poids_initial: int = 0,
+        on_event: Callable[[AtelierEvent], None] | None = None,
+        regles_imposees: dict[str, list[str]] | None = None,
+        env_en_plus: dict[str, str] | None = None,
+    ) -> TurnResult:
+        cli_id = (claude_session_id or session_id).strip()
+        stamp = datetime.now(timezone.utc).isoformat()
+        transcript_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._depart(session_id):
+            vivant = self._le_processus(
+                session_id,
+                cwd=cwd,
+                model=model,
+                resume=resume,
+                log_path=log_path,
+                claude_session_id=claude_session_id,
+                mcp_config_path=mcp_config_path,
+                permission_mode=permission_mode,
+                effort=effort,
+                agent_name=agent_name,
+                regles_imposees=regles_imposees,
+                env_en_plus=env_en_plus,
+            )
         proc = vivant.proc
         self._procs[session_id] = proc
         with self._verrou:
@@ -1486,7 +1583,7 @@ class ClaudeHarness(Harness):
                             with self._verrou:
                                 interrompu = session_id in self._interrompus
                                 self._interrompus.discard(session_id)
-                                encore = session_id not in self._seuls and bool(self.messages.en_attente(session_id))
+                                encore = session_id not in self._seuls and self.messages.reste_a_lire(session_id)
                                 if not encore:
                                     self._en_tour.discard(session_id)
                                     vivant.dernier_usage = time.monotonic()
@@ -1700,6 +1797,35 @@ class ClaudeHarness(Harness):
 
     # -- les processus gardés ---------------------------------------------
 
+    def _depart(self, session_id: str) -> threading.Lock:
+        with self._verrou:
+            return self._departs.setdefault(session_id, threading.Lock())
+
+    def reveiller(self, session_id: str, **configuration: Any) -> bool:
+        """Démarre le processus du prochain tour sans rien lui dire : il se prépare pendant que la personne parle.
+
+        `configuration` : celle de ce tour, telle que `_le_processus` la reçoit ; autrement il en relancerait un.
+        Faux, et rien ne bouge, si un tour travaille ici ou si des tours tiennent toutes les places.
+        """
+        if not self.settings.cli_processus_vivant:
+            return False
+        with self._depart(session_id):
+            with self._verrou:
+                au_travail = self._en_tour | self._en_demarrage
+                connu = session_id in self._vivants
+            complet = len(au_travail) >= max(1, int(self.settings.cli_processus_max))
+            if session_id in au_travail or (complet and not connu):
+                return False
+            if not connu:
+                self._nettoyer_les_processus(a_venir=1)
+            try:
+                self._le_processus(session_id, quoi="réveil", **configuration).dernier_usage = time.monotonic()
+            except OSError as exc:
+                log.warning("réveil de %s impossible : %s", session_id[:8], type(exc).__name__)
+                return False
+        self._assurer_le_veilleur()
+        return True
+
     @staticmethod
     def _empreinte(
         cwd: Path,
@@ -1754,14 +1880,17 @@ class ClaudeHarness(Harness):
         self._eteindre(session_id, de_force=vivant.proc.poll() is None)
         return None
 
-    def _eteindre(self, session_id: str, *, de_force: bool = False) -> None:
+    def _eteindre(self, session_id: str, *, de_force: bool = False, au_repos: bool = False) -> None:
         """Referme un processus gardé : l'entrée d'abord, la force ensuite.
 
         Fermer l'entrée suffit d'ordinaire — le CLI sort quand il n'a plus
         rien à lire. `de_force` est pour ce qui ne doit pas attendre : une
-        interruption, un tour abandonné.
+        interruption, un tour abandonné. `au_repos` : sauf si un tour vient de
+        le reprendre.
         """
         with self._verrou:
+            if au_repos and session_id in self._en_tour | self._en_demarrage:
+                return
             vivant = self._vivants.pop(session_id, None)
         self._procs.pop(session_id, None)
         if vivant is None:
@@ -1782,11 +1911,11 @@ class ClaudeHarness(Harness):
                 proc.wait(timeout=5)
         vivant.attendre_les_erreurs()
 
-    def _nettoyer_les_processus(self) -> None:
+    def _nettoyer_les_processus(self, a_venir: int = 0) -> None:
         """Éteint ce qui a trop attendu, ce qui est mort, et ce qui dépasse le plafond.
 
         Jamais un processus dont un tour travaille. Le plafond retire les moins
-        récents d'abord.
+        récents d'abord ; `a_venir` : les places à laisser libres.
         """
         maintenant = time.monotonic()
         with self._verrou:
@@ -1802,16 +1931,16 @@ class ClaudeHarness(Harness):
             or v.proc.poll() is not None
         ]
         for sid in trop_vieux:
-            self._eteindre(sid)
+            self._eteindre(sid, au_repos=True)
         restants = sorted(
             ((sid, v) for sid, v in garés if sid not in trop_vieux),
             key=lambda item: item[1].dernier_usage,
         )
         with self._verrou:
             total = len(self._vivants)
-        excedent = total - max(1, int(self.settings.cli_processus_max))
+        excedent = total + a_venir - max(1, int(self.settings.cli_processus_max))
         for sid, _ in restants[: max(0, excedent)]:
-            self._eteindre(sid)
+            self._eteindre(sid, au_repos=True)
 
     def _veiller(self) -> None:
         """Nettoie maintenant, et s'assure qu'un fil repassera.
@@ -1877,27 +2006,31 @@ class ClaudeHarness(Harness):
         - En plein tour : on lui envoie `set_permission_mode`, que le CLI
           accepte sur son entrée stream-json (relevé dans le binaire 2.1.282 :
           `control_request` de sous-type `set_permission_mode`, `{mode}`). Son
-          empreinte garde l'ancien mode : au tour suivant, il repart de toute
-          façon, que le CLI ait appliqué le changement ou non.
+          empreinte ne dit plus son mode : elle ne vaut plus, et le tour
+          suivant repart d'un processus neuf, que le CLI ait appliqué le
+          changement ou non.
         """
         with self._verrou:
             vivant = self._vivants.get(session_id)
             en_tour = session_id in self._en_tour
+            if vivant is not None and en_tour:
+                vivant.empreinte = ""  # avant l'envoi : le tour suivant peut partir entre les deux
         if vivant is None or vivant.proc.poll() is not None:
             return "aucun"
         if not en_tour:
             self._eteindre(session_id)
             return "eteint"
+        mode = self.messages.passer_en(session_id, mode_permission_valide(mode))
         demande = {
             "type": "control_request",
             "request_id": f"atelier-mode-{uuid.uuid4().hex[:12]}",
-            "request": {"subtype": "set_permission_mode", "mode": mode_permission_valide(mode)},
+            "request": {"subtype": "set_permission_mode", "mode": mode},
         }
         if not ecrire_a_l_entree(vivant.proc, demande):
             return "aucun"
         try:
             with vivant.log_path.open("a", encoding="utf-8") as lf:
-                lf.write(f"mode changé en cours de tour : {mode_permission_valide(mode)}" + chr(10))
+                lf.write(f"mode changé en cours de tour : {mode}" + chr(10))
         except OSError:
             pass
         return "envoye"

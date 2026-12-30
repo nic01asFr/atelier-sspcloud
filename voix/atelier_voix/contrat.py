@@ -9,6 +9,11 @@ Du client : « ouvrir » (`mode`, `canal`, `cadence_sortie`), « couper », « f
 Du service : « etat » (`etat` parmi ETATS), « texte » (`qui` parmi QUI, `texte`, `definitif`), « etape » (`texte`),
 « baisser » (`actif`), « accord_attendu » (`outil`, `objet`), « vider » (`generation`), « erreur » (`code`, `phrase`).
 
+« accord_attendu » vaut jusqu'à l'état « reflechit » ; une demande endormie est donc redite juste après lui.
+
+En dictée, « fin_de_parole » reçoit toujours sa réponse, une fois tout le texte parti : un « texte » de `qui` « vous »,
+vide et définitif. Il ne remplace rien et n'efface rien.
+
 Le son sorti est à la cadence demandée, en trames de 40 ms au plus, coupées entre deux échantillons : un envoi plus
 long est partagé en trames égales, donc de 20 ms au moins ; un reste plus court part tel quel. Chacune est précédée de
 4 octets : la génération, petit-boutiste. Le client jette une trame d'une génération passée.

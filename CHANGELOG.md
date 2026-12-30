@@ -13,12 +13,22 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 
 ## Version 0.3.0 : publication (non publiée)
 
-- **Voix, en préparation (rien n'est en service)** : un service à part (dossier `voix/`, chart `voix`, image `atelier-voix`)
-  écoute, transcrit et parle en français sans carte graphique, et relaie la conversation à un agent. L'Atelier n'a pas encore
-  de bouton pour s'en servir, et aucun son n'est conservé. Un « oui » dit n'est pas pris pour la réponse à une question que la
-  voix n'a pas lue, et une écoute ou une voix en panne se disent au lieu de laisser parler dans le vide. *Mesuré sur un pod
-  avec un faux agent et une voix de synthèse : le texte arrive 0,7 à 1,3 s après la fin de la phrase, pour 0,6 s visé. Pas
-  essayé avec une vraie voix, un navigateur, un téléphone, l'image construite ni le chart installé.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
+- **Parler à un Assistant** : quand le service voix est installé, un bouton « Parler » apparaît à côté d'« Envoyer ». Une bande
+  prend la place de la zone de saisie, dit si la voix écoute, réfléchit ou parle, et permet de couper le micro, de la faire
+  taire, d'arrêter le travail ou de terminer. La réponse s'écrit dans la conversation, et un accord se donne toujours à l'écran.
+  Un travail demandé à la voix ne tourne jamais en mode libre. Dans une conversation de code, le bouton mène à l'Assistant du
+  projet. *Essayé dans Chrome avec un micro et des moteurs factices ; pas encore avec une vraie voix ni un téléphone.*
+- **Dicter un message** : un bouton « Dicter », dans toute conversation. Ce que vous dites s'écrit dans la zone de saisie ; vous
+  relisez, corrigez même pendant la dictée, et envoyez vous-même. *Mêmes limites d'essai que « Parler ».*
+- **Le service voix** s'installe à part (dossier `voix/`, chart `voix`, image `atelier-voix`). Il écoute, transcrit et parle en
+  français sans carte graphique ; aucun son n'est conservé. Il ne parle qu'à l'Atelier, avec un accès limité à la conversation
+  ouverte, qui tombe à la fin de l'échange. L'agent est réveillé dès que le micro s'ouvre, et Réglages › Voix dit l'état du
+  service. *Mesuré sur un pod avec un faux agent et une voix de synthèse : le texte arrive 0,7 à 1,3 s après la fin de la
+  phrase, pour 0,6 s visé ; le gain du réveil n'est pas mesuré.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
+- **Deux réponses à la même demande endormie n'en font plus qu'une** : répondre à l'écran et depuis une notification au même
+  moment relançait l'agent deux fois. La première compte, la seconde lit que la demande est déjà réglée. Une
+  autorisation affichée dans le fil se ferme aussi sur vos autres écrans ouverts ; une question, ou une demande retirée, y
+  reste jusqu'à ce que le fil soit relu. *Essayé en faisant se croiser les deux réponses, avec un faux agent.*
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais

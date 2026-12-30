@@ -73,6 +73,7 @@ from mcp_gateway.atelier.ui_settings import (
     resolve_vscode_url,
     save_ui_settings,
 )
+from mcp_gateway.atelier.voix_routes import enregistrer_la_voix
 from mcp_gateway.atelier.vscode_bridge import (
     COOKIE_ANCIEN,
     COOKIE_NAME,
@@ -88,6 +89,7 @@ from mcp_gateway.atelier.sessions import enregistrer_les_routes_des_processus
 from mcp_gateway.atelier.automates import enregistrer_les_automates
 from mcp_gateway.atelier.accords import enregistrer_les_accords
 from mcp_gateway.atelier.assistant import enregistrer_l_assistant
+from mcp_gateway.atelier.acces_routes import enregistrer_l_acces
 from mcp_gateway.atelier.ligne_routes import enregistrer_la_ligne
 from mcp_gateway.atelier.vscode_handoff import (
     ecrire_mode_machine,
@@ -950,6 +952,7 @@ def build_app(
             except asyncio.CancelledError:
                 pass
         await service_apps.superviseur.fermer()
+        await app.state.voix.fermer()
         etat_apps = getattr(getattr(app.state.app_apps, "interne", None), "state", None)
         if etat_apps is not None:
             await etat_apps.fermer_clients()
@@ -1355,6 +1358,7 @@ def build_app(
         neuve = auth.faire_tourner()
         app.state.owner_key = neuve
         service_apps.passage.fermer_tout()
+        app.state.acces_conversation.fermer_tout()
         _effacer_cookies(response)
         log.warning(
             "clé propriétaire renouvelée — sessions de navigation fermées, "
@@ -2409,12 +2413,13 @@ def build_app(
             messages_humains.reprendre(session_id)
         return rec.to_dict()
 
-    def relancer_apres_la_decision(session_id: str, message: str) -> bool:
+    def relancer_apres_la_decision(session_id: str, message: str, *, jamais_libre: bool = False) -> bool:
         """Relance le travail d'une conversation qui dormait en attendant la personne.
 
         Le tour part dans un fil, comme celui d'un envoi : ses événements
         rejoignent le flux en direct de la conversation, que l'écran écoute
         déjà. Il peut attendre une autre question — qui s'endormira à son tour.
+        `jamais_libre` : la demande venait d'un travail demandé à la voix.
         """
 
         diffusion.publier(
@@ -2448,6 +2453,7 @@ def build_app(
                     peut_attendre=True,
                     # Le message est de l'Atelier : l'agent reprend ce qu'il faisait.
                     autonome=True,
+                    jamais_libre=jamais_libre,
                 )
             except Exception:  # noqa: BLE001 — l'erreur est déjà dite dans le flux
                 log.exception("reprise de %s", session_id[:8])
@@ -2476,12 +2482,19 @@ def build_app(
         ]
         return {"vives": vives, "orphelines": orphelines}
 
+    # L'écran et la notification peuvent répondre ensemble : la seconde réponse attend la première, et la trouve réglée.
+    une_decision_a_la_fois = threading.Lock()
+
     def appliquer_la_decision(request_id: str, body: DecisionBody) -> dict[str, Any]:
         """Rend la réponse au tour qui l'attend — ou, s'il dort, le relance.
 
         Partagée par la route de l'interface et par celle de la notification :
         deux portes, une seule façon de trancher.
         """
+        with une_decision_a_la_fois:
+            return _appliquer_la_decision(request_id, body)
+
+    def _appliquer_la_decision(request_id: str, body: DecisionBody) -> dict[str, Any]:
         choix = (body.decision or "").strip().lower()
         if choix not in ("allow", "deny"):
             raise HTTPException(400, "decision must be allow or deny")
@@ -2529,7 +2542,14 @@ def build_app(
         repris = harness.decisions.repondre(request_id, reponse) if vivante else False
         relance = False
         if not repris:
+            if harness.decisions.demande_tracee(request_id) is None:  # réglée depuis qu'on l'a lue
+                raise HTTPException(404, "unknown decision")
+            dite = store.demande_dite(demande.session_id, request_id)  # avant de la clore : la marque part avec elle
             harness.decisions.clore(request_id, issue="accordee" if choix == "allow" else "refusee")
+            store.suivre_les_demandes_dites(demande.session_id)
+            store.dire_la_demande_reglee(
+                demande, choix, str(reponse.get("message") or "") if demande.genre == "question" else ""
+            )
             # Plus personne n'attendait : le tour s'était endormi (veille) ou le
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation
@@ -2547,6 +2567,7 @@ def build_app(
                     message_de_reprise(
                         demande, choix, motif=body.motif or "", reponses=body.reponses
                     ),
+                    jamais_libre=dite,
                 )
         # Les autres appareils : la notification de cette question se referme.
         notifieur.decision_prise(request_id, choix == "allow")
@@ -3734,6 +3755,8 @@ def build_app(
     enregistrer_les_accords(app)
     enregistrer_l_assistant(app)
     enregistrer_la_ligne(app)
+    enregistrer_l_acces(app)
+    enregistrer_la_voix(app)
 
     # La porte MCP de l'Atelier : ce que l'interface sait faire devient
     # appelable par un agent (voir mcp_endpoint).

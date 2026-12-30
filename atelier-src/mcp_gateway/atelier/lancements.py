@@ -1275,9 +1275,7 @@ class Lanceur:
         if etait_en_attente:
             # Plus de tour pour jouer la fin : on la joue ici, et la question
             # qui le faisait dormir n'a plus d'objet.
-            decisions = getattr(getattr(self.store, "harness", None), "decisions", None)
-            if decisions is not None:
-                decisions.oublier_les_questions(lancement.conversation)
+            self.store.oublier_les_demandes(lancement.conversation)
             if lancement.branche and lancement.copie:
                 try:
                     self._conclure(lancement)

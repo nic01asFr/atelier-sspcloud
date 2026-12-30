@@ -1125,9 +1125,24 @@ profil (le plus récemment modifié).
 
 ## 15. Voix
 
-**Rien n'est en service.** Le service voix est écrit (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`),
-mais l'Atelier n'a encore ni bouton ni accès pour s'en servir, le chart n'est installé nulle part et l'image n'a jamais été
-construite. Le reste de cette section dit ce que fait le service et ce qui en a été mesuré.
+« Parler » et « Dicter » demandent le service voix (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`), qui
+s'installe à part ; sans lui, les boutons n'apparaissent pas. Cette section dit ce que voit la personne, ce que fait le service,
+comment l'Atelier le relaie, ce qu'il peut y faire et ce qui en a été mesuré.
+
+### À l'écran
+
+« Parler » n'apparaît que si le service est installé (`GET /v1/voix/etat`). On ne parle qu'à un Assistant : ailleurs, le bouton
+mène à celui du projet, ou à l'Assistant général, et le micro attend le clic suivant. Le brouillon reste intact sous la bande.
+Échap fait taire la voix sans quitter ; « Arrêter le travail » la fait taire aussi, et reste visible tant que l'agent travaille.
+Micro coupé, tenir la barre d'espace ou le bouton du micro permet de parler le temps de l'appui. Quitter la conversation, la
+page ou la session ferme le micro. Une ligne coupée se reprend trois fois (1, 2 et 4 s), puis la conversation continue par écrit.
+
+« Dicter » écrit dans la zone de saisie, dans toute conversation et avant qu'elle existe ; il n'en crée aucune. Le texte provisoire
+est souligné. Taper, effacer ou déplacer le curseur gagne toujours : la suite s'écrit au curseur, une seconde après la dernière
+frappe ; la ponctuation qui la séparait du texte déjà écrit peut manquer. Ctrl+Z retire une phrase d'un coup, si le curseur était
+dans le champ. Rien ne part seul, même si l'on dit « envoie » : « Envoyer » et Entrée coupent le micro, laissent la phrase finir
+de s'écrire (deux secondes au plus), puis envoient le texte affiché. « Arrêter la dictée » et Échap attendent de même, sans
+envoyer ; Échap annule un envoi qui attend. « Parler » et « Dicter » s'excluent. Si la ligne se coupe, le texte dicté reste.
 
 ### Ce qu'il fait
 
@@ -1141,12 +1156,73 @@ la durée, le nombre de prises de parole et les délais. L'accord reste à l'éc
 message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
 message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ».
 
+### De la page au service
+
+La page ne parle qu'à l'Atelier, qui relaie sans lire ni garder (`voix_routes.py`, `voix.py`). Elle ne voit ni l'adresse du
+service, ni son jeton, ni l'accès à la conversation.
+
+| Route | Effet |
+|---|---|
+| `GET /v1/voix/etat` | `installee`, `joignable`, `occupee` ; répond en moins de deux secondes ; un bon état sert cinq secondes, un mauvais est relu à chaque demande |
+| `POST /v1/voix/preparer` | réveille l'agent de la conversation pendant que le micro s'ouvre ; `reveille` est vrai s'il est prêt, même s'il l'était déjà, faux s'il travaille ou n'a pas pu démarrer |
+| `WS /v1/voix/conversation/{id}` | un échange avec un Assistant, contrat `voix/1` |
+| `WS /v1/voix/dictee` | une dictée ; le service ne reçoit alors aucun accès |
+
+**On ne parle qu'à un Assistant** (celui de l'Atelier ou d'un projet), jamais dans une conversation rangée ni dans celle d'un
+agent lancé. La dictée, elle, sert partout.
+
+**Un seul échange à la fois.** En ouvrir un second ferme le premier, dans un autre onglet comme après une page disparue ;
+l'Atelier attend que le service ait rendu sa place, et le second passe du premier coup. Remplacé pendant qu'il attend, un
+échange l'apprend aussitôt. L'accès à la conversation tombe à la
+fin de l'échange, quelle qu'en soit la cause.
+
+| Fermeture | Sens |
+|---|---|
+| 4401 | session finie |
+| 4403 | page étrangère, ou conversation à qui on ne parle pas ; un message `erreur` dit alors pourquoi |
+| 4409 | remplacé par un échange plus récent |
+| 1011 | service non installé, injoignable, ou qui refuse le jeton (le journal dit pourquoi) ; ou ligne rompue entre l'Atelier et lui |
+
+**Le réveil** démarre le processus de l'agent sans lui écrire, avec exactement les réglages qu'aura le tour dit (hors du mode
+libre) : la première phrase le trouve prêt. Il ne touche jamais un agent qui travaille, ne prend la place de personne quand
+toutes sont prises, et un processus réveillé pour rien s'éteint comme les autres. À froid, 5,5 s et 11 s d'écart ont été
+mesurées sur deux conversations ; le gain exact du réveil n'est pas mesuré.
+
+**Réglages › Voix** dit l'état du service, et quoi faire quand il manque ou ne répond pas.
+
+### Ce qu'il peut faire dans l'Atelier
+
+L'Atelier lui remet, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus,
+gardé en mémoire sous forme d'empreinte, perdu au redémarrage. Il ouvre trois routes et rien d'autre ; ni la clé du
+propriétaire, ni le cookie de l'interface, ni l'accès du téléphone n'ouvrent ces trois-là.
+
+| Route | Effet |
+|---|---|
+| `POST /v1/acces/message` | écrit à l'agent, avec une note que lui seul lit ; 20 messages par minute au plus |
+| `GET /v1/acces/live` | suit la conversation en direct ; l'ouverture redonne la demande et les messages qui attendent |
+| `POST /v1/acces/interrompre` | arrête la réponse en cours |
+
+Un accès fermé ou périmé reçoit 401, une conversation rangée ou supprimée 410, et le flux ouvert se termine en une ou deux
+secondes. Renouveler la clé du propriétaire ferme tous les accès.
+
+**Une phrase dite n'est pas la personne** : elle ne confirme rien et ne répond pas à une demande d'accord, qui reste posée à
+l'écran, même endormie. Couper à la voix arrête la réponse, mais ne retire pas un « oui » donné à l'écran.
+
+**Un travail demandé à la voix ne tourne jamais en mode libre.** Dans une conversation en mode libre, la phrase ouvre un tour
+en mode `default`. Dite pendant un tour libre lancé à l'écran, elle attend sa fin puis ouvre le sien ; dans un tour qui n'est
+pas libre, elle est lue en route. Choisir le mode libre pendant un tour où la voix est entrée ne vaut qu'au tour suivant.
+Accorder à l'écran une demande née d'un tel tour le relance hors du mode libre, même après un redémarrage.
+
+La note n'apparaît ni dans le fil, ni dans le titre, ni dans les journaux ; elle est dans l'enregistrement que le CLI fait de
+la conversation, donc visible dans VS Code.
+
 ### Installer
 
 Le chart `voix` n'est pas publié (`release.yml` n'empaquette que `atelier` et `diffusion`) : il s'installe depuis
 le dépôt. Il demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
 `atelier-voix-acces` (adresse interne et jeton, pour l'Atelier), un volume de 5 Gio pour les modèles et un pod de 2 à
-6 processeurs, sans droit dans le cluster ni adresse publique. Seuls les pods de l'Atelier le joignent ; il ne sort que vers
+6 processeurs, sans droit dans le cluster ni adresse publique. L'Atelier lit ce Secret à son démarrage : les commandes sont
+dans [`installer.md`](installer.md). Seuls les pods de l'Atelier le joignent ; il ne sort que vers
 les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`, qui ne peut pas être vide). Au premier démarrage il télécharge 1,6 Go de modèles à des
 révisions fixes, puis vérifie leur taille et leur empreinte à chaque démarrage. Si le programme de la voix rate deux
 démarrages de suite, ou deux synthèses de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même
@@ -1204,8 +1280,9 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 
 ### Ce qui n'est pas vérifié
 
-Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
-construite et le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
+Le relais et le réveil ne sont essayés que sur un poste, avec le vrai serveur du service, une séance de carton et un faux
+CLI ; l'écran, dans Chrome seulement, avec un micro factice. Restent : un vrai CLI démarré sans message ; une vraie voix, un vrai
+micro, l'écho d'un haut-parleur ; un téléphone, Safari, Firefox, un lecteur d'écran ; un vrai agent ; le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
 délais sous une vraie limite de processeurs. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
 moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.
 
@@ -1285,7 +1362,6 @@ dans « À valider ».
 | Vérification des créations par le navigateur, par les gardiens | `vision/synthese.md` §2 | pas fait |
 | Vue de la carte, tableaux de bord système | `architecture-transverse.md` §5.3 | pas fait (la carte n'est lue que par l'Assistant) |
 | Coût par acteur au relais LLM | T18 | pas fait |
-| Voix dans l'interface | A-8 | pas fait (§15) |
 | Capacités courtes par conversation (fermer l'accès complet par la clé du propriétaire) | `vision/profils-acces.md` | pas fait |
 
 ---

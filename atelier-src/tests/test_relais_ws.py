@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import sys
 import threading
 import time
@@ -23,7 +24,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.routing import WebSocketRoute
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from mcp_gateway.atelier.relais_ws import relayer
 
@@ -217,3 +218,140 @@ def test_connexion_rendue_si_amont_injoignable() -> None:
                 pass
     assert exc.value.code == 1011
     assert etat == {"ouvertes": 0, "entrees": 1}
+
+
+# --- arrêt demandé, client déjà accepté, fermetures bornées -------------------------
+
+
+def test_un_arret_demande_ferme_les_deux_cotes_avec_son_code(amont: FauxService) -> None:
+    arrets: list[asyncio.Future[int]] = []
+
+    async def point(websocket: WebSocket) -> None:
+        arrets.append(asyncio.get_running_loop().create_future())
+        await relayer(websocket, f"ws://127.0.0.1:{amont.port}/", arret=arrets[0])
+
+    with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+        with c.websocket_connect("/ws") as ws:
+            ws.send_text("x")
+            assert ws.receive_text() == "x"
+            arrets[0].get_loop().call_soon_threadsafe(arrets[0].set_result, 4409)
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+    assert exc.value.code == 4409
+    assert amont.vu.ferme.wait(2.0) and amont.vu.fermetures == [4409]
+
+
+def test_un_arret_n_attend_pas_un_amont_muet() -> None:
+    async def point(websocket: WebSocket) -> None:
+        await websocket.accept()
+        arret = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_later(0.2, arret.set_result, 4409)
+        await relayer(websocket, f"ws://127.0.0.1:{prise.getsockname()[1]}/", arret=arret)
+
+    with socket.socket() as prise:
+        prise.bind(("127.0.0.1", 0))
+        prise.listen()  # accepte, ne répond jamais
+        debut = time.monotonic()
+        with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+            with c.websocket_connect("/ws") as ws:
+                with pytest.raises(WebSocketDisconnect) as exc:
+                    ws.receive_text()
+        assert exc.value.code == 4409 and time.monotonic() - debut < 5
+
+
+@pytest.mark.parametrize("page", ["muette", "partie"])
+def test_un_amont_injoignable_ne_retient_ni_ne_fait_tomber_le_relais(page: str) -> None:
+    class Client:
+        application_state = WebSocketState.CONNECTED
+        headers: dict[str, str] = {}
+        codes: list[int] = []
+
+        async def close(self, code: int, reason: str = "") -> None:
+            self.codes.append(code)
+            if page == "partie":
+                raise RuntimeError("déjà fermée")
+            await asyncio.Event().wait()
+
+    async def essai() -> None:
+        async with asyncio.timeout(8):
+            await relayer(Client(), "ws://127.0.0.1:1/", fermeture_s=0.2)  # type: ignore[arg-type]
+
+    asyncio.run(essai())
+    assert Client.codes == [1011]
+
+
+def test_un_client_deja_accepte_lit_le_refus() -> None:
+    """Refusé avant, un navigateur ne lit que 1006 : il ne sait pas pourquoi."""
+
+    async def point(websocket: WebSocket) -> None:
+        await websocket.accept()
+        await relayer(websocket, "ws://127.0.0.1:1/")
+
+    with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+        with c.websocket_connect("/ws") as ws:
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+    assert exc.value.code == 1011
+
+
+def test_un_amont_qui_ne_rend_pas_la_fermeture_ne_retient_pas_le_relais() -> None:
+    class AmontSourd(FauxService):
+        async def _ws(self, ws: Any) -> None:
+            self.vu.connexions.append(ws)
+            ws.transport.pause_reading()
+            await ws.send("là")
+            await asyncio.sleep(6)
+            ws.transport.abort()
+
+    finis: list[float] = []
+
+    async def point(websocket: WebSocket) -> None:
+        arret = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_later(0.3, arret.set_result, 1000)
+        debut = time.monotonic()
+        await relayer(websocket, f"ws://127.0.0.1:{sourd.port}/", arret=arret, fermeture_s=0.5)
+        finis.append(time.monotonic() - debut)
+
+    with AmontSourd(sous_protocoles=()) as sourd:
+        with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+            with c.websocket_connect("/ws") as ws:
+                assert ws.receive_text() == "là"
+                with pytest.raises(WebSocketDisconnect):
+                    ws.receive_text()
+    assert finis and finis[0] < 4
+
+
+# --- ligne amont rompue sans trame de fermeture --------------------------------------
+
+
+class AmontRompu(FauxService):
+    """Ferme avec le code qu'on lui écrit ; sur « rompre », la connexion tombe sans un mot."""
+
+    async def _ws(self, ws: Any) -> None:
+        self.vu.connexions.append(ws)
+        with contextlib.suppress(Exception):
+            async for message in ws:
+                if message == "rompre":
+                    ws.transport.abort()
+                else:
+                    await ws.close(int(message))
+
+
+@pytest.mark.parametrize(
+    ("options", "ordre", "attendu"),
+    [
+        ({}, "rompre", 1000),  # /vscode et les applications : comme avant
+        ({"code_rompu": 1011}, "rompre", 1011),
+        ({"code_rompu": 1011}, "1000", 1000),
+        ({"code_rompu": 1011}, "4409", 4409),
+    ],
+    ids=["défaut", "rompue", "fermeture normale", "fermeture codée"],
+)
+def test_une_ligne_amont_rompue_se_dit_a_qui_le_demande(options: dict[str, int], ordre: str, attendu: int) -> None:
+    with AmontRompu(sous_protocoles=()) as amont:
+        with TestClient(_app(f"ws://127.0.0.1:{amont.port}/", **options)) as c:
+            with c.websocket_connect("/ws") as ws:
+                ws.send_text(ordre)
+                with pytest.raises(WebSocketDisconnect) as exc:
+                    ws.receive_text()
+    assert exc.value.code == attendu

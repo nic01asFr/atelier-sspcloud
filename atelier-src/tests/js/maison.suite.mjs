@@ -17,7 +17,7 @@ import { bilan, egal, verifier } from "./verifier.mjs";
 
 const WEB = "mcp_gateway/atelier/web";
 const SITE = "../site/assets/maison";
-const FEUILLES = ["app.css", "compositeur.css", "executions.css", "variantes.css"];
+const FEUILLES = ["app.css", "compositeur.css", "executions.css", "variantes.css", "voix.css"];
 
 const lire = (chemin) => readFile(join(WEB, chemin), "utf-8");
 const sansCommentaires = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");

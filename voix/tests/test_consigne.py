@@ -26,6 +26,14 @@ def test_la_note_dit_que_seul_le_debut_a_ete_entendu() -> None:
     )
 
 
+def test_la_note_dit_la_question_qui_n_a_pas_ete_entendue() -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), "", non_dite="Je lance les essais ?")
+    assert note.endswith(
+        "Elle parlait déjà quand tu as écrit « Je lance les essais ? » : elle ne l'a pas entendu, et son message "
+        "n'y répond pas."
+    )
+
+
 def test_la_note_suit_l_heure_d_ete() -> None:
     assert "il est 14 h 00 à Paris" in consigne.note(datetime(2026, 7, 1, 12, 0, tzinfo=UTC), None)
 

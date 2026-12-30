@@ -243,6 +243,10 @@ class AtelierSettings(BaseSettings):
     # deux, les commandes atelier_diffusion_* n'existent pas.
     diffusion_url: str = ""
     diffusion_jeton: str = Field(default="", repr=False)
+    # Service voix (`voix/`, chart `voix`) : son adresse interne, et le jeton
+    # que l'Atelier lui présente. Sans les deux, il n'est pas installé.
+    voix_url: str = ""
+    voix_jeton: str = Field(default="", repr=False)
     # Port de la seconde application ASGI, celle de l'hôte des applications.
     apps_port: int = 8788
     # Plage où l'Atelier attribue les ports des applications, bornes

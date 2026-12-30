@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 RACINE = Path(__file__).resolve().parent.parent.parent
 CHART = RACINE / "charts" / "atelier"
@@ -166,6 +167,21 @@ def test_le_pod_recoit_ses_secrets_par_le_secret_pas_par_les_values() -> None:
         assert "secretKeyRef" in bloc, f"{cle} doit venir d'un Secret"
     assert "mountPath: /home/onyxia/work" in statefulset
     assert "/v1/health" in statefulset, "les sondes visent la santé de l'Atelier"
+
+
+def test_l_atelier_lit_l_acces_au_service_voix_s_il_est_installe() -> None:
+    """Le Secret vient du chart voix. Absent, le pod démarre quand même, sans ces variables."""
+    helm = shutil.which("helm")
+    if helm is None:
+        pytest.skip("helm absent du poste")
+    rendu = subprocess.run([helm, "template", "essai", str(CHART)], capture_output=True, text=True, encoding="utf-8")
+    assert rendu.returncode == 0, rendu.stderr
+    (pod,) = [d for d in yaml.safe_load_all(rendu.stdout) if d and d["kind"] == "StatefulSet"]
+    env = {v["name"]: v for v in pod["spec"]["template"]["spec"]["containers"][0]["env"]}
+    for variable, cle in (("ATELIER_VOIX_URL", "url"), ("ATELIER_VOIX_JETON", "jeton")):
+        assert env[variable]["valueFrom"] == {
+            "secretKeyRef": {"name": "atelier-voix-acces", "key": cle, "optional": True}
+        }
 
 
 def test_le_chart_passe_helm_lint_si_helm_est_la() -> None:

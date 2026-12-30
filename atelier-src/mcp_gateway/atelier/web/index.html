@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/compositeur.css?v=20261220-coque" />
   <link rel="stylesheet" href="/css/executions.css?v=20261220-coque" />
   <link rel="stylesheet" href="/css/variantes.css?v=20261220-coque" />
+  <link rel="stylesheet" href="/css/voix.css?v=20261220-coque" />
 </head>
 <body>
   <!-- La page de connexion du design system : une carte, la marque, une seule chose à saisir. -->
@@ -130,12 +131,20 @@
         <div id="banner" class="banner" hidden></div>
         <div id="thread" class="thread" aria-live="polite"></div>
         <div class="fil-retour"><button type="button" id="btn-bas-du-fil" class="fil-retour-bouton" hidden>Aller en bas</button></div>
+        <!-- La voix (js/controllers/voix.js) : pourquoi elle s'est arrêtée, et la bande
+             qui prend la place de la zone de saisie pendant qu'on parle. -->
+        <div id="voix-alerte" role="alert"></div>
+        <section id="bande-voix" class="bande-voix" hidden aria-label="Conversation à voix haute"></section>
         <form id="composer" class="composer">
           <div class="composer-main">
             <div class="composer-input-wrap">
               <div id="composer-mcp-popover" class="composer-mcp-popover" hidden role="menu" aria-label="Connecteurs conversation"></div>
               <div id="composer-attachments" class="composer-attachments" hidden aria-label="Pièces jointes"></div>
-              <textarea id="composer-input" rows="1" placeholder="Message…" disabled></textarea>
+              <div class="composer-champ">
+                <textarea id="composer-input" rows="1" placeholder="Message…" disabled></textarea>
+                <!-- Le provisoire de la dictée, redessiné par-dessus (js/views/dictee.js). -->
+                <div id="dictee-calque" class="dictee-calque" hidden aria-hidden="true"></div>
+              </div>
               <div class="composer-input-footer">
                 <button type="button" id="btn-composer-attach" class="composer-tool-btn" title="Ajouter une pièce jointe" aria-label="Ajouter une pièce jointe" disabled>
                   <span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg></span>
@@ -169,11 +178,11 @@
                   </button>
                   <div id="composer-mode-menu" class="composer-choix" role="menu" aria-label="Mode de travail" hidden></div>
                 </div>
+                <span id="dictee-etat" class="dictee-etat" role="status"></span>
                 <div class="composer-actions">
-                  <!-- Emplacement réservé au futur bouton micro (dictée), à gauche
-                       d'« Envoyer » : même gabarit que la pièce jointe
-                       (`composer-tool-btn`, icône `micro` de ui/icones.js). Étude
-                       en cours : docs/vision/voix.md. Non implémenté. -->
+                  <!-- « Dicter » et « Parler » : absents tant que le service voix n'est pas installé. -->
+                  <button type="button" id="btn-dicter" class="bouton-voix" hidden title="Écrire ce que vous dites ; vous relisez, puis envoyez"><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></span><span>Dicter</span></button>
+                  <button type="button" id="btn-parler" class="bouton-voix" hidden><span class="icone" aria-hidden="true"><svg class="icone-svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 7v10"/><path d="M20 10v4"/></svg></span><span>Parler</span></button>
                   <button type="submit" id="btn-send" disabled><span class="btn-send-texte">Envoyer</span></button>
                   <button type="button" id="btn-stop" class="composer-stop" hidden>Arrêter</button>
                 </div>
