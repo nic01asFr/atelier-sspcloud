@@ -6804,6 +6804,46 @@ li[role="button"]:focus-visible {
   }
 }
 
+/* ── Appels : le combiné de l'en-tête, le numéro et le lien de liaison ── */
+.zone-appel {
+  flex: none;
+}
+
+#btn-appel {
+  color: var(--texte-1);
+  font-size: 1.25rem;
+}
+
+.appel-numero {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 28rem;
+  margin-top: 0.8rem;
+}
+
+.appel-numero .memoire-champ {
+  width: 100%;
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--bordure-champ);
+  border-radius: var(--rayon-2);
+  background: var(--kit-surface);
+  color: var(--texte-1);
+}
+
+.appel-numero .reglages-gestes {
+  margin-top: 0;
+}
+
+.appel-lien {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+#appel a.primary {
+  text-decoration: none;
+}
+
 /* ── Réglages : fournisseurs de modèles ───────────────────────────────────── */
 
 .reglages-section {
@@ -9029,4 +9069,40 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 
 .carte-assistant .btn-sm {
   min-height: var(--cible);
+}
+
+/* Sur un téléphone, la barre n'a pas la place du nom et du combiné : la marque reste, le nom s'efface. */
+@media (max-width: 480px) {
+  .shell-brand-row:has(> .entete-actions > .zone-appel:not([hidden])) .brand-sm {
+    display: none;
+  }
+}
+
+/* Sous 400 px, la barre se resserre pour tenir jusqu'à 320 px : trop large, elle élargissait toute la page. */
+@media (max-width: 400px) {
+  .app-shell-head {
+    padding: 0 var(--esp-2);
+  }
+
+  .entete-actions {
+    gap: 0;
+  }
+
+  .entete-actions .nav-tab {
+    padding-right: var(--esp-1);
+    padding-left: var(--esp-1);
+  }
+
+  /* À parts égales, « Connecteurs » passerait sur « Mémoire » : chacun prend la place de son nom. */
+  .app-nav .nav-tab {
+    flex: 1 1 auto;
+    padding-right: 0;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 340px) {
+  .shell-brand-row .brand-sm {
+    display: none;
+  }
 }

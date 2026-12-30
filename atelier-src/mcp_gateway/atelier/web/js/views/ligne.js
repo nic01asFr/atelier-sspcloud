@@ -204,6 +204,7 @@ export function createLigneActions({ state, api, render, voir, attendre = (ms) =
 
   return {
     voir,
+    recevoir,
     async charger() {
       const x = g();
       try {

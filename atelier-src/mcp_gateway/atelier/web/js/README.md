@@ -40,6 +40,7 @@ js/
     code-chat.js         # thread + composer + barre session
     bande-voix.js        # la bande de voix, à la place du composeur pendant qu'on parle
     dictee.js            # la dictée dans le composeur : son bouton, son état, le provisoire souligné
+    appels.js            # « Appels » dans Réglages, et « Appeler l'Assistant » dans l'en-tête ; le numéro reste dans le navigateur
     connectors.js        # liste MCP
     agent.js             # profils gateway (M6/M7)
   controllers/

@@ -17,6 +17,7 @@ import { createATraiterActions } from "./controllers/a-traiter.js";
 import { rendreJournal } from "./views/journal.js";
 import { createMemoireActions, rendreMemoire } from "./views/memoire.js";
 import { createReglagesActions, rendreReglages } from "./views/reglages.js";
+import { createAppels } from "./views/appels.js";
 import { creerHistorique } from "./views/historique-instance.js";
 import { createComposerMcpView } from "./views/composer-mcp.js";
 import { createPanneauView } from "./views/panneau.js";
@@ -68,6 +69,7 @@ function createApp() {
   // Le panneau de gauche naît plus bas ; le rendu le sollicite dès qu'il existe.
   let volet = null;
   let voix = null;
+  let appels = null;
   const render = () => {
     shell.renderApp();
     volet?.appliquer();
@@ -84,6 +86,8 @@ function createApp() {
     veilleDesExecutions?.synchroniser();
     // La voix aussi : elle s'éteint dès qu'on quitte sa conversation.
     voix?.rendre();
+    // Le bouton d'appel suit l'interrupteur de Réglages ; le lien de liaison s'oublie dès qu'on en sort.
+    appels?.rendre();
   };
 
   let logout = (msg) => {
@@ -361,6 +365,9 @@ function createApp() {
       return sessionActions.selectSession(id);
     },
   });
+  // « Appeler l'Assistant » : les réglages, et le bouton de l'en-tête.
+  appels = createAppels({ state, api, render, ligne: reglagesActions.ligne });
+  reglagesActions.appels = appels;
   const historique = creerHistorique({ rerender: () => reglages.render() });
   const reglages = {
     render: () => {
@@ -441,6 +448,7 @@ function createApp() {
     },
     apresEntree: () => {
       voix.charger().then(render);
+      appels.relire();
       validation.rafraichirCompte();
       validation.veiller();
       aTraiter.rafraichir();
@@ -658,6 +666,7 @@ function createApp() {
     theme.bind();
     volet.bind();
     voix.bind();
+    appels.bind();
     createLargeurDuPanneau().bind();
     menuMoi.bind();
     notifications.bind();
@@ -670,6 +679,7 @@ function createApp() {
         reglagesFil.fermer({ rendreLeFocus: true });
         theme.fermer({ rendreLeFocus: true });
         notifications.fermer({ rendreLeFocus: true });
+        appels.fermer({ rendreLeFocus: true });
         menuMoi.fermer({ rendreLeFocus: true });
       },
     });
