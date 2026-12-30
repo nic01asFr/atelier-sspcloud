@@ -1206,7 +1206,8 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 
 Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
 construite et le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
-délais sous une vraie limite de processeurs.
+délais sous une vraie limite de processeurs. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
+moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.
 
 À part, un projet du pod sert aussi un STT (faster-whisper) et un TTS (Kokoro) auto-hébergés avec un serveur MCP
 (`dire`, `ecouter`), sans passer par l'interface de l'Atelier ([`consignes/stt-tts-atelier.md`](consignes/stt-tts-atelier.md)).
