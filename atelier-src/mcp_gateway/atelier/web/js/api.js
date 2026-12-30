@@ -2005,3 +2005,27 @@ export async function rendreLibresLesLectures(service) {
   if (!res.ok) await parseError(res);
   return res.json();
 }
+
+/** Le service voix : installé, joignable, déjà pris. */
+export async function etatDeLaVoix() {
+  const res = await fetch("/v1/voix/etat", { headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Réveille l'agent de la conversation pendant que la voix s'ouvre. */
+export async function preparerLaVoix(sessionId) {
+  const res = await fetch("/v1/voix/preparer", {
+    method: "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** Où parler : le relais du service voix, sur l'adresse de l'Atelier. */
+export function adresseDeLaVoix(sessionId, mode = "conversation") {
+  const chemin = mode === "dictee" ? "dictee" : `conversation/${encodeURIComponent(sessionId)}`;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/voix/${chemin}`;
+}

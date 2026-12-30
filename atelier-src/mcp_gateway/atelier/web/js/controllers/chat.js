@@ -631,22 +631,55 @@ export function createChatController(ctx) {
     }
   }
 
-  async function assurerConversation(texte) {
+  let enCreation = null; // { lieu, suivis, promesse } : la conversation qu'on crée, tant qu'elle n'est pas là
+
+  /** Une seule création à la fois au même endroit : qui en demande une pendant ce temps reçoit la même. */
+  function assurerConversation(texte, { suivre = () => true } = {}) {
+    const lieu = S.estAssistant(state) ? "assistant" : `projet ${S.projetDAccueil(state)}`;
+    if (enCreation?.lieu === lieu) {
+      enCreation.suivis.push(suivre);
+      return enCreation.promesse;
+    }
+    const suivis = [suivre];
+    const celle = (enCreation = { lieu, suivis });
+    celle.promesse = creerLaConversation(texte, {
+      suivre: (id) => suivis.map((s) => s(id)).some(Boolean),
+    }).finally(() => {
+      if (enCreation === celle) enCreation = null;
+    });
+    return celle.promesse;
+  }
+
+  /**
+   * Fait naître la conversation, et rend son identifiant.
+   *
+   * @param {string} texte — le premier message, dont un projet neuf tire son nom
+   * @param {{ suivre: (id: string) => boolean }} options — faux : l'écran est parti ailleurs pendant la
+   *   naissance, il y reste, et les réglages choisis attendent la prochaine
+   */
+  async function creerLaConversation(texte, { suivre }) {
     if (S.estAssistant(state)) {
       // L'Assistant n'a pas de projet : sa conversation naît dans son dossier.
+      const { modeleEnAttente, mcpEnAttente } = state;
       const rec = await api.createSession(state.token, {
         slug: S.assistantSlug(state),
         kind: "assistant",
-        model: state.modeleEnAttente || undefined,
+        model: modeleEnAttente || undefined,
       });
       state.modeleEnAttente = "";
       await appliquerLesConnecteursEnAttente(rec.session_id);
+      if (!suivre(rec.session_id)) {
+        state.modeleEnAttente ||= modeleEnAttente;
+        // Ceux des connecteurs s'oublient avec l'espace, comme toujours.
+        if (state.espace === S.ESPACE_ASSISTANT) state.mcpEnAttente = { ...mcpEnAttente, ...state.mcpEnAttente };
+        return rec.session_id;
+      }
       S.setSessionId(state, rec.session_id);
       S.poserLeFil(state, rec.session_id, { curseur: 0 });
       S.setPendingProjectSlug(state, null);
       await refreshSessions(state);
       writeQuery?.();
-      return;
+      return rec.session_id;
     }
     let slug = S.projetDAccueil(state);
     // Le projet créé par « Nouveau projet » n'a pas été renommé : il prend le nom
@@ -676,6 +709,7 @@ export function createChatController(ctx) {
       state.modeEnAttente = "";
     }
     await appliquerLesConnecteursEnAttente(rec.session_id);
+    if (!suivre(rec.session_id)) return rec.session_id;
     if (titreAuDepart && estSansNom(projetExistant)) {
       try {
         await api.patchProject(state.token, slug, { title: titreAuDepart });
@@ -696,6 +730,7 @@ export function createChatController(ctx) {
       S.setSessionMcp(state, null);
     }
     writeQuery?.();
+    return rec.session_id;
   }
 
   /**
@@ -914,5 +949,5 @@ export function createChatController(ctx) {
     }
   }
 
-  return { onSend, observer, cesserDObserver, annulerEnFile };
+  return { onSend, observer, cesserDObserver, annulerEnFile, assurerConversation };
 }

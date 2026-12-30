@@ -1,0 +1,286 @@
+/* La bande de voix prend la place de la zone de saisie pendant qu'on parle à un Assistant ; la dictée écrit dedans.
+ *
+ * Aucune couleur ici : uniquement les jetons de css/jetons.css. L'état se lit au texte et à l'icône ;
+ * la couleur ne fait que les accompagner. */
+
+.bouton-voix,
+.composer-input-footer .composer-actions .bouton-voix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espace-2);
+  min-width: var(--cible);
+  min-height: var(--cible);
+  padding: 0 var(--espace-3);
+  border: 1px solid var(--bordure-champ);
+  border-radius: var(--rayon-moyen);
+  background: transparent;
+  color: var(--texte-1);
+  font: inherit;
+  font-size: var(--fs-1);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bouton-voix:hover {
+  background: var(--surface-survol);
+}
+
+/* Le contenu change pendant qu'on tient le bouton : c'est le bouton qui reçoit l'appui, pas l'icône. */
+.bouton-voix > * {
+  pointer-events: none;
+}
+
+.bouton-voix .icone,
+.bande-voix-volume .icone {
+  flex: none;
+  font-size: 20px;
+}
+
+.bouton-voix-micro {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bouton-voix-actif,
+.bouton-voix-actif:hover,
+.composer-input-footer .composer-actions .bouton-voix-actif {
+  border-color: var(--accent);
+  background: var(--surface-active);
+}
+
+.bouton-voix-principal,
+.bouton-voix-principal:hover {
+  border-color: var(--kit-action);
+  background: var(--kit-action);
+  color: var(--kit-action-texte);
+}
+
+.bande-voix {
+  display: grid;
+  gap: var(--espace-3);
+  padding: 0.85rem max(var(--espace-5), calc((100% - var(--colonne-fil)) / 2)) 1rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+/* Le second clic d'un double clic passe à côté des boutons qui viennent d'arriver. */
+.bande-voix-arrive,
+.composer-attend .composer-actions {
+  pointer-events: none;
+}
+
+.bande-voix-haut {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  min-width: 0;
+}
+
+.bande-voix-haut > div {
+  min-width: 0;
+}
+
+.bande-voix-pastille {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+}
+
+.bande-voix-pastille .icone {
+  font-size: 24px;
+}
+
+.bande-voix-pastille[data-genre="parle"] {
+  border-color: var(--kit-action);
+  background: var(--kit-action);
+  color: var(--kit-action-texte);
+}
+
+.bande-voix-pastille[data-genre="attend"] {
+  border-style: dashed;
+  border-color: var(--bordure-champ);
+  color: var(--texte-2);
+}
+
+.bande-voix-pastille[data-genre="accord"] {
+  border-color: var(--attention);
+  color: var(--attention);
+}
+
+.bande-voix-etat {
+  color: var(--texte-1);
+  font-family: var(--ff-titre);
+  font-size: var(--fs-3);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.bande-voix-phrase {
+  color: var(--texte-2);
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bande-voix-bas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2);
+}
+
+.bande-voix-fin {
+  display: flex;
+  gap: var(--espace-2);
+  margin-left: auto;
+}
+
+.bande-voix-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espace-2);
+  min-height: var(--cible);
+  color: var(--texte-2);
+  font-size: var(--fs-1);
+}
+
+.bande-voix-volume input {
+  width: 7rem;
+  height: var(--cible);
+  accent-color: var(--accent);
+}
+
+/* La dictée : le calque est posé sur le champ, avec le même texte aux mêmes places, et ne montre que le provisoire. */
+.composer-champ {
+  position: relative;
+  display: grid;
+}
+
+/* Le cadre porte déjà l'anneau du focus : le liseré du champ en effacerait la bordure. */
+.composer-champ textarea:focus-visible {
+  box-shadow: none;
+}
+
+.composer-dicte .composer-input-wrap {
+  border-color: var(--accent);
+}
+
+.dictee-calque {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  padding: 0.65rem 0.85rem;
+  font-size: var(--t-base);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.dictee-provisoire {
+  background: var(--surface-2);
+  color: var(--texte-2);
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  visibility: visible;
+}
+
+.dictee-etat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espace-2);
+  color: var(--texte-1);
+  font-size: var(--fs-1);
+}
+
+/* Vide, il reste dans la page pour que son texte s'annonce, sans prendre de place. */
+.dictee-etat:empty {
+  margin-left: calc(-1 * var(--esp-2));
+}
+
+.dictee-etat:not(:empty)::before {
+  padding: 3px;
+  border: 2px solid var(--erreur);
+  border-radius: 50%;
+  content: "";
+}
+
+.dictee-etat[data-phase="ecoute"]::before {
+  background: var(--erreur);
+}
+
+.alerte-voix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-3);
+  margin: 0 max(var(--espace-5), calc((100% - var(--colonne-fil)) / 2)) var(--espace-3);
+  padding: var(--espace-3) var(--espace-4);
+  border-left: 4px solid var(--erreur);
+  border-radius: var(--rayon-moyen);
+  background: var(--erreur-fond);
+  color: var(--texte-1);
+  font-size: var(--fs-2);
+  line-height: 1.4;
+}
+
+.alerte-voix .bouton-voix {
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  .bande-voix {
+    padding: var(--espace-3) var(--espace-3) calc(var(--espace-3) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .bande-voix-volume {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .bande-voix-volume input {
+    flex: 1;
+  }
+
+  .bande-voix-fin {
+    display: contents;
+  }
+
+  .bande-voix-bas .bouton-voix {
+    flex: 1;
+    padding: 0 var(--espace-2);
+  }
+
+  /* À quatre boutons, deux rangées égales. */
+  .bande-voix-bas:has(> .bouton-voix-taire:not([hidden])):has(.bouton-voix-arreter:not([hidden])) .bouton-voix {
+    flex-basis: 40%;
+  }
+
+  .alerte-voix {
+    margin: 0 var(--espace-3) var(--espace-3);
+  }
+
+  .alerte-voix .bouton-voix {
+    margin-left: 0;
+  }
+
+  .bande-voix .cache-tel {
+    display: none;
+  }
+
+  .mot-micro {
+    display: inline-block;
+  }
+
+  .mot-micro::first-letter {
+    text-transform: uppercase;
+  }
+}
