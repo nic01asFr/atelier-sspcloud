@@ -602,6 +602,7 @@ class SessionStore:
         # ne le connaît pas, il n'aurait rien à arrêter, et le tour partait quand même.
         self._a_arreter: set[str] = set()
         self._lecture_du_fil = LectureDuFil(filtrer=lambda texte: filtre_pour(settings).texte(texte))
+        self._marquees_du_telephone: set[str] = set()  # vaut aussi quand le repère n'a pas pu s'écrire
         self._verrou_des_tours = threading.Lock()
         self._verrou_des_titres = threading.Lock()
         self._fil_des_titres: threading.Thread | None = None
@@ -1219,6 +1220,8 @@ class SessionStore:
         fork.cwd = rec.cwd
         fork.mcp_overlay = dict(rec.mcp_overlay or {})
         fork.title_source = "user"
+        if self.est_du_telephone(session_id):
+            self.marquer_du_telephone(fork.session_id)
         reprises, tours_repris = self._convertir_transcript_claude(destination)
         journal = Path(fork.transcript_path)
         journal.parent.mkdir(parents=True, exist_ok=True)
@@ -1894,6 +1897,33 @@ class SessionStore:
     # et (conversation, motif), quand la demande d'un agent endormi disparaît.
     dossier_du_lanceur: Any = None
     attente_abandonnee: Any = None
+    # Posé par `acces_du_telephone` : conversation -> les règles `ask` et `deny` de ses tours.
+    reserves_du_telephone: Any = None
+
+    def _repere_du_telephone(self, session_id: str) -> Path:
+        # À part de la fiche : un tour en cours la réécrit telle qu'il l'a lue, et la marque tomberait.
+        return Path(self.settings.work_dir) / ".atelier-etat" / "conversations-du-telephone" / session_id
+
+    def marquer_du_telephone(self, session_id: str) -> None:
+        """Le numéro se falsifie : chaque tour de cette conversation portera les réserves d'`acces_du_telephone`."""
+        self._marquees_du_telephone.add(session_id)
+        repere = self._repere_du_telephone(session_id)
+        repere.parent.mkdir(parents=True, exist_ok=True)
+        repere.touch()
+
+    def est_du_telephone(self, session_id: str) -> bool:
+        return session_id in self._marquees_du_telephone or self._repere_du_telephone(session_id).exists()
+
+    def _avec_les_reserves(self, rec: SessionRecord, regles: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        """Resserre les règles d'un tour du téléphone. Sans savoir les resserrer, le tour ne part pas."""
+        if not self.est_du_telephone(rec.session_id):
+            return regles
+        if self.reserves_du_telephone is None:
+            raise RuntimeError("conversation du téléphone : ses réserves manquent, le tour ne part pas")
+        sortie = {cle: list(valeurs) for cle, valeurs in (regles or {}).items()}
+        for cle, valeurs in self.reserves_du_telephone(rec).items():
+            sortie[cle] = list(dict.fromkeys([*sortie.get(cle, []), *valeurs]))
+        return sortie
 
     def abandonner_l_attente(self, session_id: str, motif: str) -> None:
         """La conversation n'attend plus la personne, et l'agent lancé qui y dormait est arrêté."""
@@ -2087,6 +2117,7 @@ class SessionStore:
             # Le tour du lancement arrive avec ses règles déjà composées (`lancements`).
             if regles is None:
                 regles, env_tour = self._regles_d_un_message(rec, autonome)
+            regles = self._avec_les_reserves(rec, regles)
             result = self.harness.run_turn(
                 session_id,
                 full_message,

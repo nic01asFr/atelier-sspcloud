@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -18,6 +19,8 @@ from mcp_gateway.atelier.ligne_sms import TITRE, LigneSMS, ecrire_le_jeton, ecri
 from mcp_gateway.atelier.sessions import SessionStore
 from test_ligne_sms import attendre
 
+COMMANDES: list[list[str]] = []
+RESERVES = {"ask": ["mcp__atelier__atelier_envoyer"], "deny": ["Write"]}
 FAUX = Path(__file__).with_name("faux_claude.py")
 
 
@@ -27,6 +30,7 @@ def ligne(reglages: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Faux
 
     def popen(cmd: Any, **kw: Any) -> Any:
         if isinstance(cmd, list) and str(cmd[0]) == str(FAUX):
+            COMMANDES.append(cmd)
             cmd = [sys.executable, str(FAUX), *cmd[1:]]
         return vrai(cmd, **kw)
 
@@ -38,6 +42,7 @@ def ligne(reglages: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Faux
     reglages.ensure_dirs()
     harnais = ClaudeHarness(reglages)
     store = SessionStore(reglages, harnais)
+    store.reserves_du_telephone = lambda _rec: RESERVES
     relais = FauxRelais()
     ecrire_les_reglages(reglages, {"sms": True, "adresse": relais.adresse})
     ecrire_le_jeton(reglages, JETON)
@@ -54,6 +59,16 @@ def ligne(reglages: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Faux
 
 def _conversation(store: SessionStore) -> Any:
     return next(r for r in store.list_sessions() if r.title == TITRE)
+
+
+def test_les_reserves_arrivent_jusqu_a_claude_code(ligne) -> None:
+    relais, _, _ = ligne
+    COMMANDES.clear()
+    relais.recevoir("a1", "bonjour")
+    attendre(lambda: relais.envois, 15)
+    (commande,) = COMMANDES
+    droits = json.loads(commande[commande.index("--settings") + 1])["permissions"]
+    assert set(RESERVES["ask"]) <= set(droits["ask"]) and set(RESERVES["deny"]) <= set(droits["deny"])
 
 
 def test_un_accord_demande_se_dit_tout_de_suite(ligne) -> None:

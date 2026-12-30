@@ -13,7 +13,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from mcp_gateway.atelier import ce_qui_attend, ligne_sms
+from mcp_gateway.atelier import acces_du_telephone, ce_qui_attend, ligne_sms
 from mcp_gateway.atelier.auth import ENTETE_INTERFACE
 from mcp_gateway.atelier.vscode_bridge import COOKIE_NAME
 from mcp_gateway.auth import bearer_from_header
@@ -113,6 +113,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
 
 
 def enregistrer_la_ligne(app: Any) -> None:
+    acces_du_telephone.brancher(app)
     app.state.ligne = ligne_sms.LigneSMS(
         app.state.settings, app.state.store, ce_qui_attend=lambda: ce_qui_attend.relever(app)
     )
