@@ -10,7 +10,6 @@ import { icone } from "../ui/icones.js";
 
 /** Tenir plus longtemps que cela, c'est parler ; plus court, c'est appuyer. */
 const APPUI_BREF_MS = 300;
-/** Un double clic sur « Parler » finit sur la bande : ses boutons attendent qu'il soit passé. */
 const DOUBLE_CLIC_MS = 400;
 
 /** Par code de fin (`voix/liaison.js`) : ce qui s'est passé, ce qu'on peut faire, le geste. */
@@ -148,8 +147,7 @@ export function creerBandeVoix(racine, actions) {
     },
     /** La bande vient de s'ouvrir. */
     accueillir() {
-      racine.classList.add("bande-voix-arrive");
-      setTimeout(() => racine.classList.remove("bande-voix-arrive"), DOUBLE_CLIC_MS);
+      laisserPasserLeDoubleClic(racine, "bande-voix-arrive");
       micro.oublierLAppui();
       micro.focaliser();
     },
@@ -218,6 +216,15 @@ function boutonDuMicro(actions) {
       noeud.replaceChildren(icone(coupe ? "micro-coupe" : "micro"), el("span", "", ...mots));
     },
   };
+}
+
+/**
+ * Des boutons viennent de prendre la place d'autres : le second clic d'un double clic y tomberait. La classe les
+ * rend sourds au pointeur le temps qu'il passe (`css/voix.css`) ; le clavier reste libre.
+ */
+export function laisserPasserLeDoubleClic(racine, classe) {
+  racine.classList.add(classe);
+  setTimeout(() => racine.classList.remove(classe), DOUBLE_CLIC_MS);
 }
 
 /** Pourquoi la voix s'est arrêtée, au-dessus de la zone de saisie. `fin` nulle : plus rien à dire. */

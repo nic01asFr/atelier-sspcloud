@@ -1695,6 +1695,30 @@ def test_une_reponse_ne_regle_qu_un_accord_endormi_sur_deux() -> None:
     essai(scenario)
 
 
+def test_une_decision_rendue_juste_apres_un_arret_compte() -> None:
+    """Interrompu, l'agent n'a plus rien à dire jusqu'au message suivant ; la décision, elle, vient de l'écran."""
+
+    async def scenario(banc) -> None:
+        await un_accord_endormi(banc)
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.ecrire("Il est ", "posé. ", "Reste")
+        await laisser_faire()
+        banc.atelier.porte.clear()
+        await banc.dire("Et le mur ?")  # interrompt, puis attend que son message soit pris
+        banc.atelier.rendre_la_decision("WebSearch", cause="classee")
+        await laisser_faire()
+        banc.atelier.porte.set()
+        await laisser_faire()
+        banc.atelier.repondre("Il est droit.")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(10.0)
+        await banc.se_taire(40)
+        assert ACCORD not in await un_tour_dit(banc, "Merci.")
+
+    essai(scenario)
+
+
 def test_l_accord_a_l_ecran_est_dit_meme_si_l_agent_repond_aussitot() -> None:
     async def scenario(banc) -> None:
         await un_accord_endormi(banc)

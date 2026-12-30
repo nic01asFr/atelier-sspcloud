@@ -27,7 +27,7 @@ async function monter({ refus = "", joignable = true } = {}) {
     n.id = id;
     document.body.appendChild(n);
   }
-  const banc = { creees: 0, preparees: [], liaisons: [], micros: [], naissance: retenue(), liste: retenue(), micro: retenue() };
+  const banc = { creees: 0, modeles: [], connecteurs: [], preparees: [], liaisons: [], micros: [], naissance: retenue(), liste: retenue(), micro: retenue() };
   const sessions = [{ session_id: "ancienne", kind: "assistant", slug: "assistant", state: "idle" }];
   globalThis.fetch = async (adresse, options = {}) => {
     let corps = {};
@@ -36,6 +36,9 @@ async function monter({ refus = "", joignable = true } = {}) {
       await banc.naissance.promesse;
       sessions.push({ session_id: "neuve", kind: "assistant", slug: "assistant", state: "idle" });
       corps = { session_id: "neuve" };
+      banc.modeles.push(JSON.parse(options.body).model);
+    } else if (options.method === "PATCH") {
+      banc.connecteurs.push([adresse, JSON.parse(options.body)]);
     } else if (String(adresse).startsWith("/v1/sessions")) {
       await banc.liste.promesse;
       corps = { sessions };
@@ -44,6 +47,7 @@ async function monter({ refus = "", joignable = true } = {}) {
   };
   const state = (banc.state = createState());
   Object.assign(state, { token: "cookie", view: "code", espace: "assistant", sessions: [...sessions] });
+  Object.assign(state, { modeleEnAttente: "grand-modele", mcpEnAttente: { cartes: true } });
   const chat = createChatController({ state, render: () => {}, views: {}, writeQuery: () => {} });
   const voix = createVoix({
     state,
@@ -116,7 +120,7 @@ test("voix injoignable : aucune conversation n'est créée, et la phrase reste",
   assert.match(banc.alerte(), /La voix est indisponible/);
 });
 
-test("le micro se perd pendant la naissance : l'écran ne bouge pas, et l'alerte reste", async () => {
+test("le micro se perd pendant la naissance : l'écran suit la conversation née, avec ses réglages, et l'alerte reste", async () => {
   const banc = await monter();
   banc.micro.partir();
   await laisserFaire();
@@ -125,8 +129,24 @@ test("le micro se perd pendant la naissance : l'écran ne bouge pas, et l'alerte
   banc.liste.partir();
   await laisserFaire();
   banc.aller(banc.state.sessionId);
-  assert.deepEqual([banc.state.sessionId, banc.liaisons, banc.bande()], [null, [], false]);
+  assert.deepEqual([banc.state.sessionId, banc.liaisons, banc.bande()], ["neuve", [], false]);
   assert.match(banc.alerte(), /Le micro ne répond pas/);
+  assert.deepEqual(banc.modeles, ["grand-modele"]);
+  assert.deepEqual(banc.connecteurs.map(([, corps]) => corps), [{ overlay: { cartes: true } }]);
+  assert.deepEqual([banc.state.modeleEnAttente, banc.state.mcpEnAttente], ["", {}], "ils servent une fois");
+});
+
+test("« Terminer » puis « Parler » pendant la naissance : une seule conversation, et la voix s'y relie", async () => {
+  const banc = await monter();
+  banc.micro.partir();
+  await laisserFaire();
+  cliquer(document.getElementById("bande-voix").querySelector(".bouton-voix-principal"));
+  cliquer(document.getElementById("btn-parler"));
+  await laisserFaire();
+  banc.naissance.partir();
+  banc.liste.partir();
+  await laisserFaire();
+  assert.deepEqual([banc.creees, banc.state.sessionId, banc.liaisons, banc.bande()], [1, "neuve", ["neuve"], true]);
 });
 
 test("on change de conversation avant la naissance : l'écran y reste, micro fermé, aucune liaison", async () => {
@@ -141,6 +161,18 @@ test("on change de conversation avant la naissance : l'écran y reste, micro fer
   await laisserFaire();
   assert.equal(banc.state.sessionId, "ancienne");
   assert.deepEqual([banc.liaisons, banc.preparees], [[], []]);
+  assert.deepEqual([banc.state.modeleEnAttente, banc.state.mcpEnAttente], ["grand-modele", { cartes: true }], "les choix attendent la prochaine");
+});
+
+test("on change d'espace pendant la naissance : le modèle choisi reste, pas les connecteurs, qui étaient ceux de l'Assistant", async () => {
+  const banc = await monter();
+  banc.micro.partir();
+  await laisserFaire();
+  Object.assign(banc.state, { espace: "projets", mcpEnAttente: {} });
+  banc.aller(null);
+  banc.naissance.partir();
+  await laisserFaire();
+  assert.deepEqual([banc.state.sessionId, banc.state.modeleEnAttente, banc.state.mcpEnAttente], [null, "grand-modele", {}]);
 });
 
 test("on change de conversation pendant que la liste se relit : micro fermé, aucune liaison", async () => {

@@ -64,8 +64,9 @@
   background: var(--surface-2);
 }
 
-/* Le second clic d'un double clic sur « Parler » passe à côté. */
-.bande-voix-arrive {
+/* Le second clic d'un double clic passe à côté des boutons qui viennent d'arriver. */
+.bande-voix-arrive,
+.composer-attend .composer-actions {
   pointer-events: none;
 }
 

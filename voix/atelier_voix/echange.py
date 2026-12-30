@@ -377,6 +377,9 @@ class Echange:
 
     def _suivre_l_agent(self, ev: Evenement) -> None:
         self._suivre_la_file(ev)
+        if ev.kind == "decision_rendue":  # à l'écran, même quand l'agent vient d'être arrêté
+            self._accords.discard(ev.tool_id)
+            self._endormies.discard(ev.tool_id)
         for phrase in self._reponse.lire(ev):
             self._repondre(phrase)
         if self._reponse.depassee:
@@ -394,9 +397,6 @@ class Echange:
                 self._dire_l_etape(ev.tool)
             case "decision_attendue":
                 self._demander_l_accord(ev)
-            case "decision_rendue":
-                self._accords.discard(ev.tool_id)
-                self._endormies.discard(ev.tool_id)
             case "fin":
                 fait = ev.cause not in ("interrompu", "veille")
                 if fait and self._a_nous and self._neuve and self._a_lire and not self._coupee:

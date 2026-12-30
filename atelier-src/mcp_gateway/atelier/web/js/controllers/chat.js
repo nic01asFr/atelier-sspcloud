@@ -636,19 +636,25 @@ export function createChatController(ctx) {
    *
    * @param {string} texte — le premier message, dont un projet neuf tire son nom
    * @param {{ suivre?: (id: string) => boolean }} [options] — faux : l'écran est parti ailleurs pendant la
-   *   naissance, il y reste
+   *   naissance, il y reste, et les réglages choisis attendent la prochaine
    */
   async function assurerConversation(texte, { suivre = () => true } = {}) {
     if (S.estAssistant(state)) {
       // L'Assistant n'a pas de projet : sa conversation naît dans son dossier.
+      const { modeleEnAttente, mcpEnAttente } = state;
       const rec = await api.createSession(state.token, {
         slug: S.assistantSlug(state),
         kind: "assistant",
-        model: state.modeleEnAttente || undefined,
+        model: modeleEnAttente || undefined,
       });
       state.modeleEnAttente = "";
       await appliquerLesConnecteursEnAttente(rec.session_id);
-      if (!suivre(rec.session_id)) return rec.session_id;
+      if (!suivre(rec.session_id)) {
+        state.modeleEnAttente ||= modeleEnAttente;
+        // Ceux des connecteurs s'oublient avec l'espace, comme toujours.
+        if (state.espace === S.ESPACE_ASSISTANT) state.mcpEnAttente = { ...mcpEnAttente, ...state.mcpEnAttente };
+        return rec.session_id;
+      }
       S.setSessionId(state, rec.session_id);
       S.poserLeFil(state, rec.session_id, { curseur: 0 });
       S.setPendingProjectSlug(state, null);

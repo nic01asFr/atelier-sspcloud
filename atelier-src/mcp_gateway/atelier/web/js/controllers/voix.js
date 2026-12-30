@@ -9,7 +9,7 @@ import * as S from "../state.js";
 import { $ } from "../core/dom.js";
 import { tourDeLaConversation } from "../ui/etat-du-tour.js";
 import { onEcrit } from "../ui/raccourcis.js";
-import { creerBandeVoix, montrerLaFin } from "../views/bande-voix.js";
+import { creerBandeVoix, laisserPasserLeDoubleClic, montrerLaFin } from "../views/bande-voix.js";
 import { ouvrirLaVoix } from "../voix/liaison.js";
 import { VOLUME_DE_DEPART } from "../voix/son.js";
 
@@ -55,6 +55,8 @@ export function createVoix({
   let ouverte = null; // l'échange en cours : { voix, espace, sessionId, vue, dit, micro, tenu, demandeVue }
   let fin = null; // { code, phrase, espace, sessionId }
   let volume = VOLUME_DE_DEPART;
+  let sansRepetition = false; // la touche qui a ouvert ou fermé la voix est peut-être encore tenue
+  let naissance = null; // la conversation qu'on crée, tant qu'elle n'est pas là
   let fenetre = false; // une fenêtre est ouverte par-dessus : les touches sont à elle
 
   async function charger() {
@@ -97,6 +99,7 @@ export function createVoix({
     const encore = () => ouverte === ici;
     ouverte = ici;
     fin = null;
+    sansRepetition = true;
     try {
       ici.voix = ouvrir({
         sessionId: ici.sessionId || (() => naitre(ici)),
@@ -127,17 +130,20 @@ export function createVoix({
 
   const reveiller = (id) => void api.preparerLaVoix(id).catch(() => {}); // il se réveillera à la première phrase
 
-  /** La conversation neuve. Celle qui naît pendant qu'on part ailleurs ne s'impose ni à l'écran ni à la voix. */
+  /**
+   * La conversation neuve. L'écran la suit s'il n'a pas bougé, même si la voix s'est fermée entre-temps ; celle
+   * qui naît pendant qu'on part ailleurs ne s'impose ni à lui ni à la voix.
+   */
   async function naitre(ici) {
-    const id = await assurerConversation((nee) => {
-      if (ouverte !== ici || quittee()) return false;
-      ici.sessionId = nee;
+    const { espace } = ici;
+    naissance ||= assurerConversation((nee) => {
+      if (!state.token || state.view !== "code" || !aLEcran({ espace, sessionId: null })) return false;
+      for (const lieu of [ouverte, fin]) if (lieu && aLEcran(lieu)) lieu.sessionId = nee;
       return true;
-    });
-    if (ouverte === ici) {
-      reveiller(id);
-      render();
-    }
+    }).finally(() => (naissance = null));
+    const id = await naissance;
+    if (ouverte === ici) reveiller(id);
+    render();
     return id;
   }
 
@@ -153,9 +159,11 @@ export function createVoix({
     const { voix, espace, sessionId } = ouverte;
     const avaitLeFocus = !!document.activeElement?.closest?.("#bande-voix");
     ouverte = null;
+    sansRepetition = true;
     fin = raison && { ...raison, espace, sessionId };
     voix?.terminer();
     render();
+    laisserPasserLeDoubleClic($("composer"), "composer-attend");
     if (avaitLeFocus) $("btn-parler").focus({ preventScroll: true });
   }
 
@@ -187,6 +195,15 @@ export function createVoix({
     ouverte?.voix.volume(v);
   }
 
+  /** Tenue, la touche se répète sur ce qui vient de recevoir le focus : elle y agirait à notre place. */
+  function auClavierDAbord(e) {
+    fenetre = !!state.modal; // Échap ferme la fenêtre : ensuite, elle ne serait déjà plus là
+    sansRepetition &&= !!e.repeat;
+    if (!sansRepetition || !["Enter", " "].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   function auClavier(e) {
     if (!ouverte || fenetre || e.defaultPrevented) return;
     if (e.key === "Escape" && ouverte.vue.etat === "parle") taire();
@@ -213,8 +230,7 @@ export function createVoix({
       fin = null;
       rendre();
     });
-    // Noté avant tout le monde : Échap ferme la fenêtre, et elle ne serait déjà plus là.
-    document.addEventListener("keydown", () => (fenetre = !!state.modal), true);
+    document.addEventListener("keydown", auClavierDAbord, true);
     document.addEventListener("keydown", auClavier);
     document.addEventListener("keyup", auRelachement);
     window.addEventListener("blur", () => tenir(false));

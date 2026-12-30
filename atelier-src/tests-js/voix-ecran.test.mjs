@@ -309,6 +309,32 @@ test("un second clic aussitôt après « Parler » tombe à côté des boutons",
   assert.ok(!banc.page.bande.classList.contains("bande-voix-arrive"));
 });
 
+test("un second clic aussitôt après « Terminer » tombe à côté d'« Envoyer »", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await parler();
+  cliquer(banc.boutonDit("Terminer"));
+  assert.ok(banc.page.composer.classList.contains("composer-attend"));
+  t.mock.timers.tick(399);
+  assert.ok(banc.page.composer.classList.contains("composer-attend"));
+  t.mock.timers.tick(1);
+  assert.ok(!banc.page.composer.classList.contains("composer-attend"));
+});
+
+test("« Entrée » maintenue n'agit pas sur le bouton qui reçoit le focus ; relâchée, elle agit de nouveau", async () => {
+  const banc = await monter();
+  touche("keydown", "Enter", { sur: banc.page.bouton });
+  cliquer(banc.page.bouton);
+  await laisserFaire();
+  const repetee = () => touche("keydown", "Enter", { sur: document.activeElement, repeat: true }).defaultPrevented;
+  assert.equal(repetee(), true, "sur « Couper le micro »");
+  touche("keyup", "Enter");
+  touche("keydown", "Enter", { sur: document.activeElement });
+  assert.equal(repetee(), false);
+  cliquer(banc.boutonDit("Terminer"));
+  assert.equal(document.activeElement, banc.page.bouton);
+  assert.equal(repetee(), true, "sur « Parler », qui rouvrirait la voix");
+});
+
 test("la voix se ferme pendant qu'on tient le micro : le relâcher ne fait rien, et l'échange suivant repart de zéro", async () => {
   const banc = await parler();
   banc.etat("ecoute");
