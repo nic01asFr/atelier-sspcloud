@@ -1125,10 +1125,24 @@ profil (le plus récemment modifié).
 
 ## 15. Voix
 
-**Rien n'est en service.** Le service voix est écrit (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`),
-et l'Atelier sait relayer un échange entre la page et lui, mais le chart n'est installé nulle part et l'image n'a jamais été
-construite. Le reste de cette section dit ce que fait le service, comment l'Atelier le relaie, ce qu'il peut y faire et ce
-qui en a été mesuré.
+« Parler » et « Dicter » demandent le service voix (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`), qui
+s'installe à part ; sans lui, les boutons n'apparaissent pas. Cette section dit ce que voit la personne, ce que fait le service,
+comment l'Atelier le relaie, ce qu'il peut y faire et ce qui en a été mesuré.
+
+### À l'écran
+
+« Parler » n'apparaît que si le service est installé (`GET /v1/voix/etat`). On ne parle qu'à un Assistant : ailleurs, le bouton
+mène à celui du projet, ou à l'Assistant général, et le micro attend le clic suivant. Le brouillon reste intact sous la bande.
+Échap fait taire la voix sans quitter ; « Arrêter le travail » reste visible tant que l'agent travaille. Micro coupé, tenir la
+barre d'espace ou le bouton du micro permet de parler le temps de l'appui. Quitter la conversation, la page ou la session ferme
+le micro. Une ligne coupée se reprend trois fois (1, 2 et 4 s), puis la conversation continue par écrit.
+
+« Dicter » écrit dans la zone de saisie, dans toute conversation et avant qu'elle existe ; il n'en crée aucune. Le texte provisoire
+est souligné. Taper, effacer ou déplacer le curseur gagne toujours : la suite s'écrit au curseur, une seconde après la dernière
+frappe ; la ponctuation qui la séparait du texte déjà écrit peut manquer. Ctrl+Z retire une phrase d'un coup, si le curseur était
+dans le champ. Rien ne part seul, même si l'on dit « envoie » : « Envoyer » et Entrée coupent le micro, laissent la phrase finir
+de s'écrire (deux secondes au plus), puis envoient le texte affiché. « Arrêter la dictée » et Échap attendent de même, sans
+envoyer ; Échap annule un envoi qui attend. « Parler » et « Dicter » s'excluent. Si la ligne se coupe, le texte dicté reste.
 
 ### Ce qu'il fait
 
@@ -1267,8 +1281,8 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 ### Ce qui n'est pas vérifié
 
 Le relais et le réveil ne sont essayés que sur un poste, avec le vrai serveur du service, une séance de carton et un faux
-CLI : ni navigateur, ni pod, ni vrai CLI démarré sans message. Une vraie voix, un vrai micro, l'écho d'un haut-parleur ; un navigateur ou un téléphone au bout ; un vrai agent ; l'image
-construite et le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
+CLI ; l'écran, dans Chrome seulement, avec un micro factice. Restent : un vrai CLI démarré sans message ; une vraie voix, un vrai
+micro, l'écho d'un haut-parleur ; un téléphone, Safari, Firefox, un lecteur d'écran ; un vrai agent ; le chart installé ; que les règles réseau laissent le service joindre l'adresse publique de l'Atelier ; les
 délais sous une vraie limite de processeurs. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
 moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.
 
@@ -1348,7 +1362,6 @@ dans « À valider ».
 | Vérification des créations par le navigateur, par les gardiens | `vision/synthese.md` §2 | pas fait |
 | Vue de la carte, tableaux de bord système | `architecture-transverse.md` §5.3 | pas fait (la carte n'est lue que par l'Assistant) |
 | Coût par acteur au relais LLM | T18 | pas fait |
-| Voix dans l'interface | A-8 | pas fait (§15) |
 | Capacités courtes par conversation (fermer l'accès complet par la clé du propriétaire) | `vision/profils-acces.md` | pas fait |
 
 ---

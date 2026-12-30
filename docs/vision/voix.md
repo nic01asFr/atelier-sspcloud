@@ -20,7 +20,7 @@ D'autres documents citent encore les lots et les décisions de l'étude par leur
 | Numéro | Ce qu'il est devenu |
 |---|---|
 | V0 (brique système), V1 (routes) | remplacés par le service à part et le relais `/v1/voix` |
-| V2 (dicter), V4 (parler) | le service et le relais les portent ; les boutons de la page arrivent à part |
+| V2 (dicter), V4 (parler) | construits : « Dicter » et « Parler », dans la zone de saisie |
 | V3 (écouter une réponse), V5 (outils des agents), V6 (plus tard) | pas construits, ci-dessous |
 | V-1 (statut), V-2 (où vit le code) | tranchées autrement : un service à part, dans ce dépôt |
 | V-3 (chemin du son), V-8 (pas de carte graphique) | retenues |
