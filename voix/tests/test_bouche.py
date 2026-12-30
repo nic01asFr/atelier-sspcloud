@@ -14,6 +14,7 @@ import pytest
 
 from atelier_voix.bouche import Bouche
 from atelier_voix.liaisons import Dosage
+from atelier_voix.moteurs.base import CADENCE_VOIX
 from atelier_voix.moteurs.faux import FauxVoix
 
 
@@ -21,15 +22,18 @@ class VoixDuTexte(FauxVoix):
     """`morceaux` fois le texte.
 
     Une phrase de `bloquees` s'arrête après son premier morceau et n'en sort plus. Une phrase de `retenues`
-    ne commence qu'à `lacher`. Annulée, la voix met `lenteur_s` à céder.
+    ne commence qu'à `lacher`. Annulée, la voix met `lenteur_s` à céder. Un morceau dure au moins `duree_s`.
     """
 
-    def __init__(self, morceaux: int = 2, *, echecs=(), bloquees=(), retenues=(), lenteur_s: float = 0.0) -> None:
+    def __init__(
+        self, morceaux: int = 2, *, echecs=(), bloquees=(), retenues=(), lenteur_s: float = 0.0, duree_s=0.0
+    ) -> None:
         super().__init__(*[b""] * morceaux, echecs=echecs)
         self.bloquees = set(bloquees)
         self.retenues = set(retenues)
         self.lacher = asyncio.Event()
         self.lenteur_s = lenteur_s
+        self.taille = round(duree_s * CADENCE_VOIX) * 2
         self.annulees: list[str] = []
 
     async def dire(self, texte: str):
@@ -37,7 +41,7 @@ class VoixDuTexte(FauxVoix):
             if texte in self.retenues:
                 await self.lacher.wait()
             async for _ in super().dire(texte):
-                yield texte.encode()
+                yield texte.encode().ljust(self.taille, b"\0")
                 if texte in self.bloquees:
                     await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -67,12 +71,24 @@ class FausseSortie:
         self.instants.append(time.perf_counter())
 
     async def son(self, generation: int, pcm: bytes) -> None:
-        self.envois.append(("son", generation, pcm.decode()))
+        self.envois.append(("son", generation, pcm.decode().rstrip("\0")))
         self.instants.append(time.perf_counter())
         await self.porte.wait()
 
     async def terminer(self) -> None:
         raise AssertionError("la bouche ne met pas fin à l'échange")
+
+
+class Horloge:
+    def __init__(self) -> None:
+        self.instant = 100.0
+
+    def __call__(self) -> float:
+        return self.instant
+
+
+def dites(bouche: Bouche) -> list[str]:
+    return [dite.texte for dite in bouche.dit]
 
 
 def son(generation: int, texte: str) -> tuple:
@@ -85,13 +101,13 @@ async def laisser_faire() -> None:
         await asyncio.sleep(0)
 
 
-def essai(scenario, voix: FauxVoix | None = None) -> None:
+def essai(scenario, voix: FauxVoix | None = None, horloge: Horloge | None = None) -> None:
     """Joue un scénario, ferme la bouche, et vérifie qu'aucune tâche ne reste."""
 
     async def jouer() -> None:
         sortie = FausseSortie()
         moteur = voix or VoixDuTexte()
-        bouche = Bouche(moteur, sortie)
+        bouche = Bouche(moteur, sortie, horloge=horloge or time.monotonic)
         try:
             await asyncio.wait_for(scenario(bouche, moteur, sortie), 5)
         finally:
@@ -110,7 +126,7 @@ def test_les_phrases_sortent_dans_l_ordre() -> None:
         bouche.dire("Deux.", "annonce")
         await laisser_faire()
         assert sortie.envois == [son(0, "Un."), son(0, "Un."), son(0, "Deux."), son(0, "Deux.")]
-        assert bouche.dit == ["Un.", "Deux."]
+        assert dites(bouche) == ["Un.", "Deux."]
 
     essai(scenario)
 
@@ -121,10 +137,10 @@ def test_dit_ne_porte_que_le_son_parti() -> None:
         bouche.dire("Un.", "reponse")
         bouche.dire("Deux.", "reponse")
         await laisser_faire()
-        assert bouche.dit == []
+        assert dites(bouche) == []
         sortie.porte.set()
         await laisser_faire()
-        assert bouche.dit == ["Un.", "Deux."]
+        assert dites(bouche) == ["Un.", "Deux."]
 
     essai(scenario)
 
@@ -135,7 +151,7 @@ def test_le_meublage_n_est_pas_dans_dit() -> None:
         bouche.dire("Je lis un fichier.", "etape")
         bouche.dire("Le toit est plat.", "reponse")
         await laisser_faire()
-        assert bouche.dit == ["Le toit est plat."]
+        assert dites(bouche) == ["Le toit est plat."]
 
     essai(scenario)
 
@@ -158,7 +174,7 @@ def test_une_synthese_qui_echoue_n_arrete_pas_les_suivantes(caplog: pytest.LogCa
         for texte in ("Un.", "Phrase secrète.", "Trois."):
             bouche.dire(texte, "reponse")
         await laisser_faire()
-        assert bouche.dit == ["Un.", "Trois."]
+        assert dites(bouche) == ["Un.", "Trois."]
         bouche.joue(False, 0)
         assert not bouche.parle, "la phrase en échec ne reste pas en file"
 
@@ -212,6 +228,110 @@ def test_un_joue_en_retard_ne_touche_pas_la_generation_courante() -> None:
         assert bouche.parle
 
     essai(scenario)
+
+
+def test_un_client_muet_ne_fait_pas_parler_la_bouche_sans_fin() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+        horloge.instant += 3.9
+        assert bouche.parle, "deux secondes de son, et de quoi absorber le réseau"
+        horloge.instant += 0.2
+        assert not bouche.parle and not bouche.repond
+
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        await bouche.couper("meublage")
+        assert sortie.envois[-1] == ("vider", 1), "l'ancienne réponse ne compte plus"
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
+
+
+def test_une_fin_de_lecture_en_retard_ne_fait_pas_oublier_la_reponse_en_route() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        horloge.instant += 1.0
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+        horloge.instant += 0.2
+        bouche.joue(False, 0)  # parti du client avant que la réponse ne lui arrive
+        assert bouche.parle and bouche.repond
+        horloge.instant += 0.8
+        bouche.joue(False, 0)
+        assert not bouche.parle
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
+
+
+def test_repond_ne_compte_pas_le_meublage() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        assert bouche.parle and not bouche.repond
+        bouche.dire("Le toit est plat.", "reponse")
+        assert bouche.repond
+
+    essai(scenario)
+
+
+def test_entendu_ne_promet_que_les_phrases_surement_finies() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        assert bouche.entendu() is None
+        bouche.dire("J'ai besoin de votre accord.", "annonce")
+        await laisser_faire()
+        assert bouche.entendu() is None, "aucune réponse n'est en cause"
+        for texte in ("Un.", "Deux.", "Trois."):
+            bouche.dire(texte, "reponse")
+        assert bouche.entendu() == ""
+        await laisser_faire()
+        assert dites(bouche)[1:] == ["Un.", "Deux.", "Trois."], "tout est déjà parti"
+        horloge.instant += 0.5
+        bouche.joue(True, 0)
+        horloge.instant += 1.9  # l'annonce est finie, « Un. » ne l'est pas tout à fait
+        assert bouche.entendu() == ""
+        horloge.instant += 0.2
+        assert bouche.entendu() == "Un."
+        horloge.instant += 1.0
+        assert bouche.entendu() == "Deux."
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
+
+
+def test_entendu_ne_promet_pas_une_phrase_dont_le_son_se_fabrique_encore() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Un.", "reponse")
+        await laisser_faire()
+        bouche.joue(True, 0)
+        horloge.instant += 1.5
+        assert bouche.entendu() == ""
+        bouche.joue(False, 0)  # à court de son
+        assert bouche.entendu() == ""
+
+    essai(scenario, VoixDuTexte(2, bloquees={"Un."}, duree_s=1.0), horloge)
+
+
+def test_entendu_ne_promet_rien_d_un_client_qui_ne_dit_pas_jouer() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Un.", "reponse")
+        await laisser_faire()
+        horloge.instant += 1.5
+        assert bouche.entendu() == ""
+        bouche.joue(False, 0)
+        assert bouche.entendu() == "Un.", "il dit avoir fini"
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
 
 
 # --- Se taire --------------------------------------------------------------------------------------------------------
@@ -420,7 +540,7 @@ def test_couper_le_meublage_garde_la_reponse_deja_en_file() -> None:
         sortie.porte.set()
         await laisser_faire()
         assert sortie.envois[1:] == [("vider", 1)] + [son(1, "Le toit est plat.")] * 2 + [son(1, "Et gris.")] * 2
-        assert bouche.dit == ["Le toit est plat.", "Et gris."]
+        assert dites(bouche) == ["Le toit est plat.", "Et gris."]
 
     essai(scenario)
 
@@ -490,14 +610,6 @@ def test_fermer_jette_tout_et_ne_dit_plus_rien() -> None:
 
 
 # --- Le dosage -------------------------------------------------------------------------------------------------------
-
-
-class Horloge:
-    def __init__(self) -> None:
-        self.instant = 100.0
-
-    def __call__(self) -> float:
-        return self.instant
 
 
 def test_jamais_deux_liaisons_de_suite_ni_la_meme_deux_fois() -> None:

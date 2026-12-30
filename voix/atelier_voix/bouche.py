@@ -4,6 +4,9 @@ Une seule tâche envoie, dans l'ordre ; la phrase suivante se fabrique pendant c
 ce qui se fabrique et, si du son est peut-être encore chez le client, ouvrir une nouvelle génération (« vider »).
 
 Le meublage (« liaison », « etape ») se coupe sans taire le reste. Aucun son n'est gardé après sa phrase.
+
+Le client dit seulement quand il commence et finit de jouer. La durée du son parti dit le reste : un son ne finit
+pas avant sa durée, ce qui écarte un « fini » en retard, et un client muet ne laisse pas la bouche parler sans fin.
 """
 
 from __future__ import annotations
@@ -12,13 +15,14 @@ import asyncio
 import collections
 import itertools
 import logging
+import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from .moteurs.base import Voix
+from .moteurs.base import CADENCE_VOIX, Voix
 from .serveur import Sortie
 
 journal = logging.getLogger("atelier_voix.bouche")
@@ -26,28 +30,45 @@ journal = logging.getLogger("atelier_voix.bouche")
 Genre = Literal["reponse", "liaison", "etape", "annonce"]
 MEUBLAGE = ("liaison", "etape")
 
+SANS_NOUVELLES_S = 2.0  # après la fin du son parti : au-delà, un client qui n'a rien dit est tenu pour silencieux
+TOLERANCE_S = 0.1  # l'horloge du client et la nôtre n'avancent pas tout à fait du même pas
+
 
 @dataclass(eq=False)
 class _Phrase:
     texte: str
-    meublage: bool
+    genre: Genre
     sons: asyncio.Queue[bytes | None] = field(default_factory=asyncio.Queue)  # None : le son est complet
     synthese: asyncio.Task[None] | None = None
+
+
+@dataclass(eq=False)
+class Dite:
+    """Une phrase dont du son est parti. `debut` et `fin` : au plus tôt chez le client."""
+
+    texte: str
+    genre: Genre
+    debut: float
+    fin: float
+    entiere: bool = False  # tout son son est parti
+    jouee: bool = False  # le client a fini de la jouer
 
 
 class Bouche:
     """S'emploie dans la boucle asyncio. `dit` : les phrases, hors meublage, dont du son est parti."""
 
-    def __init__(self, voix: Voix, envoyer: Sortie) -> None:
-        self.dit: list[str] = []  # à vider par qui le lit, à chaque nouvelle réponse
+    def __init__(self, voix: Voix, envoyer: Sortie, *, horloge: Callable[[], float] = time.monotonic) -> None:
+        self.dit: list[Dite] = []  # à vider par qui le lit, à chaque nouvelle réponse
         self._voix = voix
         self._sortie = envoyer
+        self._horloge = horloge
         self._generation = 0
         self._file: collections.deque[_Phrase] = collections.deque()  # la première est en cours d'envoi
         self._debit: asyncio.Task[None] | None = None
         self._joue = False  # ce que dit le client
-        # Ce qui est parti et que le client n'a pas fini de jouer : du meublage (vrai), autre chose (faux).
-        self._chez_le_client: set[bool] = set()
+        self._chez_le_client: list[Dite] = []  # ce qui est parti et qu'il n'a pas fini de jouer
+        self._fin = 0.0  # au plus tôt, la fin de tout le son parti
+        self._retard = 0.0  # ce que le client a mis à commencer, réseau compris
         self._vidages: set[asyncio.Task[None]] = set()  # les « vider » en route, que le son attend
         self._annulees: set[asyncio.Task[None]] = set()  # celles qui n'ont pas encore cédé
         self._fermee = False
@@ -55,21 +76,51 @@ class Bouche:
     @property
     def parle(self) -> bool:
         """Une phrase attend ou se fabrique, ou du son est peut-être encore chez le client."""
-        return bool(self._file) or bool(self._chez_le_client) or self._joue
+        return bool(self._file) or self._joue_encore()
+
+    @property
+    def repond(self) -> bool:
+        """Il parle, et pas seulement pour meubler."""
+        restent = [phrase.genre for phrase in self._file]
+        if self._joue_encore():
+            restent += [dite.genre for dite in self._chez_le_client]
+        return any(genre not in MEUBLAGE for genre in restent)
+
+    def entendu(self) -> str | None:
+        """La dernière phrase de la réponse sûrement entendue en entier : vide s'il n'y en a pas, None sans réponse."""
+        reponses = [dite for dite in self.dit if dite.genre == "reponse"]
+        if not reponses and all(phrase.genre != "reponse" for phrase in self._file):
+            return None
+        maintenant = self._horloge()
+        finies = [
+            dite.texte
+            for dite in reponses
+            if dite.jouee or (self._joue and dite.entiere and dite.fin + self._retard <= maintenant)
+        ]
+        return finies[-1] if finies else ""
 
     def dire(self, texte: str, genre: Genre) -> None:
         """Met la phrase en file et rend la main aussitôt."""
         if self._fermee:
             return
-        self._file.append(_Phrase(texte, genre in MEUBLAGE))
+        self._file.append(_Phrase(texte, genre))
         self._relancer()
 
     def joue(self, actif: bool, generation: int) -> None:
         if generation != self._generation:
             return  # en retard : il parle d'un son déjà jeté
+        maintenant = self._horloge()
+        if actif:
+            if not self._joue and self._chez_le_client:
+                self._retard = maintenant - self._chez_le_client[0].debut
+            self._fin = max(self._fin, maintenant)
+        else:
+            # Ce qui n'a pas pu finir est parti après : ce « fini » n'en parle pas.
+            restent = [dite for dite in self._chez_le_client if dite.fin > maintenant + TOLERANCE_S]
+            for dite in self._chez_le_client:
+                dite.jouee = dite.entiere and dite not in restent
+            self._chez_le_client = restent
         self._joue = actif
-        if not actif:
-            self._chez_le_client.clear()
 
     async def couper(self, quoi: Literal["tout", "meublage"]) -> None:
         """Se tait : tout, ou seulement le meublage, sans toucher à la réponse dite ou à venir."""
@@ -77,13 +128,14 @@ class Bouche:
             self._jeter(lambda phrase: True)
             vider = True
         else:
-            self._jeter(lambda phrase: phrase.meublage)
-            vider = self._chez_le_client == {True}  # sinon « vider » emporterait aussi la réponse
+            self._jeter(lambda phrase: phrase.genre in MEUBLAGE)
+            # Avec autre chose que du meublage chez le client, « vider » emporterait aussi la réponse.
+            chez_lui = self._chez_le_client if self._joue_encore() else []
+            vider = bool(chez_lui) and all(dite.genre in MEUBLAGE for dite in chez_lui)
         vidage = None
         if vider:
             self._generation += 1
-            self._joue = False
-            self._chez_le_client.clear()
+            self._oublier_le_client()
             # Une tâche à part : un appelant annulé n'annule pas « vider ». L'envoi l'attend avant tout son.
             envoi = self._sortie.message("vider", generation=self._generation)
             vidage = asyncio.get_running_loop().create_task(envoi)
@@ -102,8 +154,7 @@ class Bouche:
         """Jette tout, sans rien envoyer ; les phrases dites ensuite sont ignorées."""
         self._fermee = True
         self._jeter(lambda phrase: True)
-        self._joue = False
-        self._chez_le_client.clear()
+        self._oublier_le_client()
         self.dit.clear()
         for vidage in self._vidages:
             vidage.cancel()
@@ -148,16 +199,42 @@ class Bouche:
         while self._file:
             self._preparer()
             phrase = self._file[0]
-            a_noter = not phrase.meublage
+            dite: Dite | None = None
             while (son := await phrase.sons.get()) is not None:
                 while self._vidages:
                     await asyncio.wait(set(self._vidages))  # « vider » part avant tout son de sa génération
-                self._chez_le_client.add(phrase.meublage)
+                premier = dite is None
+                dite = self._compter(phrase, dite, len(son) / 2 / CADENCE_VOIX)
                 await self._sortie.son(self._generation, son)
-                if a_noter:
-                    self.dit.append(phrase.texte)
-                    a_noter = False
+                if premier and phrase.genre not in MEUBLAGE:
+                    self.dit.append(dite)
+            if dite is not None:
+                dite.entiere = True
             self._file.popleft()
+
+    # -- chez le client -----------------------------------------------------------------------------------------------
+
+    def _joue_encore(self) -> bool:
+        attendu = self._joue or bool(self._chez_le_client)
+        return attendu and self._horloge() < self._fin + self._retard + SANS_NOUVELLES_S
+
+    def _compter(self, phrase: _Phrase, dite: Dite | None, duree: float) -> Dite:
+        """Note ce morceau de son, qui part, comme étant chez le client."""
+        if not self._joue_encore():
+            self._oublier_le_client()  # il n'a jamais dit avoir fini ce qui précédait
+        debut = max(self._fin, self._horloge())
+        self._fin = debut + duree
+        if dite is None:
+            dite = Dite(phrase.texte, phrase.genre, debut, self._fin)
+        dite.fin = self._fin
+        if dite not in self._chez_le_client:
+            self._chez_le_client.append(dite)
+        return dite
+
+    def _oublier_le_client(self) -> None:
+        self._joue = False
+        self._chez_le_client.clear()
+        self._fin = self._retard = 0.0
 
     async def _fabriquer(self, phrase: _Phrase) -> None:
         try:

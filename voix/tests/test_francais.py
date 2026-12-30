@@ -81,3 +81,13 @@ def test_phrase_en_suspens(texte):
 )
 def test_phrase_complete(texte):
     assert not francais.reste_en_suspens(texte)
+
+
+@pytest.mark.parametrize("texte", ["Mm.", "Euh.", "euh... hum", "Hmm", "Heu, mmh.", "Euuuh", "Hm."])
+def test_une_hesitation(texte: str) -> None:
+    assert francais.est_une_hesitation(texte)
+
+
+@pytest.mark.parametrize("texte", ["Oui.", "Euh oui.", "Hume.", "Ah.", "eu", "M.", "Mm, non", "eux", ""])
+def test_ce_qui_n_est_pas_une_hesitation(texte: str) -> None:
+    assert not francais.est_une_hesitation(texte)

@@ -15,6 +15,7 @@ SUSPENS = re.compile(
     re.IGNORECASE,
 )
 _PONCTUATION_FINALE = " .?!…,;:'’"
+_HESITATION = re.compile(r"e+u+h+|h+e+u+h*|h*m{2,}h*|h+u*m+|m+h+", re.IGNORECASE)
 
 # Des listes courtes : il suffit d'un mot français pour accepter.
 _MOTS_FRANCAIS = frozenset(
@@ -45,6 +46,12 @@ def est_plausible(texte: str) -> bool:
     if len(mots) < 4 or any(mot in _MOTS_FRANCAIS for mot in mots):
         return True
     return sum(mot in _MOTS_ETRANGERS for mot in mots) < 2
+
+
+def est_une_hesitation(texte: str) -> bool:
+    """Rien que des « euh » et des « hum » : la personne n'a encore rien dit."""
+    mots = re.findall(r"\w+", texte)
+    return bool(mots) and all(_HESITATION.fullmatch(mot) for mot in mots)
 
 
 def reste_en_suspens(texte: str) -> bool:
