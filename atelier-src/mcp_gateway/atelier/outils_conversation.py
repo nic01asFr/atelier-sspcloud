@@ -913,11 +913,16 @@ class OutilsAtelier:
         if demande is None:
             raise _Refus(f"demande inconnue : {identifiant}")
         self._garder_le_perimetre_du_lanceur(demande)
-        toujours = (args.get("portee") or "") == "toujours"
+        toujours = (args.get("portee") or "") == "toujours" and not self._vaut_une_fois(demande)
         return {
             "action": resume_de_l_action(demande),
             "portee": "toujours" if toujours else "cette fois seulement",
         }
+
+    def _vaut_une_fois(self, demande: Any) -> bool:
+        from mcp_gateway.atelier.acces_du_telephone import vaut_une_fois
+
+        return vaut_une_fois(self.store, demande)
 
     def _garder_le_perimetre_du_lanceur(self, demande: Any, exiger_supervision: bool = False) -> None:
         """Un agent supervisé ne reçoit d'un lanceur que ce qui reste dans son projet.
@@ -979,6 +984,7 @@ class OutilsAtelier:
             demande.genre != "question"
             and choix == "allow"
             and (args.get("portee") or "") == "toujours"
+            and not self._vaut_une_fois(demande)
         )
         if demande.genre == "question":
             reponse = reponse_aux_questions(demande, args.get("reponses") or [])

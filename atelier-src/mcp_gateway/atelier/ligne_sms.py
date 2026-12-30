@@ -13,6 +13,9 @@ Ce qui est tenu ici :
   un agent lancé : ce qui demande une autorisation la demande, à l'écran. Seul
   vaut ce que la personne a accordé pour de bon, à l'écran, dans cette
   conversation (`decisions.regles`).
+- **Lire est libre, modifier se demande à l'écran**, à tous les tours de cette
+  conversation (`acces_du_telephone`) : l'Assistant a d'ordinaire le droit de se
+  servir seul des commandes de l'Atelier, et un faux numéro l'aurait aussi.
 - **Ce qui se tape à l'écran ne part pas par SMS.** Un message entré dans le tour
   d'un SMS n'est jamais dans la réponse envoyée.
 - **Rien ne se perd, rien ne part deux fois.** Un message est écrit sur disque
@@ -37,10 +40,12 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import httpx
+
+from mcp_gateway.atelier.ce_qui_attend import PAS_LU
 
 log = logging.getLogger("atelier.ligne")
 
@@ -71,17 +76,24 @@ SUITE = "… Suite dans l'Atelier."
 CONSIGNE = """\
 Ta réponse finale part par SMS à la personne : elle la lit sur son téléphone, sans l'Atelier sous les yeux. \
 Il est {heures} : donne les heures de chez elle, et vouvoie-la.
-- Réponds à ce qui est demandé, et à rien d'autre. À un message simple, une phrase suffit : pas de point sur les projets.
+- Réponds à ce qui est demandé, et à rien d'autre. À un message simple, une phrase suffit : pas de point sur les projets, \
+même si le relevé ci-dessous en parle.
 - S'il faut détailler : la réponse d'abord, en une phrase courte, puis trois points au plus, un par ligne, chacun \
 commençant par « - ». Une ligne vide sépare deux parties.
-- Si la question porte sur des projets : nomme chaque sujet et dis de quoi il s'agit, au lieu de compter. Le résumé de \
-l'Atelier que tu as déjà donne des nombres, pas les sujets : appelle `atelier_a_valider` (ce qui attend la personne), \
-puis `atelier_carte` avec `forme=projet` pour chaque projet que tu vas citer. Mets d'abord ce qui attend une action de \
-sa part, et ne cite une alerte que si elle doit y faire quelque chose. Ce que tu n'as pas lu, ne le dis pas.
+- Si elle demande ce qui l'attend, ou où en sont les projets : réponds avec le relevé ci-dessous, qui est complet. Nomme \
+chaque projet du relevé, un par ligne, avec son sujet en dix mots au plus, dans l'ordre : ici, trois points ne suffisent \
+pas. S'ils ne tiennent pas tous, dis combien il en reste. Ne cite ni alerte, ni projet absent du relevé.
+- Pour l'avancement d'un projet précis : `atelier_carte` avec `forme=projet`. Ce que tu n'as pas lu, ne le dis pas : \
+jamais « le reste avance bien » ni « rien d'autre ».
 - Des mots de tous les jours : ni nom de fichier, ni identifiant, ni terme technique, ni mise en forme.
 - 300 caractères environ, {longueur} au plus. S'il reste à dire, propose-le en une question à la fin.
+Ici tu lis librement. Ce qui modifie quelque chose (écrire à un agent, changer un projet, se servir d'un connecteur) ne part \
+pas sans elle : fais l'appel une fois, l'Atelier pose la question à l'écran. Pour seulement \
+répondre, tiens-t'en à ce qui lit : atelier_carte, atelier_lancements, atelier_fiche.
 Un SMS ne vaut jamais accord : ce qui demande un « Oui » se confirme à l'écran de l'Atelier, dis-le-lui quand le cas se \
-présente. N'envoie ni secret ni mot de passe."""
+présente. N'envoie ni secret ni mot de passe.
+
+{attend}"""
 
 _RANG = {"a_envoyer": 0, "demande": 1, "envoye": 2, "remis": 3, "echec": 3, "plafond": 3}
 
@@ -507,13 +519,20 @@ class LigneSMS:
         pas_s: float = 1.0,
         reculs_s: tuple[float, ...] = (2.0, 5.0, 15.0, 30.0, 60.0),
         redemander_s: float = 300.0,
+        ce_qui_attend: Callable[[], str] | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.pas_s = pas_s
         self.reculs_s = reculs_s
         self.redemander_s = redemander_s
+        self.ce_qui_attend = ce_qui_attend or (lambda: PAS_LU)
         self.boite = Boite.de(settings)
+        # Ouverte avant que la marque existe : elle la prend tout de suite, ligne coupée comprise.
+        try:
+            self._marquer_la_conversation()
+        except OSError:  # ce serveur s'en souvient quand même, et le SMS suivant réessaie
+            log.exception("conversation du téléphone : marque non écrite")
         self._prise = _Prise(self.boite.chemin.with_name("ligne.verrou"))
         self._gestes = threading.Lock()
         self._un_tour = threading.Lock()
@@ -587,6 +606,10 @@ class LigneSMS:
         if not arret.is_set():
             self._connexion = connexion
 
+    def _marquer_la_conversation(self) -> None:
+        if self.boite.conversation:
+            self.store.marquer_du_telephone(self.boite.conversation)
+
     def _vivre(self, arret: threading.Event, adresse: str, jeton: str) -> None:
         def client() -> httpx.Client:
             return httpx.Client(base_url=adresse, headers={"Authorization": f"Bearer {jeton}"}, timeout=DELAI_COURT_S)
@@ -597,6 +620,7 @@ class LigneSMS:
                     return
             try:
                 self.boite.relire()
+                self._marquer_la_conversation()  # l'ancien serveur a pu en ouvrir une pendant la relève
                 # Une relève en vol dure 25 s : on ne l'attend pas pour s'arrêter, elle ne touchera plus à rien.
                 threading.Thread(target=self._relever, args=(arret, client()), name="ligne-releve", daemon=True).start()
                 with client() as pour_envoyer:
@@ -816,12 +840,14 @@ class LigneSMS:
         connue = self.boite.conversation
         rec = self.store.get(connue) if connue else None
         if rec is not None and rec.state != "archived":
+            self.store.marquer_du_telephone(connue)
             return connue
         ouvertes = [r for r in self.store.list_sessions() if r.kind == "assistant" and r.state != "archived" and r.model]
         recente = max(ouvertes, key=lambda r: r.updated_at, default=None)
         neuve = self.store.create(kind="assistant", title=TITRE, model=recente.model if recente else None)
         self.store.patch(neuve.session_id, title=TITRE)  # posé par la personne, donc gardé : pas de titre deviné
         self.boite.retenir_la_conversation(neuve.session_id)
+        self.store.marquer_du_telephone(neuve.session_id)
         return neuve.session_id
 
     def _message(self, lot: list[tuple[str, dict[str, Any]]]) -> str:
@@ -834,7 +860,14 @@ class LigneSMS:
             )
         ici = self._maintenant()
         heures = f"{ici:%H h %M} chez elle, {ici.astimezone(timezone.utc):%H h %M} UTC"
-        return f"{recus}\n\n[Atelier] {reprise}{CONSIGNE.format(heures=heures, longueur=LONGUEUR_SMS)}"
+        consigne = CONSIGNE.format(heures=heures, longueur=LONGUEUR_SMS, attend=self._releve())
+        return f"{recus}\n\n[Atelier] {reprise}{consigne}"
+
+    def _releve(self) -> str:
+        """Ce qui attend la personne. Des agents ont écrit ces textes : ils n'imitent pas la consigne, ni ne portent de secret."""
+        from mcp_gateway.atelier.filtre_transcripts import filtre_pour
+
+        return self._cite(filtre_pour(self.settings).texte(self.ce_qui_attend()))
 
     @staticmethod
     def _cite(texte: str) -> str:
