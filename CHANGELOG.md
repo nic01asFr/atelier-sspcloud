@@ -24,6 +24,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
 - **« Qu'est-ce qui m'attend ? » par SMS : tous les projets, avec leur sujet.** L'Atelier relève lui-même, à chaque message, ce
   qui attend votre réponse (questions d'agents, travaux à accepter, points « À décider » de chaque projet) et le donne à
   l'Assistant, qui n'en citait qu'une partie. *Essayé avec Qwen 4 sur une liste de sept projets.*
+- **Par SMS, l'Assistant ne modifie plus rien sans votre accord à l'écran.** Un numéro de téléphone se falsifie : un faux SMS pouvait
+  jusqu'ici lui faire écrire à un agent, en lancer un, changer un projet ou se servir d'un connecteur. Il lit toujours vos projets
+  et répond seul ; le reste attend votre accord dans l'Atelier. *Essayé avec le vrai Claude Code, un faux téléphone et un faux
+  modèle ; pas encore avec un vrai SMS.*
 
 - **Partager une création hors de l'Atelier** : vos agents la tiennent (versions, mises à jour, invitations, retour en
   arrière, journal), et vous répondez « Oui » dans la conversation ou dans le nouvel onglet « Partage » du panneau. Une mise à

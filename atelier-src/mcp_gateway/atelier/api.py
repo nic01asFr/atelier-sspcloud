@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from mcp_gateway.compositions.entrees import EntreesInvalides
 from mcp_gateway.atelier import __version__, assistant_projet, git_repos
 from mcp_gateway.atelier.diagnostic import diagnostic as diagnostic_du_service
+from mcp_gateway.atelier.acces_du_telephone import vaut_une_fois
 from mcp_gateway.atelier.drain import attendre_les_tours
 from mcp_gateway.atelier.commandes.modele import Refus
 from mcp_gateway.atelier.outils_d_agent import poser_les_profils_du_projet, profils_du_projet
@@ -2501,6 +2502,7 @@ def build_app(
         # seul champ du protocole qui lui revienne mot pour mot.
         pour_toujours = (
             demande.genre != "question" and choix == "allow" and (body.portee or "") == "toujours"
+            and not vaut_une_fois(store, demande)
         )
         if demande.genre == "question":
             reponse = reponse_aux_questions(demande, body.reponses or [])

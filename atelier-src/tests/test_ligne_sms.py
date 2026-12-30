@@ -29,6 +29,9 @@ from mcp_gateway.atelier.ligne_sms import (
 from mcp_gateway.atelier.sessions import SessionStore
 
 
+RESERVES = {"ask": ["mcp__atelier__atelier_envoyer"], "deny": ["Write"]}
+
+
 class Harnais(FakeHarness):
     """Répond ce qu'on lui dit, en prenant le temps qu'on lui donne."""
 
@@ -81,7 +84,9 @@ def harnais() -> Harnais:
 @pytest.fixture()
 def store(reglages: AtelierSettings, harnais: Harnais) -> SessionStore:
     reglages.ensure_dirs()
-    return SessionStore(reglages, harnais)
+    store = SessionStore(reglages, harnais)
+    store.reserves_du_telephone = lambda _rec: RESERVES
+    return store
 
 
 @pytest.fixture()
@@ -130,8 +135,59 @@ def test_le_tour_ne_recoit_aucun_droit_de_plus(ouvrir, relais, harnais, store) -
     relais.recevoir("a2", "deux")
     attendre(lambda: len(relais.envois) == 2)
     assert [a["permission_mode"] for a in harnais.appels] == ["default", "default"]
+    assert all(a["regles_imposees"] == RESERVES for a in harnais.appels)
     # Personne ne regarde ce tour : une question l'endort au lieu de retenir la ligne dix minutes.
     assert not any(a["peut_attendre"] for a in harnais.appels)
+
+
+def test_une_conversation_d_avant_les_reserves_les_prend_des_le_demarrage(ouvrir, relais, harnais, store, reglages) -> None:
+    """Un message tapé à l'écran avant le SMS suivant relit déjà le fil du téléphone."""
+    ancienne = store.create(kind="assistant", title=TITRE)
+    Boite.de(reglages).retenir_la_conversation(ancienne.session_id)
+    ouvrir()
+    attendre(lambda: store.est_du_telephone(ancienne.session_id))
+    store.send(ancienne.session_id, "tapé à l'écran")
+    assert harnais.appels[-1]["regles_imposees"] == RESERVES
+
+
+def test_ligne_coupee_la_conversation_porte_deja_la_marque(relais, store, reglages) -> None:
+    ancienne = store.create(kind="assistant", title=TITRE)
+    Boite.de(reglages).retenir_la_conversation(ancienne.session_id)
+    LigneSMS(reglages, store)
+    assert store.est_du_telephone(ancienne.session_id)
+
+
+def test_une_marque_qui_ne_s_ecrit_pas_n_ouvre_pas_une_conversation_a_chaque_essai(relais, store, reglages, monkeypatch) -> None:
+    def refuser(_sid: str) -> None:
+        raise OSError("disque plein")
+
+    ligne = LigneSMS(reglages, store)
+    monkeypatch.setattr(store, "marquer_du_telephone", refuser)
+    for _ in range(3):
+        with pytest.raises(OSError):
+            ligne._conversation()
+    assert len(conversations(store)) == 1
+
+
+def test_une_conversation_ouverte_par_l_ancien_serveur_pendant_la_releve_les_prend_aussi(ouvrir, relais, store, reglages) -> None:
+    """Deux serveurs vivent ensemble au redémarrage ; l'ancien, qui tient encore la ligne, peut ouvrir la conversation."""
+    ecrire_les_reglages(reglages, {"sms": True, "adresse": relais.adresse})
+    ecrire_le_jeton(reglages, JETON)
+    ligne = LigneSMS(reglages, store, pas_s=0.02, reculs_s=(0.02,))
+    ouverte_par_l_ancien = store.create(kind="assistant", title=TITRE)
+    Boite.de(reglages).retenir_la_conversation(ouverte_par_l_ancien.session_id)
+    ligne.demarrer()
+    try:
+        attendre(lambda: store.est_du_telephone(ouverte_par_l_ancien.session_id))
+    finally:
+        ligne.arreter(attendre_s=5)
+
+
+def test_la_consigne_dit_ce_que_la_conversation_ne_fait_pas_seule(ouvrir, relais, harnais) -> None:
+    ouvrir()
+    relais.recevoir("a1", "Dis à l'agent du jardin de continuer")
+    attendre(lambda: relais.envois)
+    assert "modifie" in harnais.appels[-1]["message"] and "l'Atelier pose la question à l'écran" in harnais.appels[-1]["message"]
 
 
 def test_le_meme_message_presente_deux_fois_ne_compte_qu_une_fois(ouvrir, relais, harnais) -> None:
