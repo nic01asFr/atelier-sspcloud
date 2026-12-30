@@ -48,12 +48,14 @@ class Bouche:
         self._joue = False  # ce que dit le client
         # Ce qui est parti et que le client n'a pas fini de jouer : du meublage (vrai), autre chose (faux).
         self._chez_le_client: set[bool] = set()
+        self._vidage: asyncio.Task[None] | None = None  # le dernier « vider », que le son attend
+        self._annulees: set[asyncio.Task[None]] = set()  # celles qui n'ont pas encore cédé
         self._fermee = False
 
     @property
     def parle(self) -> bool:
-        """Une phrase attend, se fabrique, ou se joue chez le client."""
-        return bool(self._file) or self._joue
+        """Une phrase attend ou se fabrique, ou du son est peut-être encore chez le client."""
+        return bool(self._file) or bool(self._chez_le_client) or self._joue
 
     def dire(self, texte: str, genre: Genre) -> None:
         """Met la phrase en file et rend la main aussitôt."""
@@ -72,29 +74,39 @@ class Bouche:
     async def couper(self, quoi: Literal["tout", "meublage"]) -> None:
         """Se tait : tout, ou seulement le meublage, sans toucher à la réponse dite ou à venir."""
         if quoi == "tout":
-            annulees = self._jeter(lambda phrase: True)
+            self._jeter(lambda phrase: True)
             vider = True
         else:
-            annulees = self._jeter(lambda phrase: phrase.meublage)
+            self._jeter(lambda phrase: phrase.meublage)
             vider = self._chez_le_client == {True}  # sinon « vider » emporterait aussi la réponse
+        vidage = None
         if vider:
             self._generation += 1
             self._joue = False
             self._chez_le_client.clear()
-            # Appelé avant toute autre attente : aucune trame de la nouvelle génération ne le double.
-            await self._sortie.message("vider", generation=self._generation)
+            # Une tâche à part : un appelant annulé n'annule pas « vider ». L'envoi l'attend avant tout son.
+            envoi = self._sortie.message("vider", generation=self._generation)
+            vidage = self._vidage = asyncio.get_running_loop().create_task(envoi)
+            # Son échec est lu même si l'appelant n'est plus là pour le recevoir.
+            vidage.add_done_callback(lambda tache: tache.cancelled() or tache.exception())
         self._relancer()
-        if annulees:
-            await asyncio.wait(annulees)
+        if vidage is not None:
+            await asyncio.wait([vidage])
+        await self._attendre_les_annulees()
+        if vidage is not None and not vidage.cancelled():
+            vidage.result()  # son échec revient à l'appelant
 
     async def fermer(self) -> None:
         """Jette tout, sans rien envoyer ; les phrases dites ensuite sont ignorées."""
         self._fermee = True
-        annulees = self._jeter(lambda phrase: True)
+        self._jeter(lambda phrase: True)
         self._joue = False
+        self._chez_le_client.clear()
         self.dit.clear()
-        if annulees:
-            await asyncio.wait(annulees)
+        if self._vidage is not None and not self._vidage.done():
+            self._vidage.cancel()
+            await asyncio.wait([self._vidage])
+        await self._attendre_les_annulees()
 
     # -- la file ------------------------------------------------------------------------------------------------------
 
@@ -111,8 +123,8 @@ class Bouche:
             if phrase.synthese is None:
                 phrase.synthese = asyncio.get_running_loop().create_task(self._fabriquer(phrase))
 
-    def _jeter(self, visee: Callable[[_Phrase], bool]) -> list[asyncio.Task[None]]:
-        """Ôte les phrases visées ; rend leurs tâches annulées, à attendre."""
+    def _jeter(self, visee: Callable[[_Phrase], bool]) -> None:
+        """Ôte les phrases visées et annule leurs tâches."""
         annulees = []
         # L'envoi ne s'arrête que si sa phrase est visée : il reprendra sur la suivante.
         if self._debit is not None and self._file and visee(self._file[0]):
@@ -121,8 +133,13 @@ class Bouche:
         annulees += [phrase.synthese for phrase in self._file if visee(phrase) and phrase.synthese is not None]
         for tache in annulees:
             tache.cancel()
+            self._annulees.add(tache)
+            tache.add_done_callback(self._annulees.discard)
         self._file = collections.deque(phrase for phrase in self._file if not visee(phrase))
-        return annulees
+
+    async def _attendre_les_annulees(self) -> None:
+        if self._annulees:
+            await asyncio.wait(set(self._annulees))
 
     async def _debiter(self) -> None:
         while self._file:
@@ -130,6 +147,8 @@ class Bouche:
             phrase = self._file[0]
             a_noter = not phrase.meublage
             while (son := await phrase.sons.get()) is not None:
+                while self._vidage is not None and not self._vidage.done():
+                    await asyncio.wait([self._vidage])  # « vider » part avant tout son de sa génération
                 self._chez_le_client.add(phrase.meublage)
                 await self._sortie.son(self._generation, son)
                 if a_noter:

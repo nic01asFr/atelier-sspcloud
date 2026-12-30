@@ -18,34 +18,51 @@ from atelier_voix.moteurs.faux import FauxVoix
 
 
 class VoixDuTexte(FauxVoix):
-    """`morceaux` fois le texte. Une phrase de `bloquees` s'arrête après son premier morceau et n'en sort plus."""
+    """`morceaux` fois le texte.
 
-    def __init__(self, morceaux: int = 2, *, echecs=(), bloquees=()) -> None:
+    Une phrase de `bloquees` s'arrête après son premier morceau et n'en sort plus. Une phrase de `retenues`
+    ne commence qu'à `lacher`. Annulée, la voix met `lenteur_s` à céder.
+    """
+
+    def __init__(self, morceaux: int = 2, *, echecs=(), bloquees=(), retenues=(), lenteur_s: float = 0.0) -> None:
         super().__init__(*[b""] * morceaux, echecs=echecs)
         self.bloquees = set(bloquees)
+        self.retenues = set(retenues)
+        self.lacher = asyncio.Event()
+        self.lenteur_s = lenteur_s
         self.annulees: list[str] = []
 
     async def dire(self, texte: str):
         try:
+            if texte in self.retenues:
+                await self.lacher.wait()
             async for _ in super().dire(texte):
                 yield texte.encode()
                 if texte in self.bloquees:
                     await asyncio.Event().wait()
         except asyncio.CancelledError:
             self.annulees.append(texte)
+            if self.lenteur_s:
+                await asyncio.sleep(self.lenteur_s)
             raise
 
 
 class FausseSortie:
-    """Garde ce qui part. Porte fermée, `son` ne rend pas la main."""
+    """Garde ce qui part. Porte fermée, `son` ne rend pas la main ; `porte_message` retient les messages."""
 
     def __init__(self) -> None:
         self.envois: list[tuple] = []
         self.instants: list[float] = []
         self.porte = asyncio.Event()
         self.porte.set()
+        self.porte_message = asyncio.Event()
+        self.porte_message.set()
+        self.message_en_panne = False
 
     async def message(self, type: str, **champs) -> None:
+        if self.message_en_panne:
+            raise RuntimeError("envoi impossible")
+        await self.porte_message.wait()
         self.envois.append((type, champs["generation"]))
         self.instants.append(time.perf_counter())
 
@@ -142,7 +159,8 @@ def test_une_synthese_qui_echoue_n_arrete_pas_les_suivantes(caplog: pytest.LogCa
             bouche.dire(texte, "reponse")
         await laisser_faire()
         assert bouche.dit == ["Un.", "Trois."]
-        assert not bouche.parle
+        bouche.joue(False, 0)
+        assert not bouche.parle, "la phrase en échec ne reste pas en file"
 
     with caplog.at_level(logging.DEBUG):
         essai(scenario, VoixDuTexte(echecs={"Phrase secrète."}))
@@ -163,6 +181,22 @@ def test_parle_tant_qu_une_phrase_attend_ou_se_joue_chez_le_client() -> None:
         await laisser_faire()
         assert bouche.parle, "tout est parti, le client joue encore"
         bouche.joue(False, 0)
+        assert not bouche.parle
+
+    essai(scenario)
+
+
+def test_parle_entre_la_derniere_trame_et_le_debut_de_lecture() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Un.", "reponse")
+        await laisser_faire()
+        assert bouche.parle, "le son est chez le client, qui n'a encore rien dit"
+        bouche.joue(True, 0)
+        bouche.joue(False, 0)
+        assert not bouche.parle
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+        await bouche.fermer()
         assert not bouche.parle
 
     essai(scenario)
@@ -210,6 +244,102 @@ def test_couper_tout() -> None:
         assert sortie.envois[2:] == [son(1, "Quatre."), son(1, "Quatre.")]
 
     essai(scenario, VoixDuTexte(bloquees={"Deux."}))
+
+
+def test_vider_part_sans_attendre_qu_une_voix_lente_cede() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        au_depart = asyncio.all_tasks()
+        sortie.porte.clear()
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+
+        debut = time.perf_counter()
+        await bouche.couper("tout")
+        assert sortie.envois[-1] == ("vider", 1)
+        assert sortie.instants[-1] - debut < 0.05
+        assert time.perf_counter() - debut >= 0.09, "couper attend pourtant que la voix ait cédé"
+        assert asyncio.all_tasks() == au_depart
+
+    essai(scenario, VoixDuTexte(bloquees={"Deux."}, lenteur_s=0.1))
+
+
+def test_vider_part_avant_tout_son_de_sa_generation() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+
+        sortie.porte_message.clear()
+        coupe = asyncio.create_task(bouche.couper("meublage"))
+        await laisser_faire()
+        voix.lacher.set()
+        await laisser_faire()
+        assert sortie.envois == [son(0, "Voyons ça.")] * 2, "le son de la réponse attend « vider »"
+        sortie.porte_message.set()
+        await coupe
+        await laisser_faire()
+        assert sortie.envois[2:] == [("vider", 1)] + [son(1, "Le toit est plat.")] * 2
+
+    essai(scenario, VoixDuTexte(retenues={"Le toit est plat."}))
+
+
+def test_couper_annulee_envoie_quand_meme_vider_puis_la_reponse() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+
+        sortie.porte_message.clear()
+        coupe = asyncio.create_task(bouche.couper("meublage"))
+        await laisser_faire()
+        coupe.cancel()
+        await asyncio.wait([coupe])
+        assert coupe.cancelled()
+
+        sortie.porte.set()
+        sortie.porte_message.set()
+        await laisser_faire()
+        assert sortie.envois[1:] == [("vider", 1)] + [son(1, "Le toit est plat.")] * 2
+
+    essai(scenario)
+
+
+def test_un_vider_qui_echoue_n_arrete_pas_la_reponse() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        sortie.porte.clear()
+        bouche.dire("Voyons ça.", "liaison")
+        bouche.dire("Le toit est plat.", "reponse")
+        await laisser_faire()
+
+        sortie.message_en_panne = True
+        with pytest.raises(RuntimeError):
+            await bouche.couper("meublage")
+        sortie.porte.set()
+        await laisser_faire()
+        assert sortie.envois[1:] == [son(1, "Le toit est plat.")] * 2
+
+    essai(scenario)
+
+
+def test_fermer_attend_ce_qu_une_coupe_annulee_a_laisse() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        au_depart = asyncio.all_tasks()
+        sortie.porte.clear()
+        bouche.dire("Un.", "reponse")
+        bouche.dire("Deux.", "reponse")
+        await laisser_faire()
+
+        sortie.porte_message.clear()
+        coupe = asyncio.create_task(bouche.couper("tout"))
+        await laisser_faire()
+        coupe.cancel()
+        await asyncio.wait([coupe])
+        await bouche.fermer()
+        assert asyncio.all_tasks() == au_depart
+
+    essai(scenario, VoixDuTexte(bloquees={"Deux."}, lenteur_s=0.02))
 
 
 def test_chaque_coupe_de_tout_ouvre_une_generation() -> None:
