@@ -338,6 +338,10 @@ class Harness(ABC):
         """Retire un message que l'agent n'a pas encore lu. Faux s'il est trop tard."""
         return self.messages.annuler(session_id, message_id)
 
+    def reveiller(self, session_id: str, **configuration: Any) -> bool:
+        """Démarre l'agent avant son prochain message. Faux : rien n'a été démarré."""
+        return False
+
     def changer_de_mode(self, session_id: str, mode: str) -> str:
         """Le mode de la conversation a changé : que son processus ne garde pas l'ancien.
 
@@ -829,6 +833,8 @@ class ClaudeHarness(Harness):
         # Un résumé de la conversation (`/compact`) se joue sans garde-fou et sans
         # outils : aucun message de la personne ne s'y glisse, il attend le vrai tour.
         self._seuls: set[str] = set()
+        # Un départ à la fois par conversation : un réveil et un tour n'en lancent pas chacun un.
+        self._departs: dict[str, threading.Lock] = {}
         self._verrou = threading.Lock()
         self._veilleur: threading.Thread | None = None
         self._menage: threading.Thread | None = None
@@ -897,6 +903,8 @@ class ClaudeHarness(Harness):
         env.pop("ATELIER_GITHUB_TOKEN", None)
         # Un agent partage par les commandes `atelier_diffusion_*`, qui attendent l'accord de la personne ; pas avec ce jeton.
         env.pop("ATELIER_DIFFUSION_JETON", None)
+        # Celui du service voix : l'Atelier seul l'appelle, pour la personne.
+        env.pop("ATELIER_VOIX_JETON", None)
         try:
             from mcp_gateway.atelier import git_repos
 
@@ -1245,28 +1253,24 @@ class ClaudeHarness(Harness):
                 for ensemble in (self._en_demarrage, self._arretes_au_depart, self._interrompus, self._seuls):
                     ensemble.discard(session_id)
 
-    def _jouer_le_tour(
+    def _le_processus(
         self,
         session_id: str,
-        message: str,
         *,
         cwd: Path,
         model: str | None,
         resume: bool,
-        transcript_path: Path,
         log_path: Path,
-        timeout_s: int,
         claude_session_id: str | None = None,
         mcp_config_path: Path | None = None,
         permission_mode: str = "",
         effort: str = "",
-        peut_attendre: bool = False,
         agent_name: str = "",
-        poids_initial: int = 0,
-        on_event: Callable[[AtelierEvent], None] | None = None,
         regles_imposees: dict[str, list[str]] | None = None,
         env_en_plus: dict[str, str] | None = None,
-    ) -> TurnResult:
+        quoi: str = "turn",
+    ) -> ProcessusVivant:
+        """Le processus gardé s'il convient encore, sinon un neuf. À appeler avec le verrou de `_depart`."""
         claude = self._resolve_claude_bin()
         cli_id = (claude_session_id or session_id).strip()
 
@@ -1308,7 +1312,6 @@ class ClaudeHarness(Harness):
         # du dossier, que Claude Code lit de lui-même (project_context).
 
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        transcript_path.parent.mkdir(parents=True, exist_ok=True)
         cwd.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -1323,7 +1326,7 @@ class ClaudeHarness(Harness):
         stamp = datetime.now(timezone.utc).isoformat()
         with log_path.open("a", encoding="utf-8") as lf:
             lf.write(
-                f"\n--- turn {stamp} resume={resume} cli_id={cli_id} atelier_id={session_id} "
+                f"\n--- {quoi} {stamp} resume={resume} cli_id={cli_id} atelier_id={session_id} "
                 f"mcp={mcp_config_path or 'bridge'} ---\n"
             )
             # Quatre mots ne disaient rien de ce qui compte pour comprendre
@@ -1374,6 +1377,48 @@ class ClaudeHarness(Harness):
             with log_path.open("a", encoding="utf-8") as lf:
                 lf.write("processus repris (pid %s)" % vivant.proc.pid + chr(10))
             vivant.purger_la_sortie()
+        return vivant
+
+    def _jouer_le_tour(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        cwd: Path,
+        model: str | None,
+        resume: bool,
+        transcript_path: Path,
+        log_path: Path,
+        timeout_s: int,
+        claude_session_id: str | None = None,
+        mcp_config_path: Path | None = None,
+        permission_mode: str = "",
+        effort: str = "",
+        peut_attendre: bool = False,
+        agent_name: str = "",
+        poids_initial: int = 0,
+        on_event: Callable[[AtelierEvent], None] | None = None,
+        regles_imposees: dict[str, list[str]] | None = None,
+        env_en_plus: dict[str, str] | None = None,
+    ) -> TurnResult:
+        cli_id = (claude_session_id or session_id).strip()
+        stamp = datetime.now(timezone.utc).isoformat()
+        transcript_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._depart(session_id):
+            vivant = self._le_processus(
+                session_id,
+                cwd=cwd,
+                model=model,
+                resume=resume,
+                log_path=log_path,
+                claude_session_id=claude_session_id,
+                mcp_config_path=mcp_config_path,
+                permission_mode=permission_mode,
+                effort=effort,
+                agent_name=agent_name,
+                regles_imposees=regles_imposees,
+                env_en_plus=env_en_plus,
+            )
         proc = vivant.proc
         self._procs[session_id] = proc
         with self._verrou:
@@ -1752,6 +1797,35 @@ class ClaudeHarness(Harness):
 
     # -- les processus gardés ---------------------------------------------
 
+    def _depart(self, session_id: str) -> threading.Lock:
+        with self._verrou:
+            return self._departs.setdefault(session_id, threading.Lock())
+
+    def reveiller(self, session_id: str, **configuration: Any) -> bool:
+        """Démarre le processus du prochain tour sans rien lui dire : il se prépare pendant que la personne parle.
+
+        `configuration` : celle de ce tour, telle que `_le_processus` la reçoit ; autrement il en relancerait un.
+        Faux, et rien ne bouge, si un tour travaille ici ou si des tours tiennent toutes les places.
+        """
+        if not self.settings.cli_processus_vivant:
+            return False
+        with self._depart(session_id):
+            with self._verrou:
+                au_travail = self._en_tour | self._en_demarrage
+                connu = session_id in self._vivants
+            complet = len(au_travail) >= max(1, int(self.settings.cli_processus_max))
+            if session_id in au_travail or (complet and not connu):
+                return False
+            if not connu:
+                self._nettoyer_les_processus(a_venir=1)
+            try:
+                self._le_processus(session_id, quoi="réveil", **configuration).dernier_usage = time.monotonic()
+            except OSError as exc:
+                log.warning("réveil de %s impossible : %s", session_id[:8], type(exc).__name__)
+                return False
+        self._assurer_le_veilleur()
+        return True
+
     @staticmethod
     def _empreinte(
         cwd: Path,
@@ -1806,14 +1880,17 @@ class ClaudeHarness(Harness):
         self._eteindre(session_id, de_force=vivant.proc.poll() is None)
         return None
 
-    def _eteindre(self, session_id: str, *, de_force: bool = False) -> None:
+    def _eteindre(self, session_id: str, *, de_force: bool = False, au_repos: bool = False) -> None:
         """Referme un processus gardé : l'entrée d'abord, la force ensuite.
 
         Fermer l'entrée suffit d'ordinaire — le CLI sort quand il n'a plus
         rien à lire. `de_force` est pour ce qui ne doit pas attendre : une
-        interruption, un tour abandonné.
+        interruption, un tour abandonné. `au_repos` : sauf si un tour vient de
+        le reprendre.
         """
         with self._verrou:
+            if au_repos and session_id in self._en_tour | self._en_demarrage:
+                return
             vivant = self._vivants.pop(session_id, None)
         self._procs.pop(session_id, None)
         if vivant is None:
@@ -1834,11 +1911,11 @@ class ClaudeHarness(Harness):
                 proc.wait(timeout=5)
         vivant.attendre_les_erreurs()
 
-    def _nettoyer_les_processus(self) -> None:
+    def _nettoyer_les_processus(self, a_venir: int = 0) -> None:
         """Éteint ce qui a trop attendu, ce qui est mort, et ce qui dépasse le plafond.
 
         Jamais un processus dont un tour travaille. Le plafond retire les moins
-        récents d'abord.
+        récents d'abord ; `a_venir` : les places à laisser libres.
         """
         maintenant = time.monotonic()
         with self._verrou:
@@ -1854,16 +1931,16 @@ class ClaudeHarness(Harness):
             or v.proc.poll() is not None
         ]
         for sid in trop_vieux:
-            self._eteindre(sid)
+            self._eteindre(sid, au_repos=True)
         restants = sorted(
             ((sid, v) for sid, v in garés if sid not in trop_vieux),
             key=lambda item: item[1].dernier_usage,
         )
         with self._verrou:
             total = len(self._vivants)
-        excedent = total - max(1, int(self.settings.cli_processus_max))
+        excedent = total + a_venir - max(1, int(self.settings.cli_processus_max))
         for sid, _ in restants[: max(0, excedent)]:
-            self._eteindre(sid)
+            self._eteindre(sid, au_repos=True)
 
     def _veiller(self) -> None:
         """Nettoie maintenant, et s'assure qu'un fil repassera.

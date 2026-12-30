@@ -615,6 +615,7 @@ class SessionStore:
         self._a_arreter: set[str] = set()
         self._lecture_du_fil = LectureDuFil(filtrer=lambda texte: filtre_pour(settings).texte(texte))
         self._marquees_du_telephone: set[str] = set()  # vaut aussi quand le repère n'a pas pu s'écrire
+        self._verrou_des_connecteurs = threading.Lock()
         self._verrou_des_tours = threading.Lock()
         self._verrou_des_titres = threading.Lock()
         self._fil_des_titres: threading.Thread | None = None
@@ -2046,6 +2047,115 @@ class SessionStore:
             return regles_du_tour(self.settings, rec.slug, [], Path(rec.cwd), rec.kind), None
         return None, None
 
+    def _bornes_du_tour(
+        self,
+        rec: SessionRecord,
+        claude_cli_id: str,
+        *,
+        mode: str = "",
+        regles: dict[str, list[str]] | None = None,
+        env_tour: dict[str, str] | None = None,
+        autonome: bool = False,
+        jamais_libre: bool = False,
+    ) -> tuple[dict[str, list[str]] | None, dict[str, str] | None, str]:
+        """Les règles d'un tour, son environnement et son mode."""
+        # Le tour du lancement arrive avec ses règles déjà composées (`lancements`).
+        if regles is None:
+            regles, env_tour = self._regles_d_un_message(rec, autonome)
+        regles = self._avec_les_reserves(rec, regles)
+        # `mode` : celui qu'un appelant demande pour ce seul tour
+        # (atelier_envoyer), déjà vérifié par lui — jamais un bypass que
+        # ni la conversation ni le projet n'accordaient.
+        mode_du_tour = mode or self._mode_du_tour(rec, claude_cli_id)
+        if jamais_libre and mode_du_tour == BYPASS:
+            mode_du_tour = "default"
+        return regles, env_tour, mode_du_tour
+
+    def _connecteurs_du_tour(self, rec: SessionRecord) -> Path:
+        from mcp_gateway.atelier.mcp_sync import lier_le_projet, materialize_session_mcp
+
+        # Le `.mcp.json` du dossier dit la même chose que le fichier
+        # effectif : la conversation reprise dans VS Code ou au terminal
+        # aura les mêmes connecteurs.
+        # Un seul à la fois : le réveil et le tour écrivent par le même fichier provisoire.
+        with self._verrou_des_connecteurs:
+            lier_le_projet(self.settings, Path(rec.cwd), kind=rec.kind)
+            return materialize_session_mcp(
+                self.settings,
+                rec.session_id,
+                kind=rec.kind,
+                cwd=Path(rec.cwd),
+                mcp_overlay=rec.mcp_overlay or None,
+                agent_name=self._nom_wikichat(rec),
+            )
+
+    def _processus_du_tour(
+        self,
+        rec: SessionRecord,
+        claude_cli_id: str,
+        *,
+        resume: bool,
+        mcp_config_path: Path | None,
+        regles: dict[str, list[str]] | None,
+        env_tour: dict[str, str] | None,
+        mode_du_tour: str,
+    ) -> dict[str, Any]:
+        """Ce qui fait le processus d'un tour, le même pour le tour et pour le réveil qui le précède."""
+        return {
+            "cwd": Path(rec.cwd),
+            "model": rec.model or None,
+            "resume": resume,
+            "claude_session_id": claude_cli_id,
+            "log_path": Path(rec.log_path),
+            "mcp_config_path": mcp_config_path,
+            # La même règle que VS Code et le terminal : le choix de la
+            # conversation, sinon le défaut du projet, sinon celui du
+            # service (`modes_permission.mode_resolu`). Plus de bypass
+            # implicite pour un tour sans interlocuteur.
+            "permission_mode": mode_du_tour,
+            "effort": rec.effort or self.settings.effort,
+            "agent_name": self._nom_wikichat(rec),
+            # Seulement quand il y en a : un harnais écrit avant le lot D
+            # (ceux des tests) ne connaît pas ces arguments.
+            **({"regles_imposees": regles} if regles else {}),
+            **({"env_en_plus": env_tour} if env_tour else {}),
+        }
+
+    def reveiller(self, session_id: str) -> bool:
+        """Démarre l'agent comme le tour d'une phrase dite le voudra. Faux si un tour tient la conversation.
+
+        Rien n'est écrit sur la fiche : un message peut arriver pendant ce temps.
+        """
+        from mcp_gateway.atelier.project_context import ecrire_contexte
+
+        rec = self.get(session_id)
+        if rec is None or rec.state == "archived":
+            raise KeyError(session_id)
+        if self.occupee(session_id) or self.harness.tour_en_cours(session_id):
+            return False
+        try:
+            _normalize_assistant_cwd(self.settings, rec)
+            ecrire_contexte(Path(rec.cwd), rec.slug, self.settings)
+            mcp_config_path = self._connecteurs_du_tour(rec)
+        except OSError as exc:
+            log.warning("réveil de %s impossible : %s", session_id[:8], type(exc).__name__)
+            return False
+        resume = self._should_resume_claude(rec)
+        claude_cli_id = self._claude_cli_id(rec) if resume else rec.session_id
+        regles, env_tour, mode = self._bornes_du_tour(rec, claude_cli_id, jamais_libre=True)
+        return self.harness.reveiller(
+            session_id,
+            **self._processus_du_tour(
+                rec,
+                claude_cli_id,
+                resume=resume,
+                mcp_config_path=mcp_config_path,
+                regles=regles,
+                env_tour=env_tour,
+                mode_du_tour=mode,
+            ),
+        )
+
     # Posé par `commandes.apps_projets` au montage ; absent : rien en fin de tour.
     synchro_des_apps: Any = None
 
@@ -2194,20 +2304,7 @@ class SessionStore:
         self.save(rec)
         mcp_config_path: Path | None = None
         try:
-            from mcp_gateway.atelier.mcp_sync import lier_le_projet, materialize_session_mcp
-
-            # Le `.mcp.json` du dossier dit la même chose que le fichier
-            # effectif : la conversation reprise dans VS Code ou au terminal
-            # aura les mêmes connecteurs.
-            lier_le_projet(self.settings, Path(rec.cwd), kind=rec.kind)
-            mcp_config_path = materialize_session_mcp(
-                self.settings,
-                session_id,
-                kind=rec.kind,
-                cwd=Path(rec.cwd),
-                mcp_overlay=rec.mcp_overlay or None,
-                agent_name=self._nom_wikichat(rec),
-            )
+            mcp_config_path = self._connecteurs_du_tour(rec)
         except OSError as exc:
             rec.cause = f"mcp_materialize: {exc}"
         with self._verrou_des_tours:
@@ -2226,46 +2323,37 @@ class SessionStore:
                 on_event(fin)
             return TurnResult(session_id=session_id, exit_code=0, events=[fin])
         try:
-            # Le tour du lancement arrive avec ses règles déjà composées (`lancements`).
-            if regles is None:
-                regles, env_tour = self._regles_d_un_message(rec, autonome)
-            regles = self._avec_les_reserves(rec, regles)
-            # `mode` : celui qu'un appelant demande pour ce seul tour
-            # (atelier_envoyer), déjà vérifié par lui — jamais un bypass que
-            # ni la conversation ni le projet n'accordaient.
-            mode_du_tour = mode or self._mode_du_tour(rec, claude_cli_id)
-            if jamais_libre and mode_du_tour == BYPASS:
-                mode_du_tour = "default"
+            regles, env_tour, mode_du_tour = self._bornes_du_tour(
+                rec,
+                claude_cli_id,
+                mode=mode,
+                regles=regles,
+                env_tour=env_tour,
+                autonome=autonome,
+                jamais_libre=jamais_libre,
+            )
             self.harness.messages.ouvrir_le_tour(session_id, libre=mode_du_tour == BYPASS, dit=jamais_libre)
             result = self.harness.run_turn(
                 session_id,
                 full_message,
-                cwd=Path(rec.cwd),
-                model=rec.model or None,
-                resume=resume,
-                claude_session_id=claude_cli_id,
                 transcript_path=Path(rec.transcript_path),
-                log_path=Path(rec.log_path),
                 timeout_s=(
                     int(delai_s)
                     if delai_s and delai_s > 0
                     else self.settings.turn_timeout_s
                 ),
-                mcp_config_path=mcp_config_path,
-                # La même règle que VS Code et le terminal : le choix de la
-                # conversation, sinon le défaut du projet, sinon celui du
-                # service (`modes_permission.mode_resolu`). Plus de bypass
-                # implicite pour un tour sans interlocuteur.
-                permission_mode=mode_du_tour,
                 peut_attendre=peut_attendre,
-                effort=rec.effort or self.settings.effort,
-                agent_name=self._nom_wikichat(rec),
                 poids_initial=self.poids_de_la_conversation(rec) if resume else 0,
                 on_event=on_event,
-                # Seulement quand il y en a : un harnais écrit avant le lot D
-                # (ceux des tests) ne connaît pas ces arguments.
-                **({"regles_imposees": regles} if regles else {}),
-                **({"env_en_plus": env_tour} if env_tour else {}),
+                **self._processus_du_tour(
+                    rec,
+                    claude_cli_id,
+                    resume=resume,
+                    mcp_config_path=mcp_config_path,
+                    regles=regles,
+                    env_tour=env_tour,
+                    mode_du_tour=mode_du_tour,
+                ),
             )
         except Exception as exc:  # noqa: BLE001 — surface cause to API
             rec.state = "failed"

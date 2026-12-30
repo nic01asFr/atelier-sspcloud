@@ -4,25 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
-from banc_acces import NOTE, Banc, Flux, HarnaisTenu, attendre, demande, servir
+from banc_acces import NOTE, Banc, Flux, HarnaisTenu, attendre, demande, servir, servir_le_claude_de_carton
 
-from mcp_gateway.atelier import harness as module
 from mcp_gateway.atelier.api import DecisionBody
 from mcp_gateway.atelier.commandes.catalogue import FAIT, REFUSE
 from mcp_gateway.atelier.commandes.modele import ENGAGEANTE, ORIGINE_MCP, Commande, Contexte, Effet
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.harness import ClaudeHarness
 from mcp_gateway.atelier.journal import avec_la_note, sans_la_note
-
-FAUX = Path(__file__).with_name("faux_claude.py")
 
 
 @pytest.fixture()
@@ -32,24 +27,7 @@ def banc(reglages: AtelierSettings, tmp_path: Path) -> Iterator[Banc]:
 
 @pytest.fixture()
 def vrai(reglages: AtelierSettings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Banc]:
-    """Le vrai harnais, sur le `claude` de carton : une demande sans réponse endort le tour en une seconde."""
-    popen = subprocess.Popen
-
-    def lancer(cmd: Any, **options: Any) -> Any:
-        if isinstance(cmd, list) and str(cmd[0]) == str(FAUX):
-            cmd = [sys.executable, str(FAUX), *cmd[1:]]
-        return popen(cmd, **options)
-
-    monkeypatch.setattr(module.subprocess, "Popen", lancer)
-    monkeypatch.setattr(ClaudeHarness, "_resolve_claude_bin", lambda self: FAUX)
-    monkeypatch.setattr(ClaudeHarness, "BATTEMENT_ATTENTE", 0.1)
-    reglages.compaction_seuil_jetons = 0
-    reglages.veille_apres_s = 1
-    harnais = ClaudeHarness(reglages)
-    yield from servir(reglages, harnais)
-    for sid in harnais.processus_vivants():
-        harnais.interrupt(sid)
-    harnais.attendre_le_menage()
+    yield from servir_le_claude_de_carton(reglages, monkeypatch)
 
 
 # -- le contrat ------------------------------------------------------------------------------------
