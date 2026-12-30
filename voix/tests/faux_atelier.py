@@ -258,6 +258,13 @@ class FauxAtelier(httpx.AsyncBaseTransport):
         self.tour = False
         self.publier("fin", cause="veille")
 
+    def repondre_a_l_endormie(self) -> None:
+        """La réponse donnée à l'écran relance l'agent, sans dire à quelle demande elle répond."""
+        self.publier(
+            "systeme", cause="message_systeme", text="Reprise : l'agent repart là où il attendait votre réponse."
+        )
+        self.ouvrir_un_tour("[Atelier] Tu attendais l'accord de la personne pour : WebSearch — actus. Elle l'a accordé.")
+
     def rendre_la_decision(self, outil: str, identifiant: str = "demande-1") -> None:
         self.publier("decision_rendue", tool=outil, tool_id=identifiant, cause="allow")
 
