@@ -142,7 +142,7 @@ test("vider se tait aussitôt, et la lecture dit qu'elle a fini", async () => {
 // ── Ce que le navigateur tient ──────────────────────────────────────────
 
 /** Un navigateur au minimum : un contexte, un micro, et des nœuds qui retiennent ce qu'on leur envoie. */
-function fauxNavigateur({ refus = "", attendre = null } = {}) {
+function fauxNavigateur({ refus = "", attendre = null, sansModules = false } = {}) {
   const vus = { pistes: [], noeuds: {}, modules: [], demandes: [], contextes: [] };
   class Contexte {
     constructor() {
@@ -150,7 +150,10 @@ function fauxNavigateur({ refus = "", attendre = null } = {}) {
       this.sampleRate = 48000;
       this.currentTime = 0;
       this.destination = {};
-      this.audioWorklet = { addModule: async (u) => void vus.modules.push(String(u)) };
+      this.audioWorklet = { addModule: async (u) => {
+        vus.modules.push(String(u));
+        if (sansModules) throw Object.assign(new Error("Unable to load a worklet's module."), { name: "AbortError", code: 20 });
+      } };
       vus.contextes.push(this);
     }
     createGain() {
@@ -228,6 +231,14 @@ for (const [nom, code] of [["NotAllowedError", "refuse"], ["NotFoundError", "san
     assert.equal(nav.vus.contextes[0].state, "closed");
   });
 }
+
+test("un module de son qui ne se charge pas : la voix est indisponible, le micro n'y est pour rien", async () => {
+  const nav = fauxNavigateur({ sansModules: true });
+  const son = creerSon({ nav });
+  await assert.rejects(son.ouvrir(), { code: "indisponible" });
+  son.fermer();
+  assert.ok(nav.vus.pistes[0].arretee);
+});
 
 test("fermer arrête la piste du micro, même accordée après coup", async () => {
   const nav = fauxNavigateur();

@@ -631,7 +631,14 @@ export function createChatController(ctx) {
     }
   }
 
-  async function assurerConversation(texte) {
+  /**
+   * Fait naître la conversation, et rend son identifiant.
+   *
+   * @param {string} texte — le premier message, dont un projet neuf tire son nom
+   * @param {{ suivre?: (id: string) => boolean }} [options] — faux : l'écran est parti ailleurs pendant la
+   *   naissance, il y reste
+   */
+  async function assurerConversation(texte, { suivre = () => true } = {}) {
     if (S.estAssistant(state)) {
       // L'Assistant n'a pas de projet : sa conversation naît dans son dossier.
       const rec = await api.createSession(state.token, {
@@ -641,12 +648,13 @@ export function createChatController(ctx) {
       });
       state.modeleEnAttente = "";
       await appliquerLesConnecteursEnAttente(rec.session_id);
+      if (!suivre(rec.session_id)) return rec.session_id;
       S.setSessionId(state, rec.session_id);
       S.poserLeFil(state, rec.session_id, { curseur: 0 });
       S.setPendingProjectSlug(state, null);
       await refreshSessions(state);
       writeQuery?.();
-      return;
+      return rec.session_id;
     }
     let slug = S.projetDAccueil(state);
     // Le projet créé par « Nouveau projet » n'a pas été renommé : il prend le nom
@@ -676,6 +684,7 @@ export function createChatController(ctx) {
       state.modeEnAttente = "";
     }
     await appliquerLesConnecteursEnAttente(rec.session_id);
+    if (!suivre(rec.session_id)) return rec.session_id;
     if (titreAuDepart && estSansNom(projetExistant)) {
       try {
         await api.patchProject(state.token, slug, { title: titreAuDepart });
@@ -696,6 +705,7 @@ export function createChatController(ctx) {
       S.setSessionMcp(state, null);
     }
     writeQuery?.();
+    return rec.session_id;
   }
 
   /**

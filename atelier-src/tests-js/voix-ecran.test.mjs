@@ -19,7 +19,7 @@ const SESSIONS = [
 ];
 
 /** La page au minimum, une voix factice, et l'état de l'Atelier. */
-async function monter({ session = "general", etat = { installee: true, joignable: true, occupee: false }, preparer } = {}) {
+async function monter({ session = "general", etat = { installee: true, joignable: true, occupee: false }, preparer, micro = "", enPanne = false } = {}) {
   installerDom();
   globalThis.window = new (document.body.constructor)("window");
   Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.actif });
@@ -58,19 +58,23 @@ async function monter({ session = "general", etat = { installee: true, joignable
     render: () => banc.controleur.rendre(),
     ouvrirAssistant: noter("ouvrirAssistant"),
     ouvrirGeneral: noter("ouvrirGeneral"),
-    assurerConversation: async () => {
+    assurerConversation: async (suivre) => {
       noter("assurerConversation")();
-      setSessionId(state, "general-2");
-      banc.controleur.rendre();
+      if (suivre("general-2")) setSessionId(state, "general-2");
+      return "general-2";
     },
     arreterLeTour: noter("arreterLeTour"),
     ouvrir: (options) => {
+      if (enPanne) throw new Error("The number of hardware contexts provided is greater than the maximum bound");
       const voix = { recus: [], arretee: 0, options };
       for (const nom of ["couper", "micro", "volume", "tenir", "reprendre"]) voix[nom] = (...a) => void voix.recus.push([nom, ...a]);
       voix.terminer = () => (voix.arretee += 1);
       banc.voix = voix;
       banc.ouvertures.push(voix);
       options.surEtat({ etat: "prepare", etape: "", accord: null });
+      // Comme la liaison : la conversation ne se demande qu'une fois le micro accordé.
+      if (micro) Promise.resolve().then(() => options.surErreur({ code: micro, phrase: "" }));
+      else voix.conversation = Promise.resolve().then(() => (typeof options.sessionId === "function" ? options.sessionId() : options.sessionId));
       return voix;
     },
   });
@@ -126,17 +130,19 @@ test("la bande prend la place de la zone de saisie et réveille l'agent sans att
   assert.equal(banc.page.bande.hidden, false);
   assert.equal(banc.page.composer.hidden, true);
   assert.equal(banc.titre(), "La voix se prépare");
-  assert.equal(await banc.voix.options.sessionId, "general");
+  assert.equal(banc.voix.options.sessionId, "general");
   assert.equal(banc.voix.arretee, 0, "un réveil manqué ne ferme rien");
 });
 
-test("dans une conversation neuve de l'Assistant, la conversation naît d'abord", async () => {
+test("dans une conversation neuve de l'Assistant, la conversation naît une fois le micro accordé", async () => {
   const banc = await monter({ session: "" });
   cliquer(banc.page.bouton);
   assert.ok(banc.voix, "la voix s'ouvre dans le clic");
+  assert.deepEqual(banc.appels, []);
   await laisserFaire();
-  assert.equal(await banc.voix.options.sessionId, "general-2");
+  assert.equal(await banc.voix.conversation, "general-2");
   assert.equal(banc.voix.arretee, 0);
+  assert.equal(banc.page.bande.hidden, false);
   assert.deepEqual(banc.appels, [["assurerConversation"], ["preparer", "general-2"]]);
 });
 
@@ -145,6 +151,29 @@ test("voix injoignable : la phrase le dit, le micro s'éteint", async () => {
   assert.equal(banc.voix.arretee, 1);
   assert.match(banc.page.alerte.textContent, /La voix est indisponible\./);
   assert.equal(banc.page.composer.hidden, false);
+});
+
+test("micro refusé dans une conversation neuve : rien n'est créé, et l'alerte reste", async () => {
+  const banc = await parler({ session: "", micro: "refuse" });
+  assert.deepEqual(banc.appels, []);
+  banc.controleur.rendre();
+  assert.match(banc.page.alerte.textContent, /Le micro est bloqué\./);
+  assert.equal(banc.page.composer.hidden, false);
+});
+
+test("voix injoignable dans une conversation neuve : la phrase reste à l'écran", async () => {
+  const banc = await parler({ session: "", etat: { installee: true, joignable: false, occupee: false } });
+  banc.controleur.rendre();
+  assert.match(banc.page.alerte.textContent, /La voix est indisponible\./);
+  assert.equal(banc.page.bande.hidden, true);
+});
+
+test("le navigateur refuse le son : la voix est indisponible, la zone de saisie revient", async () => {
+  const banc = await parler({ enPanne: true });
+  assert.match(banc.page.alerte.textContent, /La voix est indisponible\./);
+  assert.equal(banc.page.bande.hidden, true);
+  assert.equal(banc.page.composer.hidden, false);
+  assert.ok(!banc.appels.length, "personne n'est réveillé pour rien");
 });
 
 // ── Les erreurs ─────────────────────────────────────────────────────────
@@ -179,11 +208,24 @@ test("l'alerte ne suit pas dans une autre conversation", async () => {
   assert.equal(banc.page.alerte.textContent, "");
 });
 
+test("l'alerte ne suit pas dans l'autre espace, et « Réessayer » vise la conversation à l'écran", async () => {
+  const banc = await parler({ session: "", micro: "refuse" });
+  const reessayer = banc.page.alerte.querySelector("button");
+  banc.state.espace = "projets";
+  banc.state.pendingProjectSlug = "demo";
+  cliquer(reessayer);
+  assert.deepEqual(banc.appels, [["ouvrirAssistant", "demo"]]);
+  assert.equal(banc.ouvertures.length, 1);
+  banc.controleur.rendre();
+  assert.equal(banc.page.alerte.textContent, "");
+});
+
 // ── Ce qui éteint le micro ──────────────────────────────────────────────
 
 for (const [nom, partir] of [
   ["changer de conversation", (b) => setSessionId(b.state, "general-2")],
   ["ranger la conversation", (b) => setSessionId(b.state, null)],
+  ["changer d'espace", (b) => (b.state.espace = "projets")],
   ["aller dans une autre vue", (b) => (b.state.view = "reglages")],
   ["se déconnecter", (b) => (b.state.token = "")],
   ["fermer l'onglet", () => window.dispatchEvent(new Event("pagehide"))],
@@ -222,6 +264,19 @@ test("au retour de l'arrière-plan, le son reprend", async () => {
   assert.deepEqual(banc.voix.recus, [["reprendre"]]);
 });
 
+test("un bouton qui se cache avec le focus le donne au micro", async () => {
+  const banc = await parler();
+  const micro = document.activeElement;
+  banc.etat("parle");
+  banc.boutonDit("Le faire taire").focus();
+  banc.etat("ecoute");
+  assert.equal(document.activeElement, micro);
+  banc.page.champ.focus();
+  banc.etat("parle");
+  banc.etat("ecoute");
+  assert.equal(document.activeElement, banc.page.champ, "le focus posé ailleurs y reste");
+});
+
 // ── Les gestes ──────────────────────────────────────────────────────────
 
 test("Échap fait taire quand la voix parle, sans fermer la bande", async () => {
@@ -234,6 +289,44 @@ test("Échap fait taire quand la voix parle, sans fermer la bande", async () => 
   cliquer(banc.boutonDit("Le faire taire"));
   assert.deepEqual(banc.voix.recus, [["couper"], ["couper"]]);
   assert.equal(banc.page.bande.hidden, false);
+});
+
+test("une fenêtre ouverte garde Échap et la barre d'espace", async () => {
+  const banc = await parler();
+  banc.etat("parle");
+  cliquer(banc.boutonDit("micro"));
+  banc.state.modal = { type: "confirmer" };
+  touche("keydown", "Escape");
+  assert.ok(!touche("keydown", " ").defaultPrevented);
+  assert.deepEqual(banc.voix.recus, [["micro", false]]);
+});
+
+test("un second clic aussitôt après « Parler » tombe à côté des boutons", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const banc = await parler();
+  assert.ok(banc.page.bande.classList.contains("bande-voix-arrive"));
+  t.mock.timers.tick(400);
+  assert.ok(!banc.page.bande.classList.contains("bande-voix-arrive"));
+});
+
+test("la voix se ferme pendant qu'on tient le micro : le relâcher ne fait rien, et l'échange suivant repart de zéro", async () => {
+  const banc = await parler();
+  banc.etat("ecoute");
+  cliquer(banc.boutonDit("micro"));
+  const micro = banc.boutonDit("Micro coupé");
+  micro.dispatchEvent(new Event("pointerdown"));
+  banc.voix.options.surErreur({ code: "coupee", phrase: "" });
+  micro.dispatchEvent(new Event("pointerup"));
+  micro.dispatchEvent(new Event("click", { detail: 1 }));
+  assert.equal(banc.page.bande.hidden, true);
+  cliquer(banc.page.bouton);
+  await laisserFaire();
+  cliquer(micro);
+  micro.dispatchEvent(new Event("pointerdown"));
+  banc.voix.options.surErreur({ code: "coupee", phrase: "" });
+  cliquer(banc.page.bouton);
+  await laisserFaire();
+  assert.ok(!touche("keydown", " ", { sur: micro }).defaultPrevented, "micro ouvert, la touche garde son sens");
 });
 
 test("couper et rendre le micro, régler le volume", async () => {
@@ -319,6 +412,20 @@ test("le volume choisi vaut encore à la conversation suivante", async () => {
   assert.deepEqual(banc.voix.recus, [["volume", 0.3]]);
 });
 
+for (const [nom, montrer] of [
+  ["je parle", (b) => b.etat("parle")],
+  ["accord", (b) => b.etat("parle", { accord: { outil: "Bash" } })],
+  ["écoute", (b) => b.etat("ecoute")],
+]) {
+  test(`un tour travaille, « ${nom} » : « Arrêter le travail » reste à l'écran`, async () => {
+    const banc = await parler();
+    banc.state.sessions[0].state = "running";
+    montrer(banc);
+    assert.ok(banc.boutonDit("Arrêter le travail"));
+    assert.equal(!!banc.boutonDit("Le faire taire"), nom !== "écoute");
+  });
+}
+
 test("« Arrêter le travail » arrête le tour, pas la voix", async () => {
   const banc = await parler();
   banc.etat("reflechit");
@@ -344,6 +451,15 @@ test("la phrase en cours se montre, puis s'efface quand elle est dans le fil", a
   assert.equal(banc.phrase(), "« et est-ce que les essais… »", "la réponse n'est que dans le fil");
   banc.voix.options.surTexte({ qui: "vous", texte: "Et est-ce que les essais sont prévus ?", definitif: true });
   assert.ok(!banc.phrase().includes("essais"));
+});
+
+test("une coupure oublie la phrase commencée", async () => {
+  const banc = await parler();
+  banc.etat("ecoute");
+  banc.voix.options.surTexte({ qui: "vous", texte: "et est-ce que", definitif: false });
+  banc.etat("prepare");
+  banc.etat("ecoute");
+  assert.ok(!banc.phrase().includes("est-ce que"));
 });
 
 test("l'accord renvoie à la carte du fil, et s'efface avec elle", async () => {

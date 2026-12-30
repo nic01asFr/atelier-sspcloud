@@ -66,7 +66,7 @@ export function creerSon({ surTrame, surLecture, surPerte, nav = navigateurCoura
     try {
       await Promise.all(["capture", "lecture"].map((nom) => contexte.audioWorklet.addModule(adresse(nom))));
     } catch {
-      throw erreur("sans_micro");
+      throw erreur("indisponible");
     }
   }
 

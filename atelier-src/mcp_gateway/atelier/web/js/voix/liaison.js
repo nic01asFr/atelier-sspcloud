@@ -21,11 +21,14 @@ const RETARD_MAX = 5 * 32000;
 // Les fermetures du relais après lesquelles revenir ne servirait à rien.
 const FERMETURES = { 1000: "coupee", 4401: "coupee", 4403: "coupee", 4409: "occupee" };
 
+const FINS_DU_SON = ["refuse", "sans_micro", "indisponible"];
+
 /**
  * À appeler dans le clic qui la demande.
  *
  * @param {object} ctx
- * @param {string | Promise<string>} ctx.sessionId
+ * @param {string | (() => Promise<string>)} ctx.sessionId — une fonction : la conversation à faire naître, une fois le
+ *   micro accordé
  * @param {"conversation" | "dictee"} [ctx.mode]
  * @param {(e: { etat: string, etape: string, accord: { outil: string } | null }) => void} ctx.surEtat
  * @param {(t: { qui: string, texte: string, definitif: boolean }) => void} ctx.surTexte
@@ -202,9 +205,16 @@ export function ouvrirLaVoix({
 
   async function ouvrir() {
     try {
-      [conversation] = await Promise.all([sessionId, son.ouvrir()]);
+      await son.ouvrir();
     } catch (e) {
-      finir(e?.code || "indisponible", e?.code ? "" : e?.message || "");
+      finir(FINS_DU_SON.includes(e?.code) ? e.code : "indisponible");
+      return;
+    }
+    if (fini) return;
+    try {
+      conversation = await (typeof sessionId === "function" ? sessionId() : sessionId);
+    } catch (e) {
+      finir("indisponible", e?.status ? e.message : ""); // ce que l'Atelier répond se lit, une panne du réseau non
       return;
     }
     if (!fini) brancher();

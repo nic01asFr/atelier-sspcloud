@@ -36,7 +36,8 @@ const aSaBarreDEspace = (cible) =>
  * @param {() => void} ctx.render
  * @param {(slug: string) => void} ctx.ouvrirAssistant
  * @param {() => void} ctx.ouvrirGeneral
- * @param {() => Promise<void>} ctx.assurerConversation — fait naître celle de l'Assistant général
+ * @param {(suivre: (id: string) => boolean) => Promise<string>} ctx.assurerConversation — fait naître celle de
+ *   l'Assistant général ; `suivre` dit si l'écran l'attend encore
  * @param {() => void} ctx.arreterLeTour
  */
 export function createVoix({
@@ -51,9 +52,10 @@ export function createVoix({
 }) {
   let installee = false;
   let bande = null;
-  let ouverte = null; // l'échange en cours : { voix, sessionId, vue, dit, micro, tenu, demandeVue }
-  let fin = null; // { code, phrase, sessionId }
+  let ouverte = null; // l'échange en cours : { voix, espace, sessionId, vue, dit, micro, tenu, demandeVue }
+  let fin = null; // { code, phrase, espace, sessionId }
   let volume = VOLUME_DE_DEPART;
+  let fenetre = false; // une fenêtre est ouverte par-dessus : les touches sont à elle
 
   async function charger() {
     try {
@@ -84,7 +86,8 @@ export function createVoix({
   function parler() {
     if (ouverte) return;
     const ici = {
-      sessionId: state.sessionId,
+      espace: state.espace,
+      sessionId: state.sessionId, // nulle : la conversation est à naître
       vue: { etat: "prepare", etape: "", accord: null },
       dit: "",
       micro: true,
@@ -94,63 +97,79 @@ export function createVoix({
     const encore = () => ouverte === ici;
     ouverte = ici;
     fin = null;
-    ici.voix = ouvrir({
-      sessionId: conversation(ici),
-      mode: "conversation",
-      surEtat(vue) {
-        if (vue.accord !== ici.vue.accord) ici.demandeVue = false;
-        ici.vue = vue;
-        if (encore()) rendre();
-      },
-      surTexte({ qui, texte, definitif }) {
-        if (qui !== "vous") return;
-        ici.dit = definitif ? "" : texte;
-        if (encore()) rendre();
-      },
-      surErreur: ({ code, phrase }) => encore() && fermer({ code, phrase, sessionId: state.sessionId }),
-    });
+    try {
+      ici.voix = ouvrir({
+        sessionId: ici.sessionId || (() => naitre(ici)),
+        mode: "conversation",
+        surEtat(vue) {
+          if (vue.accord !== ici.vue.accord) ici.demandeVue = false;
+          if (vue.etat === "prepare") ici.dit = ""; // la ligne d'avant ne dira pas la fin de cette phrase
+          ici.vue = vue;
+          if (encore()) rendre();
+        },
+        surTexte({ qui, texte, definitif }) {
+          if (qui !== "vous") return;
+          ici.dit = definitif ? "" : texte;
+          if (encore()) rendre();
+        },
+        surErreur: ({ code, phrase }) => encore() && fermer({ code, phrase }),
+      });
+    } catch {
+      fermer({ code: "indisponible", phrase: "" }); // le navigateur n'a plus de son à donner
+      return;
+    }
+    if (ici.sessionId) reveiller(ici.sessionId);
     if (volume !== VOLUME_DE_DEPART) ici.voix.volume(volume);
     verifier(encore);
     render();
-    bande.focaliser();
+    bande.accueillir();
   }
 
-  async function conversation(ici) {
-    if (!ici.sessionId) {
-      await assurerConversation();
-      ici.sessionId = state.sessionId;
-      if (ouverte === ici) render();
+  const reveiller = (id) => void api.preparerLaVoix(id).catch(() => {}); // il se réveillera à la première phrase
+
+  /** La conversation neuve. Celle qui naît pendant qu'on part ailleurs ne s'impose ni à l'écran ni à la voix. */
+  async function naitre(ici) {
+    const id = await assurerConversation((nee) => {
+      if (ouverte !== ici || quittee()) return false;
+      ici.sessionId = nee;
+      return true;
+    });
+    if (ouverte === ici) {
+      reveiller(id);
+      render();
     }
-    api.preparerLaVoix(ici.sessionId).catch(() => {}); // il se réveillera à la première phrase
-    return ici.sessionId;
+    return id;
   }
 
   /** Le bouton a pu paraître il y a des heures : on redemande, sans retenir l'ouverture. */
   async function verifier(encore) {
     const etat = await api.etatDeLaVoix().catch(() => null);
-    if (encore() && etat && !etat.joignable) fermer({ code: "indisponible", phrase: "", sessionId: state.sessionId });
+    if (encore() && etat && !etat.joignable) fermer({ code: "indisponible", phrase: "" });
   }
 
+  /** `raison` nulle : on l'a voulu. Sinon l'alerte reste là où l'on parlait. */
   function fermer(raison = null) {
     if (!ouverte) return;
-    const { voix } = ouverte;
+    const { voix, espace, sessionId } = ouverte;
     const avaitLeFocus = !!document.activeElement?.closest?.("#bande-voix");
     ouverte = null;
-    fin = raison;
-    voix.terminer();
+    fin = raison && { ...raison, espace, sessionId };
+    voix?.terminer();
     render();
     if (avaitLeFocus) $("btn-parler").focus({ preventScroll: true });
   }
 
-  /** La conversation ouverte n'est plus celle à qui l'on parle. */
-  const quittee = () =>
-    !state.token || state.view !== "code" || (!!ouverte.sessionId && ouverte.sessionId !== state.sessionId);
+  const aLEcran = ({ espace, sessionId }) => espace === state.espace && sessionId === state.sessionId;
+
+  /** L'écran montre autre chose que la conversation à qui l'on parle, ou que l'endroit où elle naît. */
+  const quittee = () => !state.token || state.view !== "code" || !aLEcran(ouverte);
 
   // -- les gestes -------------------------------------------------------------
 
   const taire = () => ouverte?.voix.couper();
 
   function micro(actif) {
+    if (!ouverte) return;
     Object.assign(ouverte, { micro: actif, tenu: false });
     ouverte.voix.micro(actif);
     rendre();
@@ -169,7 +188,7 @@ export function createVoix({
   }
 
   function auClavier(e) {
-    if (!ouverte || e.defaultPrevented) return;
+    if (!ouverte || fenetre || e.defaultPrevented) return;
     if (e.key === "Escape" && ouverte.vue.etat === "parle") taire();
     if (e.key !== " " || ouverte.micro || aSaBarreDEspace(e.target)) return;
     e.preventDefault();
@@ -194,6 +213,8 @@ export function createVoix({
       fin = null;
       rendre();
     });
+    // Noté avant tout le monde : Échap ferme la fenêtre, et elle ne serait déjà plus là.
+    document.addEventListener("keydown", () => (fenetre = !!state.modal), true);
     document.addEventListener("keydown", auClavier);
     document.addEventListener("keyup", auRelachement);
     window.addEventListener("blur", () => tenir(false));
@@ -225,7 +246,7 @@ export function createVoix({
       fermer(); // redessine
       return;
     }
-    if (fin && fin.sessionId !== state.sessionId) fin = null;
+    if (fin && !aLEcran(fin)) fin = null;
     const bouton = $("btn-parler");
     bouton.hidden = !installee;
     bouton.title = TITRES[destination().vers];
@@ -234,7 +255,7 @@ export function createVoix({
     const alerte = $("voix-alerte");
     if (alerte.dataset.fin !== JSON.stringify(fin)) {
       alerte.dataset.fin = JSON.stringify(fin);
-      montrerLaFin(alerte, fin, parler);
+      montrerLaFin(alerte, fin, cliquer);
     }
     if (!ouverte) return;
     bande.montrer({

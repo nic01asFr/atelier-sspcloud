@@ -245,7 +245,9 @@ dans le fil se dit au lecteur d'écran (« Vous », « Claude », « Assistant �
 installé. Pendant qu'on parle, une bande (`views/bande-voix.js`, `css/voix.css`) prend
 la place de la zone de saisie, dont le brouillon reste intact. La bande dit l'état en
 toutes lettres et la phrase en cours ; la réponse de l'agent s'écrit dans le fil, et
-nulle part ailleurs. Un accord se donne toujours dans le fil. La bande et le micro vont
+nulle part ailleurs. Un accord se donne toujours dans le fil. « Arrêter le travail » reste
+à l'écran tant qu'un tour travaille. Une conversation neuve ne naît qu'une fois le micro
+accordé. La bande et le micro vont
 ensemble : quitter la conversation, la page ou la session ferme les deux
 (`controllers/voix.js`). On ne parle qu'à un Assistant : dans une conversation de code,
 le bouton mène à celui du projet, et le micro attend le clic suivant.

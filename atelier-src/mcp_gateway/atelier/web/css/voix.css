@@ -64,6 +64,11 @@
   background: var(--surface-2);
 }
 
+/* Le second clic d'un double clic sur « Parler » passe à côté. */
+.bande-voix-arrive {
+  pointer-events: none;
+}
+
 .bande-voix-haut {
   display: flex;
   align-items: center;
@@ -190,6 +195,11 @@
   .bande-voix-bas .bouton-voix {
     flex: 1;
     padding: 0 var(--espace-2);
+  }
+
+  /* À quatre boutons, deux rangées égales. */
+  .bande-voix-bas:has(> .bouton-voix-taire:not([hidden])):has(.bouton-voix-arreter:not([hidden])) .bouton-voix {
+    flex-basis: 40%;
   }
 
   .alerte-voix {

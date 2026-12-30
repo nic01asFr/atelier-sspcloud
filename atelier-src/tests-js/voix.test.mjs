@@ -49,9 +49,10 @@ class FauxSocket {
 }
 
 class FauxSon {
-  constructor(rappels, { refus = "" } = {}) {
+  constructor(rappels, { refus = "", attendre = null } = {}) {
     Object.assign(this, rappels);
     this.refus = refus;
+    this.attendre = attendre;
     this.joues = [];
     this.vidages = 0;
     this.aJouer = false;
@@ -59,6 +60,7 @@ class FauxSon {
     this.reglages = [];
   }
   async ouvrir() {
+    await this.attendre;
     if (this.refus) throw Object.assign(new Error(this.refus), { code: this.refus });
   }
   async reprendre() {
@@ -86,7 +88,7 @@ class FauxSon {
   }
 }
 
-async function ouvrir({ sessionId = "s-1", mode = "conversation", refus = "", accepter = true } = {}) {
+async function ouvrir({ sessionId = "s-1", mode = "conversation", refus = "", attendre = null, accepter = true } = {}) {
   const banc = { sockets: [], etats: [], textes: [], erreurs: [] };
   banc.voix = ouvrirLaVoix({
     sessionId,
@@ -95,7 +97,7 @@ async function ouvrir({ sessionId = "s-1", mode = "conversation", refus = "", ac
     surTexte: (t) => banc.textes.push(t),
     surErreur: (e) => banc.erreurs.push(e),
     adresse: (id, m) => `wss://atelier.exemple/${m}/${id}`,
-    creerSon: (rappels) => (banc.son = new FauxSon(rappels, { refus })),
+    creerSon: (rappels) => (banc.son = new FauxSon(rappels, { refus, attendre })),
     creerSocket: (adresse) => {
       const socket = new FauxSocket(adresse);
       banc.sockets.push(socket);
@@ -126,18 +128,66 @@ test("« ouvrir » part en premier, le son du micro ensuite", async () => {
   assert.equal(banc.socket.trames, 1);
 });
 
-test("la conversation peut naître pendant que le micro s'ouvre", async () => {
+test("la conversation naît une fois le micro accordé, et la liaison attend les deux", async () => {
+  let accorder;
   let naitre;
-  const banc = await ouvrir({ sessionId: new Promise((r) => (naitre = r)), accepter: false });
+  let demandes = 0;
+  const banc = await ouvrir({
+    sessionId: () => {
+      demandes += 1;
+      return new Promise((r) => (naitre = r));
+    },
+    attendre: new Promise((r) => (accorder = r)),
+    accepter: false,
+  });
+  assert.equal(demandes, 0);
+  accorder();
+  await laisserFaire();
+  assert.equal(demandes, 1);
   assert.equal(banc.sockets.length, 0);
   naitre("s-2");
   await laisserFaire();
   assert.equal(banc.socket.adresse, "wss://atelier.exemple/conversation/s-2");
 });
 
-test("terminé pendant l'ouverture : aucune liaison ne s'ouvre", async () => {
+for (const code of ["refuse", "sans_micro", "indisponible"]) {
+  test(`micro ${code} : aucune conversation ne naît`, async () => {
+    let demandes = 0;
+    const banc = await ouvrir({ sessionId: async () => (demandes += 1), refus: code });
+    assert.equal(demandes, 0);
+    assert.deepEqual(banc.erreurs, [{ code, phrase: "" }]);
+  });
+}
+
+test("terminé avant que le micro soit accordé : aucune conversation ne naît", async () => {
+  let accorder;
+  let demandes = 0;
+  const banc = await ouvrir({ sessionId: async () => (demandes += 1), attendre: new Promise((r) => (accorder = r)), accepter: false });
+  banc.voix.terminer();
+  accorder();
+  await laisserFaire();
+  assert.equal(demandes, 0);
+});
+
+test("une panne du navigateur n'a pas de code à elle : la voix est indisponible", async () => {
+  const banc = await ouvrir({ refus: 11 }); // InvalidStateError
+  assert.deepEqual(banc.erreurs, [{ code: "indisponible", phrase: "" }]);
+});
+
+for (const [nom, erreur, phrase] of [
+  ["le service dit pourquoi", Object.assign(new Error("Trop de conversations ouvertes"), { status: 409 }), "Trop de conversations ouvertes"],
+  ["le réseau manque", new TypeError("Failed to fetch"), ""],
+]) {
+  test(`conversation non créée, ${nom} : indisponible`, async () => {
+    const banc = await ouvrir({ sessionId: async () => { throw erreur; }, accepter: false });
+    assert.deepEqual(banc.erreurs, [{ code: "indisponible", phrase }]);
+    assert.equal(banc.son.fermetures, 1);
+  });
+}
+
+test("terminé pendant que la conversation naît : aucune liaison ne s'ouvre", async () => {
   let naitre;
-  const banc = await ouvrir({ sessionId: new Promise((r) => (naitre = r)), accepter: false });
+  const banc = await ouvrir({ sessionId: () => new Promise((r) => (naitre = r)), accepter: false });
   banc.voix.terminer();
   naitre("s-2");
   await laisserFaire();

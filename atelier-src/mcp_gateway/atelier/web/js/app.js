@@ -469,7 +469,7 @@ function createApp() {
     render,
     ouvrirAssistant: assistantDuProjet.ouvrir,
     ouvrirGeneral: () => navigateView("assistant"),
-    assurerConversation: () => chat.assurerConversation(""),
+    assurerConversation: (suivre) => chat.assurerConversation("", { suivre }),
     arreterLeTour: () => composerInput.arreterLeTour(),
   });
 

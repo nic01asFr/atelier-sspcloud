@@ -10,6 +10,8 @@ import { icone } from "../ui/icones.js";
 
 /** Tenir plus longtemps que cela, c'est parler ; plus court, c'est appuyer. */
 const APPUI_BREF_MS = 300;
+/** Un double clic sur « Parler » finit sur la bande : ses boutons attendent qu'il soit passé. */
+const DOUBLE_CLIC_MS = 400;
 
 /** Par code de fin (`voix/liaison.js`) : ce qui s'est passé, ce qu'on peut faire, le geste. */
 const FINS = {
@@ -98,12 +100,12 @@ export function creerBandeVoix(racine, actions) {
   titre.setAttribute("role", "status");
   const phrase = el("div", "bande-voix-phrase");
   const micro = boutonDuMicro(actions);
-  const taire = bouton("muet", "Le faire taire", actions.taire);
+  const taire = bouton("muet", "Le faire taire", actions.taire, "bouton-voix-taire");
   const curseur = el("input");
   Object.assign(curseur, { type: "range", min: "0", max: "100", step: "5" });
   curseur.setAttribute("aria-label", "Volume de la voix");
   curseur.addEventListener("input", () => actions.volume(Number(curseur.value) / 100));
-  const arreter = bouton("", "Arrêter le travail", actions.arreter);
+  const arreter = bouton("", "Arrêter le travail", actions.arreter, "bouton-voix-arreter");
   const terminer = bouton("croix", "Terminer", actions.terminer, "bouton-voix-principal");
 
   racine.replaceChildren(
@@ -117,6 +119,11 @@ export function creerBandeVoix(racine, actions) {
       el("div", "bande-voix-fin", arreter, terminer),
     ),
   );
+
+  const cacher = (b, oui) => {
+    if (oui && document.activeElement === b) micro.focaliser();
+    b.hidden = oui;
+  };
 
   let montre = "";
   return {
@@ -134,12 +141,18 @@ export function creerBandeVoix(racine, actions) {
         phrase.replaceChildren(...dite.phrase.map((morceau, n) => el("span", n === 1 ? "cache-tel" : "", morceau)));
       }
       micro.montrer(vue.coupe);
-      taire.hidden = vue.etat !== "parle";
-      arreter.hidden = vue.etat !== "reflechit" || !vue.arret;
+      cacher(taire, vue.etat !== "parle");
+      cacher(arreter, !vue.arret);
       ecrire(arreter.querySelector("span"), vue.arret === "demande" ? "Arrêt…" : "Arrêter le travail");
       curseur.value = String(Math.round(vue.volume * 100));
     },
-    focaliser: () => micro.noeud.focus({ preventScroll: true }),
+    /** La bande vient de s'ouvrir. */
+    accueillir() {
+      racine.classList.add("bande-voix-arrive");
+      setTimeout(() => racine.classList.remove("bande-voix-arrive"), DOUBLE_CLIC_MS);
+      micro.oublierLAppui();
+      micro.focaliser();
+    },
   };
 }
 
@@ -189,6 +202,12 @@ function boutonDuMicro(actions) {
 
   return {
     noeud,
+    focaliser: () => noeud.focus({ preventScroll: true }),
+    /** L'échange d'avant a pu se fermer pendant qu'on tenait le bouton. */
+    oublierLAppui() {
+      appui = 0;
+      clicVu = false;
+    },
     montrer(estCoupe) {
       if (estCoupe === coupe) return;
       coupe = estCoupe;
