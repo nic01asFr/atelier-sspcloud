@@ -1155,10 +1155,18 @@ propriétaire, ni le cookie de l'interface, ni l'accès du téléphone n'ouvrent
 | `POST /v1/acces/interrompre` | arrête la réponse en cours |
 
 Un accès fermé ou périmé reçoit 401, une conversation rangée ou supprimée 410, et le flux ouvert se termine en une ou deux
-secondes. **Une phrase dite n'est pas la personne** : elle ne confirme rien, ne répond pas à une demande d'accord (qui
-reste posée à l'écran, même endormie) et n'ouvre jamais un tour en mode libre. En revanche, dite pendant un tour déjà lancé en
-mode libre depuis l'écran, elle est lue dans ce tour-là, avec son mode. La note n'apparaît ni dans le fil, ni dans le titre,
-ni dans les journaux ; elle est dans l'enregistrement que le CLI fait de la conversation, donc visible dans VS Code.
+secondes. Renouveler la clé du propriétaire ferme tous les accès.
+
+**Une phrase dite n'est pas la personne** : elle ne confirme rien et ne répond pas à une demande d'accord, qui reste posée à
+l'écran, même endormie. Couper à la voix arrête la réponse, mais ne retire pas un « oui » donné à l'écran.
+
+**Un travail demandé à la voix ne tourne jamais en mode libre.** Dans une conversation en mode libre, la phrase ouvre un tour
+en mode `default`. Dite pendant un tour libre lancé à l'écran, elle attend sa fin puis ouvre le sien ; dans un tour qui n'est
+pas libre, elle est lue en route. Choisir le mode libre pendant un tour où la voix est entrée ne vaut qu'au tour suivant.
+Accorder à l'écran une demande née d'un tel tour le relance hors du mode libre, même après un redémarrage.
+
+La note n'apparaît ni dans le fil, ni dans le titre, ni dans les journaux ; elle est dans l'enregistrement que le CLI fait de
+la conversation, donc visible dans VS Code.
 
 ### Installer
 
