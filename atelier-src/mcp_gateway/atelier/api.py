@@ -81,7 +81,7 @@ from mcp_gateway.atelier.vscode_bridge import (
     load_vscode_password,
     save_vscode_password,
 )
-from mcp_gateway.atelier.claude_home import aligner_le_lien_claude
+from mcp_gateway.atelier.claude_home import aligner_le_lien_claude, restaurer_au_demarrage
 from mcp_gateway.atelier.commandes import enregistrer as enregistrer_les_commandes
 from mcp_gateway.atelier.equipe import Equipe
 from mcp_gateway.atelier.lancements import enregistrer_les_lancements
@@ -900,6 +900,8 @@ def build_app(
                 )
             except OSError as exc:
                 log.warning("socle des agents non posé : %s", exc)
+            # Les conversations du volume, avant que quelqu'un n'attende le premier agent.
+            restaurer_au_demarrage(settings)
             await gateway_startup(app, settings)
         # Les vues proposées avant un changement de règle : la personne doit accepter la bonne déclaration, pas l'ancienne.
         from mcp_gateway.atelier.commandes.connecteurs import reprendre_les_vues_proposees
