@@ -113,6 +113,19 @@ spec:
                   name: atelier-diffusion-acces
                   key: jeton
                   optional: true
+            # Le service voix (chart voix), de la même façon.
+            - name: ATELIER_VOIX_URL
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-voix-acces
+                  key: url
+                  optional: true
+            - name: ATELIER_VOIX_JETON
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-voix-acces
+                  key: jeton
+                  optional: true
           {{- if .Values.persistence.enabled }}
           volumeMounts:
             - name: work
