@@ -1153,22 +1153,29 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
 
 | Délai | Visé | 6 processeurs | Sans limite |
 |---|---|---|---|
-| Fin de phrase → texte | 0,6 s | 1,9 s | 1,1 s |
-| Première phrase de l'agent → premier son | 0,35 s | 0,15 s (9 sur 10 sous 1,2 s) | 0,14 s (9 sur 10 sous 0,9 s) |
+| Fin de phrase → texte | 0,6 s | 1,3 s | 0,7 s |
+| Première phrase de l'agent → premier son | 0,35 s | 0,15 s (9 sur 10 sous 0,6 s) | 0,14 s (9 sur 10 sous 0,4 s) |
 | Bouton « couper » → silence | 0,3 s | immédiat | immédiat |
-| Parole qui coupe → silence, depuis son début | 0,3 s | 0,85 s | 0,6 s |
+| Parole qui coupe → silence, depuis son début | 0,3 s | 0,9 s | 0,6 s |
 
-- **Le texte tarde** : après 0,3 s de silence viennent, l'un après l'autre, Smart Turn (0,14 à 0,19 s), le vidage de la
-  transcription en direct (0,3 à 0,5 s) et la relecture (0,25 à 0,4 s par passe).
-- **La liaison « D'accord. »** part donc avant presque chaque réponse ; quand l'agent répond vite, sa voix attend derrière.
-- **La parole qui coupe** n'est reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas ; le volume baisse
-  dès 0,12 s.
-- **Mots courts** : la relecture se trompe parfois (« Oui. » lu « We », « Stop. » lu « Top. »).
-- **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en a fait une trois fois sur
-  quatre (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
+- **Le texte tarde encore** : après 0,3 s de silence, Smart Turn (0,16 à 0,24 s) et la relecture (0,26 à 0,46 s) travaillent
+  ensemble ; la transcription en direct n'est vidée que si la relecture ne rend rien, ou lit un mot court dans une autre
+  langue. Sans limite, le silence et la relecture font déjà 0,6 s, la détection de la fin de la parole et la file de
+  l'écoute environ 0,1 s de plus. À 6 processeurs (1,2 à 1,3 s sur trois passages), la question n'est posée que 0,7 s après
+  la dernière parole au lieu de 0,3 : décoder 0,32 s en direct prend 0,28 s, la file prend du retard ; la relecture prend
+  ensuite 0,46 s.
+- **La liaison « D'accord. »** part avant presque chaque réponse quand l'agent met 0,9 s à répondre ; quand il répond vite,
+  sa voix attend derrière.
+- **La parole qui coupe** : le son baisse après 0,1 s et se tait après environ 0,6 s (0,8 à 1 s à 6 processeurs). Elle n'est
+  reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas.
+- **Mots courts** : la relecture se trompe parfois. Dits seuls, « we », « way » et « what » sont rendus « Oui. », « no »
+  « Non. » et « top » « Stop. » ; d'autres erreurs restent (« Oui. » lu « We're not. », « Stop. » lu « T. »).
+- **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en fait presque toujours une
+  (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
   « Yeah. ».
 - **Fin de tour** : avec une hésitation de 0,4 à 1 s au milieu, la phrase est souvent conclue trop tôt, puis réunie par la
-  reprise (toutes l'ont été au banc), y compris sur un son de téléphone (silences à -90 dB).
+  reprise, y compris sur un son de téléphone (silences à -90 dB). Au dernier passage, toutes l'ont été sauf une, à 1 s de
+  pause : c'est la limite de la reprise.
 - **Mémoire** : 1,8 Go pour le service, 0,5 Go au plus pour Pocket TTS.
 
 ### Ce qui n'est pas vérifié
