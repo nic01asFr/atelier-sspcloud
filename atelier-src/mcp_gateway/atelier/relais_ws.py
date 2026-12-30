@@ -152,6 +152,18 @@ async def _fermer_le_client(client: WebSocket, code: int, raison: str, delai: fl
     await asyncio.wait({tache}, timeout=delai)
 
 
+async def _sauf_arret(ouverture: Any, arret: asyncio.Future[int] | None) -> Any:
+    """L'amont, ou None si l'appelant arrête avant qu'il soit joint."""
+    if arret is None:
+        return await ouverture
+    tache = asyncio.ensure_future(ouverture)
+    try:
+        await asyncio.wait({tache, arret}, return_when=asyncio.FIRST_COMPLETED)
+        return tache.result() if tache.done() else None
+    finally:
+        tache.cancel()
+
+
 async def relayer(
     client: WebSocket,
     url_amont: str,
@@ -165,6 +177,7 @@ async def relayer(
     connexion: contextlib.AbstractContextManager[Any] | None = None,
     arret: asyncio.Future[int] | None = None,
     fermeture_s: float | None = None,
+    par_le_proxy: bool = True,
 ) -> None:
     """Joint l'amont, accepte le client, relaie jusqu'à ce qu'un côté raccroche.
 
@@ -189,6 +202,7 @@ async def relayer(
     - `arret` : résolu par l'appelant, il met fin au relais ; son résultat est le code rendu aux deux côtés.
     - `fermeture_s` : ce qu'on laisse à chaque côté pour rendre la fermeture ; une ligne morte ne la rend jamais.
       None : les délais de `websockets` et du serveur, comme avant.
+    - `par_le_proxy` : suivre le proxy de l'environnement, comme avant. Faux : joindre l'amont directement.
     """
     with connexion if connexion is not None else contextlib.nullcontext():
         await _relayer(
@@ -202,6 +216,7 @@ async def relayer(
             origine_amont=origine_amont,
             arret=arret,
             fermeture_s=fermeture_s,
+            par_le_proxy=par_le_proxy,
         )
 
 
@@ -217,6 +232,7 @@ async def _relayer(
     origine_amont: str | None,
     arret: asyncio.Future[int] | None,
     fermeture_s: float | None,
+    par_le_proxy: bool,
 ) -> None:
     demandes = sous_protocoles_demandes(client)
     options: dict[str, Any] = dict(
@@ -230,16 +246,19 @@ async def _relayer(
     )
     if fermeture_s is not None:
         options["close_timeout"] = fermeture_s
+    if not par_le_proxy:
+        options["proxy"] = None
     if origine_amont:
         options["origin"] = websockets.Origin(origine_amont)
     try:
-        if unix_socket:
-            amont = await unix_connect(unix_socket, url_amont, **options)
-        else:
-            amont = await connect(url_amont, **options)
+        ouverture = unix_connect(unix_socket, url_amont, **options) if unix_socket else connect(url_amont, **options)
+        amont = await _sauf_arret(ouverture, arret)
     except (OSError, websockets.WebSocketException, asyncio.TimeoutError) as exc:
         log.warning("%s : amont injoignable (%s)", journal, exc)
-        await client.close(code=FERME_AMONT_INJOIGNABLE)
+        await _fermer_le_client(client, FERME_AMONT_INJOIGNABLE, "", fermeture_s)
+        return
+    if amont is None:
+        await _fermer_le_client(client, arret.result(), "", fermeture_s)
         return
 
     try:

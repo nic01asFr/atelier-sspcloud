@@ -74,20 +74,22 @@ def construire_le_routeur(app: Any) -> APIRouter:
         if not service.installe:
             await _refuser(websocket, FERME_AMONT_INJOIGNABLE)
             return
-        async with echanges.prendre() as arret, service.occuper():
+        async with echanges.prendre() as arret:
             if not arret.done():
-                jeton = acces.ouvrir(session_id) if session_id else ""
-                try:
-                    await relayer(
-                        websocket,
-                        service.echange,
-                        entetes=service.entetes(jeton),
-                        journal="voix",
-                        arret=arret,
-                        fermeture_s=FERMETURE_S,
-                    )
-                finally:
-                    acces.fermer(jeton)
+                async with service.occuper(arret):
+                    jeton = acces.ouvrir(session_id) if session_id else ""
+                    try:
+                        await relayer(
+                            websocket,
+                            service.echange,
+                            entetes=service.entetes(jeton),
+                            journal="voix",
+                            arret=arret,
+                            fermeture_s=FERMETURE_S,
+                            par_le_proxy=False,
+                        )
+                    finally:
+                        acces.fermer(jeton)
                 return
         await _refuser(websocket, FERME_REMPLACE)
 
@@ -97,7 +99,7 @@ def construire_le_routeur(app: Any) -> APIRouter:
 
     @router.post("/preparer")
     def preparer(corps: Preparer, _qui: str = Depends(la_personne)) -> dict[str, bool]:
-        """Réveille l'agent pendant que la page ouvre le micro. `reveille` faux : il l'était, ou n'a pas pu l'être."""
+        """Réveille l'agent pendant que la page ouvre le micro. `reveille` faux : il travaille, ou n'a pas pu l'être."""
         _verifier_l_assistant(store, corps.session_id)
         try:
             return {"ok": True, "reveille": store.reveiller(corps.session_id)}

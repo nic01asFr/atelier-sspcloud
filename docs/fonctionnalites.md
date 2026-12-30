@@ -1150,7 +1150,7 @@ service, ni son jeton, ni l'accès à la conversation.
 | Route | Effet |
 |---|---|
 | `GET /v1/voix/etat` | `installee`, `joignable`, `occupee` ; répond en moins de deux secondes, relu toutes les cinq secondes au plus |
-| `POST /v1/voix/preparer` | réveille l'agent de la conversation pendant que le micro s'ouvre ; dit s'il l'a fait |
+| `POST /v1/voix/preparer` | réveille l'agent de la conversation pendant que le micro s'ouvre ; `reveille` est vrai s'il est prêt, même s'il l'était déjà, faux s'il travaille ou n'a pas pu démarrer |
 | `WS /v1/voix/conversation/{id}` | un échange avec un Assistant, contrat `voix/1` |
 | `WS /v1/voix/dictee` | une dictée ; le service ne reçoit alors aucun accès |
 
@@ -1158,7 +1158,8 @@ service, ni son jeton, ni l'accès à la conversation.
 agent lancé. La dictée, elle, sert partout.
 
 **Un seul échange à la fois.** En ouvrir un second ferme le premier, dans un autre onglet comme après une page disparue ;
-l'Atelier attend que le service ait rendu sa place, et le second passe du premier coup. L'accès à la conversation tombe à la
+l'Atelier attend que le service ait rendu sa place, et le second passe du premier coup. Remplacé pendant qu'il attend, un
+échange l'apprend aussitôt. L'accès à la conversation tombe à la
 fin de l'échange, quelle qu'en soit la cause.
 
 | Fermeture | Sens |

@@ -50,7 +50,7 @@ def _joindre(banc: Banc, chemin: str = "", **options: Any) -> ClientConnection:
     entetes = _entetes(banc, **options)
     adresse = f"{banc.base.replace('http', 'ws', 1)}/v1/voix/{chemin or f'conversation/{banc.sid}'}"
     return connect(
-        adresse, origin=entetes.pop("Origin"), additional_headers=entetes, compression=None, open_timeout=30
+        adresse, origin=entetes.pop("Origin"), additional_headers=entetes, compression=None, open_timeout=30, proxy=None
     )
 
 
@@ -222,6 +222,16 @@ def test_la_page_est_admise_pendant_qu_elle_attend_la_place(banc: Banc, voix: Se
         assert not voix.seances[0].fermee.is_set()
 
 
+def test_un_echange_remplace_pendant_qu_il_attend_la_place_l_apprend_aussitot(banc: Banc, voix: ServiceDeTest) -> None:
+    voix.fermeture_s = 5.0
+    premier = _parler(banc)
+    deuxieme = _joindre(banc)
+    assert _fin(premier)[0] == 4409, "le deuxième a pris la suite"
+    with _joindre(banc):
+        assert _fin(deuxieme)[0] == 4409
+        assert not voix.seances[0].fermee.is_set(), "sans attendre la place"
+
+
 def test_trois_echanges_d_affilee_seul_le_dernier_reste(banc: Banc, voix: ServiceDeTest) -> None:
     voix.fermeture_s = 1.0
     premier = _parler(banc)
@@ -305,6 +315,15 @@ def test_l_etat_ne_sonde_pas_a_chaque_appel(banc: Banc, voix: ServiceDeTest) -> 
         _etat(banc)
     assert [chemin for chemin, _ in voix.vus] == ["/sante", "/echange"]
     assert not voix.place.occupee and voix.seances == [], "sonder ne prend pas la place"
+
+
+def test_la_voix_ne_passe_jamais_par_un_proxy(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le jeton y passerait."""
+    for nom in ("ws_proxy", "http_proxy", "https_proxy", "all_proxy", "socks_proxy"):
+        monkeypatch.setenv(nom, "http://127.0.0.1:1")
+    monkeypatch.setenv("no_proxy", "exemple.org")
+    assert _etat(banc)["joignable"] is True
+    _parler(banc).close()
 
 
 def test_une_voix_en_panne_n_est_pas_joignable(banc: Banc, voix: ServiceDeTest) -> None:

@@ -339,7 +339,7 @@ class Harness(ABC):
         return self.messages.annuler(session_id, message_id)
 
     def reveiller(self, session_id: str, **configuration: Any) -> bool:
-        """Démarre l'agent avant son prochain message. Faux : rien n'a été démarré."""
+        """Tient l'agent prêt pour son prochain message. Faux : il travaille, ou n'a pas pu l'être."""
         return False
 
     def changer_de_mode(self, session_id: str, mode: str) -> str:

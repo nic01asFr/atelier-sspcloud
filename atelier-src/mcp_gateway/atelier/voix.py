@@ -72,7 +72,8 @@ class ServiceVoix:
         try:
             async with asyncio.timeout(SONDE_S):
                 occupee = await self._occupee()
-                async with connect(self.echange, additional_headers=self.entetes(), close_timeout=PAS_S):
+                options = {"additional_headers": self.entetes(), "close_timeout": PAS_S, "proxy": None}
+                async with connect(self.echange, **options):
                     pass
         except websockets.InvalidStatus as exc:
             statut = exc.response.status_code
@@ -96,12 +97,12 @@ class ServiceVoix:
     # -- sa place ----------------------------------------------------------------------------------
 
     @contextlib.asynccontextmanager
-    async def occuper(self) -> AsyncIterator[None]:
-        """Le temps d'un échange. Attend d'abord que le nôtre d'avant ait rendu la place, ce qui suit sa fermeture."""
+    async def occuper(self, arret: asyncio.Future[int]) -> AsyncIterator[None]:
+        """Le temps d'un échange. Attend d'abord que le précédent ait rendu la place, ou que `arret` soit résolu."""
         with contextlib.suppress(OSError, ValueError, httpx.HTTPError):  # muet : la liaison le dira
             async with asyncio.timeout(max(0.0, self._place_rendue_a - time.monotonic())):
-                while time.monotonic() < self._place_rendue_a and await self._occupee():
-                    await asyncio.sleep(PAS_S)
+                while not arret.done() and time.monotonic() < self._place_rendue_a and await self._occupee():
+                    await asyncio.wait({arret}, timeout=PAS_S)
         try:
             self._perimer_l_etat()
             yield
@@ -119,13 +120,18 @@ class UnSeulEchange:
 
     @contextlib.asynccontextmanager
     async def prendre(self) -> AsyncIterator[asyncio.Future[int]]:
-        """Rend l'arrêt de cet échange : résolu, parfois dès le départ, quand un autre prend la suite."""
+        """Rend l'arrêt de cet échange, résolu quand un autre prend la suite. Déjà résolu : ne pas commencer."""
         arret: asyncio.Future[int] = asyncio.get_running_loop().create_future()
         avant, self._dernier = self._dernier, arret
         if avant is not None and not avant.done():
             avant.set_result(FERME_REMPLACE)
-        async with self._verrou:
+        tour = asyncio.ensure_future(self._verrou.acquire())
+        try:
+            await asyncio.wait({tour, arret}, return_when=asyncio.FIRST_COMPLETED)
             yield arret
+        finally:
+            if not tour.cancel():  # déjà fini : le verrou était à nous
+                self._verrou.release()
 
 
 __all__ = ["FERME_REMPLACE", "ServiceVoix", "UnSeulEchange"]

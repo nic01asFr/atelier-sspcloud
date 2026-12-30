@@ -15,6 +15,18 @@ garde que ce qui n'est pas construit. L'étude entière se lit dans l'historique
 | faster-whisper et Kokoro | Nemotron, Parakeet et Pocket TTS |
 | le service transcrit et synthétise, l'Atelier mène la conversation | le service mène la conversation ; l'Atelier relaie, et lui ouvre l'accès à une seule conversation |
 
+D'autres documents citent encore les lots et les décisions de l'étude par leur numéro :
+
+| Numéro | Ce qu'il est devenu |
+|---|---|
+| V0 (brique système), V1 (routes) | remplacés par le service à part et le relais `/v1/voix` |
+| V2 (dicter), V4 (parler) | le service et le relais les portent ; les boutons de la page arrivent à part |
+| V3 (écouter une réponse), V5 (outils des agents), V6 (plus tard) | pas construits, ci-dessous |
+| V-1 (statut), V-2 (où vit le code) | tranchées autrement : un service à part, dans ce dépôt |
+| V-3 (chemin du son), V-8 (pas de carte graphique) | retenues |
+| V-5 (ordre), V-6 (ressources) | dépassées : dicter et parler arrivent ensemble, et les ressources sont celles du chart |
+| V-4 (outils des agents), V-7 (Web Speech), V-9 (visio) | encore à prendre, à la fin de cette page |
+
 ## Ce qui n'est pas construit
 
 ### Écouter une réponse

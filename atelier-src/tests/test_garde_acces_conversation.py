@@ -142,7 +142,10 @@ def test_il_n_ouvre_aucun_websocket(reglages: AtelierSettings, tmp_path: Path) -
                 chemin = chemin.replace(f"{{{nom}:path}}", "x").replace(f"{{{nom}}}", "x")
             with pytest.raises(WebSocketDisconnect) as refus:
                 with client.websocket_connect(chemin, headers={"Authorization": f"Bearer {jeton}"}) as ws:
-                    ws.receive()
+                    recu = ws.receive()
+                    if chemin.startswith("/v1/voix/"):  # acceptée pour que la page lise le code, fermée sans un mot
+                        assert recu["type"] == "websocket.close" and recu["code"] == 4401
+                        raise WebSocketDisconnect(recu["code"])
                     raise AssertionError(f"{chemin} s'est ouvert")
             assert refus.value.code != 1000
 

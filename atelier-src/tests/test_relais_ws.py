@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import sys
 import threading
 import time
@@ -23,7 +24,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.routing import WebSocketRoute
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from mcp_gateway.atelier.relais_ws import relayer
 
@@ -238,6 +239,45 @@ def test_un_arret_demande_ferme_les_deux_cotes_avec_son_code(amont: FauxService)
                 ws.receive_text()
     assert exc.value.code == 4409
     assert amont.vu.ferme.wait(2.0) and amont.vu.fermetures == [4409]
+
+
+def test_un_arret_n_attend_pas_un_amont_muet() -> None:
+    async def point(websocket: WebSocket) -> None:
+        await websocket.accept()
+        arret = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_later(0.2, arret.set_result, 4409)
+        await relayer(websocket, f"ws://127.0.0.1:{prise.getsockname()[1]}/", arret=arret)
+
+    with socket.socket() as prise:
+        prise.bind(("127.0.0.1", 0))
+        prise.listen()  # accepte, ne répond jamais
+        debut = time.monotonic()
+        with TestClient(Starlette(routes=[WebSocketRoute("/ws", point)])) as c:
+            with c.websocket_connect("/ws") as ws:
+                with pytest.raises(WebSocketDisconnect) as exc:
+                    ws.receive_text()
+        assert exc.value.code == 4409 and time.monotonic() - debut < 5
+
+
+@pytest.mark.parametrize("page", ["muette", "partie"])
+def test_un_amont_injoignable_ne_retient_ni_ne_fait_tomber_le_relais(page: str) -> None:
+    class Client:
+        application_state = WebSocketState.CONNECTED
+        headers: dict[str, str] = {}
+        codes: list[int] = []
+
+        async def close(self, code: int, reason: str = "") -> None:
+            self.codes.append(code)
+            if page == "partie":
+                raise RuntimeError("déjà fermée")
+            await asyncio.Event().wait()
+
+    async def essai() -> None:
+        async with asyncio.timeout(8):
+            await relayer(Client(), "ws://127.0.0.1:1/", fermeture_s=0.2)  # type: ignore[arg-type]
+
+    asyncio.run(essai())
+    assert Client.codes == [1011]
 
 
 def test_un_client_deja_accepte_lit_le_refus() -> None:
