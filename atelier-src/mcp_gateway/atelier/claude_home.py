@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -490,11 +491,33 @@ def _sync_file(src: Path, dst: Path) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not dst.is_file() or src.stat().st_mtime >= dst.stat().st_mtime:
-        shutil.copy2(src, dst)
+        _copier(src, dst)
+
+
+EN_COPIE = ".en-copie-atelier"
+
+
+def _copier(src: Path, dst: Path) -> None:
+    """Le fichier entier ou rien : arrêtée en route, une copie laisserait un morceau plus récent que l'original,
+    et la synchronisation suivante l'écrirait à sa place."""
+    dst = Path(os.path.realpath(dst))
+    morceau = dst.with_name(f"{dst.name}.{os.getpid()}{EN_COPIE}")
+    shutil.copy2(src, morceau)
+    os.replace(morceau, dst)
+
+
+def _oublier_un_vieux_morceau(morceau: Path) -> None:
+    """D'un service arrêté pendant sa copie. Un récent est peut-être celui d'un autre service, encore au travail."""
+    with contextlib.suppress(OSError):
+        if time.time() - morceau.stat().st_mtime > 3600:
+            morceau.unlink()
 
 
 def _sync_dir_recursive(src: Path, dst: Path) -> None:
     for path in src.rglob("*"):
+        if path.name.endswith(EN_COPIE):
+            _oublier_un_vieux_morceau(path)
+            continue
         rel = path.relative_to(src)
         target = dst / rel
         if path.is_dir():
@@ -516,6 +539,6 @@ def _sync_dir_recursive(src: Path, dst: Path) -> None:
         if copie is not None and (source.st_mtime, source.st_size) <= (copie.st_mtime, copie.st_size):
             continue
         try:
-            shutil.copy2(path, target)
+            _copier(path, target)
         except FileNotFoundError:
             continue  # effacé pendant la copie, d'un côté ou de l'autre : les suivants comptent encore
