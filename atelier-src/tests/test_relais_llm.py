@@ -585,10 +585,12 @@ RESULTAT = {"type": "tool_result", "tool_use_id": "t1", "content": "contenu"}
     [
         [{"role": "user", "content": DITE}],
         [_dit("user", "<system-reminder>rappel</system-reminder>", DITE)],
+        [_dit("user", DITE, "<system-reminder>rappel</system-reminder>")],
         [_dit("user", "écrit avant"), _dit("assistant", "oui"), _dit("user", DITE)],
+        [_dit("user", "écrit", "[Request interrupted by user]", DITE)],
         [_dit("user", "lis"), _dit("assistant", APPEL), _dit("user", RESULTAT), _dit("assistant", "lu"), _dit("user", DITE)],
     ],
-    ids=["texte", "blocs", "après un écrit", "après un travail"],
+    ids=["texte", "rappel avant", "rappel après", "après un écrit", "réunie à un écrit", "après un travail"],
 )
 def test_une_phrase_dite_part_sans_raisonnement(
     relais: str, amont: Amont, monkeypatch: pytest.MonkeyPatch, messages: list[dict[str, Any]]
@@ -609,9 +611,12 @@ def test_une_phrase_dite_part_sans_raisonnement(
         # Dès qu'un outil a répondu : sans raisonner, l'agent lisait mal ce qu'il rend, et l'inventait.
         [_dit("user", DITE), _dit("assistant", APPEL), _dit("user", RESULTAT)],
         [_dit("user", "écrit"), _dit("assistant", APPEL), _dit("user", RESULTAT, DITE)],
+        # Le CLI réunit les messages qui se suivent : le dernier texte est celui auquel l'agent répond.
+        [_dit("user", DITE, "[Request interrupted by user]", "écrit ensuite")],
+        [_dit("user", DITE, "Résume la conversation.")],
     ],
     ids=["écrit", "écrit après une phrase dite", "outil d'un message écrit", "balise citée", "balise dans un fichier",
-         "phrase dite, après un outil", "phrase dite en plein travail"],
+         "phrase dite, après un outil", "phrase dite en plein travail", "écrit réuni à une phrase dite", "résumé demandé par le CLI"],
 )
 def test_ailleurs_l_agent_garde_son_raisonnement(relais: str, amont: Amont, messages: list[dict[str, Any]]) -> None:
     assert httpx.post(f"{relais}/v1/messages", json=_demande(*messages)).status_code == 200
@@ -627,10 +632,10 @@ def test_un_modele_qui_raisonne_toujours_garde_son_effort(relais: str, amont: Am
     assert _efforts_recus(amont) == ["none", "low", "low"]
 
 
-def test_un_refus_sans_rapport_avec_l_effort_ne_se_rejoue_pas(relais: str, amont: Amont, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_un_refus_sans_rapport_avec_l_effort_ne_retient_rien(relais: str, amont: Amont, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(globals(), "_ADMIS_QWEN4", _ADMIS_AUJOURD_HUI)
     trop = httpx.post(f"{relais}/v1/messages", json=_demande({"role": "user", "content": DITE + "DEBORDE"}))
     assert trop.status_code == 400 and "prompt is too long" in trop.text
-    assert _efforts_recus(amont) == ["none"]
+    assert _efforts_recus(amont) == ["none", "low"]
     httpx.post(f"{relais}/v1/messages", json=_demande({"role": "user", "content": DITE}))
     assert _efforts_recus(amont)[-1] == "none"

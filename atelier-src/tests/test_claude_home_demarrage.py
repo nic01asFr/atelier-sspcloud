@@ -6,6 +6,7 @@ conversations soient recopiés du volume.
 
 from __future__ import annotations
 
+import os
 import shutil
 import threading
 import time
@@ -100,10 +101,44 @@ def test_un_dossier_qui_disparait_n_arrete_pas_la_copie(
     copier = shutil.copy2
 
     def effacer_b(depuis: Any, vers: Any) -> Any:
-        if Path(vers) == arrivee / "b" / "fil.jsonl":
+        if Path(vers).parent == arrivee / "b":
             shutil.rmtree(arrivee / "b", ignore_errors=True)
         return copier(depuis, vers)
 
     monkeypatch.setattr(module.shutil, "copy2", effacer_b)
     module.sync_claude_home(reglages)
     assert sorted(p.parent.name for p in arrivee.rglob("fil.jsonl")) == ["a", "c"]
+
+
+def test_une_copie_interrompue_ne_tronque_pas_la_conversation(
+    reglages: AtelierSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le service s'arrête au milieu d'un fichier : le morceau, plus récent, ne doit pas remplacer l'original."""
+    garde = module.durable_claude_dir(reglages) / "projects" / "p" / "fil.jsonl"
+    garde.parent.mkdir(parents=True)
+    garde.write_text("entier" * 100, encoding="utf-8")
+
+    def s_arreter(_depuis: Any, vers: Any) -> Any:
+        Path(vers).write_text("ent", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    copier = shutil.copy2
+    monkeypatch.setattr(module.shutil, "copy2", s_arreter)
+    with pytest.raises(KeyboardInterrupt):
+        module.sync_claude_home(reglages)
+    monkeypatch.setattr(module.shutil, "copy2", copier)
+    module.sync_claude_home(reglages)
+    ici = module.home_claude_dir() / "projects" / "p"
+    assert garde.read_text(encoding="utf-8") == (ici / "fil.jsonl").read_text(encoding="utf-8") == "entier" * 100
+    assert [f.name for f in garde.parent.iterdir()] == ["fil.jsonl"], "le morceau ne gagne pas le volume"
+
+
+def test_un_morceau_oublie_finit_par_s_effacer(reglages: AtelierSettings) -> None:
+    ici = module.home_claude_dir() / "projects" / "p"
+    ici.mkdir(parents=True)
+    vieux, recent = (ici / f"{nom}.jsonl.1{module.EN_COPIE}" for nom in ("vieux", "recent"))
+    for morceau in (vieux, recent):
+        morceau.write_text("ent", encoding="utf-8")
+    os.utime(vieux, (time.time() - 7200, time.time() - 7200))
+    module.sync_claude_home(reglages)
+    assert not vieux.exists() and recent.exists(), "l'autre service copie peut-être encore le récent"

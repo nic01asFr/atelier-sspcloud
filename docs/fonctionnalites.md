@@ -1155,12 +1155,13 @@ ne soit pas pris pour la réponse à une question qu'elle n'a pas entendue. Aucu
 la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8) : à un
 message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
 message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ». Couper une réponse ne fait
-pas perdre la demande d'accord qui la suivait : la voix la redit, sauf si elle a été réglée entre-temps.
+pas perdre la demande d'accord qui la suivait : la voix la redit une fois, sauf si elle a été réglée entre-temps.
 
 **L'agent répond à une phrase dite sans raisonner d'abord** : à la voix, le raisonnement est un silence. Le relais
 (`relais_llm.py`) reconnaît la note jointe à la phrase et demande la première réponse avec l'effort `none`. Dès qu'un outil a
 répondu, l'agent raisonne de nouveau : sans cela, il se trompait en lisant ce qu'il venait de chercher. Un message écrit garde
-son raisonnement, dans la même conversation, sans relancer l'agent. Un modèle qui refuse cet effort raisonne comme avant.
+son raisonnement, dans la même conversation, sans relancer l'agent. Un modèle qui refuse cet effort raisonne comme avant ; de
+même le compte Claude et les fournisseurs que l'Atelier traduit (Albert), qui ne passent pas par là.
 
 ### De la page au service
 
@@ -1193,7 +1194,7 @@ fin de l'échange, quelle qu'en soit la cause.
 libre) : la première phrase le trouve prêt. Il ne touche jamais un agent qui travaille, ne prend la place de personne quand
 toutes sont prises, et un processus réveillé pour rien s'éteint comme les autres. Les conversations gardées sur le volume sont
 recopiées dès le démarrage de l'Atelier : laissée au premier agent, cette copie faisait attendre 32 s la première phrase dite
-après un redémarrage (3,5 Go). À froid, 5,5 s et 11 s d'écart ont été
+après un redémarrage (3,5 Go). Un agent demandé pendant la copie en attend la fin. À froid, 5,5 s et 11 s d'écart ont été
 mesurées sur deux conversations ; le gain exact du réveil n'est pas mesuré.
 
 **Réglages › Voix** dit l'état du service, et quoi faire quand il manque ou ne répond pas.

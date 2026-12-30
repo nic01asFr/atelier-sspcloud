@@ -19,13 +19,13 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   Un travail demandé à la voix ne tourne jamais en mode libre. Dans une conversation de code, le bouton mène à l'Assistant du
   projet. *Essayé dans la page avec une vraie voix, sur deux questions ; pas encore sur un téléphone.*
 - **Des réponses plus rapides à la voix** : l'agent répond à une phrase dite sans raisonner, tant qu'il n'a rien à chercher
-  (premier mot en 0,4 s au lieu de 4 s avec Qwen 4 ; une question à plusieurs recherches reste longue), et la première
-  question après un redémarrage n'attend plus 32 s la copie des conversations. À une demande de liste, il dit combien il y en a et en cite trois. Couper une réponse ne fait plus perdre la
-  demande d'accord qui la suivait. *Mesuré avec le vrai agent et des questions écrites ; pas encore à la voix.*
+  (premier mot en 0,4 s au lieu de 4 s avec Qwen 4 ; une question à plusieurs recherches reste longue). La copie des
+  conversations (32 s) se fait dès le démarrage de l'Atelier, et n'attend plus la première question. À une demande de liste,
+  il dit combien il y en a et en cite trois. Couper une réponse ne fait plus perdre la demande d'accord qui la suivait. *Mesuré avec le vrai agent et des questions écrites ; pas encore à la voix.*
 - **Appeler l'Assistant depuis un vrai téléphone** : reliez le téléphone dédié dans Réglages, « Appels », puis appuyez sur « Appeler
   l'Assistant ». Il décroche dans les deux minutes, dit qu'il est une intelligence artificielle, et vous parlez à l'Assistant.
-  Une coupure du réseau de 10 s ne met pas fin à l'appel, et rien ne s'accorde au téléphone. Coupé au départ ; le service voix
-  reçoit alors une adresse publique. *Essayé avec un faux téléphone et un faux relais ; jamais encore avec un vrai appel.*
+  Une coupure du réseau de 10 s ne met pas fin à l'appel, et rien ne s'accorde au téléphone. Coupé au départ : il
+  faut donner une adresse publique au service voix. *Essayé avec un faux téléphone et un faux relais ; jamais encore avec un vrai appel.*
 - **Dicter un message** : un bouton « Dicter », dans toute conversation. Ce que vous dites s'écrit dans la zone de saisie ; vous
   relisez, corrigez même pendant la dictée, et envoyez vous-même. *Mêmes limites d'essai que « Parler ».*
 - **Le service voix** s'installe à part (dossier `voix/`, chart `voix`, image `atelier-voix`). Il écoute, transcrit et parle en

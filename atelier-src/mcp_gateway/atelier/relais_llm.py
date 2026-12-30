@@ -182,8 +182,9 @@ def avec_effort(corps: dict[str, Any], admis: list[str]) -> dict[str, Any] | Non
     return {**corps, "output_config": {**corps["output_config"], "effort": choisi}}
 
 
-# Une phrase dite porte cette note (`journal.avec_la_note`). Citée au milieu d'un travail, elle n'ouvre pas le texte.
-_NOTE_VOIX = re.compile(r"<note-voix>\n.*?\n</note-voix>\n\n", re.S)
+# Une phrase dite porte cette note en tête (`journal.avec_la_note`).
+_NOTE_VOIX = re.compile(r"\A<note-voix>\n.*?\n</note-voix>\n\n", re.S)
+_RAPPEL = "<system-reminder>"
 SANS_RAISONNER = "none"
 
 
@@ -192,6 +193,9 @@ def ouvre_sur_une_phrase_dite(corps: dict[str, Any]) -> bool:
 
     Dès qu'un outil a répondu, l'agent raisonne de nouveau : sans cela, il lisait mal ce qui lui était rendu. Le
     30 décembre 2026, à une question demandant plusieurs recherches, 1 réponse juste sur 5, contre 4 sur 5 ainsi.
+
+    Le CLI réunit les messages qui se suivent : seul compte le dernier texte, hors de ses rappels. Un message tapé
+    après une phrase interrompue, ou la demande d'un résumé, gardent ainsi leur raisonnement.
     """
     messages = [m for m in corps.get("messages") or [] if isinstance(m, dict) and m.get("role") == "user"]
     contenu = messages[-1].get("content") if messages else None
@@ -199,7 +203,9 @@ def ouvre_sur_une_phrase_dite(corps: dict[str, Any]) -> bool:
     blocs = [b for b in blocs if isinstance(b, dict)]
     if any(b.get("type") == "tool_result" for b in blocs):
         return False
-    return any(b.get("type") == "text" and _NOTE_VOIX.search(str(b.get("text") or "")) for b in blocs)
+    textes = [str(b.get("text") or "") for b in blocs if b.get("type") == "text"]
+    textes = [t for t in textes if not t.lstrip().startswith(_RAPPEL)]
+    return bool(textes) and _NOTE_VOIX.match(textes[-1]) is not None
 
 
 def sans_raisonner(corps: dict[str, Any]) -> dict[str, Any]:
@@ -643,18 +649,21 @@ class RelaisLLM:
 
         url = self.amont + chemin + (f"?{requete}" if requete else "")
         reponse = None
+        refuse_sans_raisonner = False
         if messages and modele not in self._raisonnent_toujours and ouvre_sur_une_phrase_dite(corps):
             vite = json.dumps(sans_raisonner(corps), ensure_ascii=False).encode("utf-8")
             reponse = await self._envoyer(scope, methode, url, vite, send)
             if reponse is None:
                 return
-            if reponse.status_code == 400 and "effort" in (await reponse.aread()).decode("utf-8", "replace"):
-                log.info("%s raisonne toujours : une phrase dite y part comme les autres", modele)
-                self._raisonnent_toujours.add(modele)
+            if reponse.status_code in (400, 422):
                 await reponse.aclose()
                 reponse = None
+                refuse_sans_raisonner = True
         if reponse is None:
             reponse = await self._envoyer(scope, methode, url, brut, send)
+            if refuse_sans_raisonner and reponse is not None and reponse.status_code < 400:
+                log.info("%s raisonne toujours : une phrase dite y part comme les autres", modele)
+                self._raisonnent_toujours.add(modele)
         if reponse is None:
             return
         if messages and reponse.status_code == 400:
