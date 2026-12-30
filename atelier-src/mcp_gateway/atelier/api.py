@@ -88,6 +88,7 @@ from mcp_gateway.atelier.sessions import enregistrer_les_routes_des_processus
 from mcp_gateway.atelier.automates import enregistrer_les_automates
 from mcp_gateway.atelier.accords import enregistrer_les_accords
 from mcp_gateway.atelier.assistant import enregistrer_l_assistant
+from mcp_gateway.atelier.acces_routes import enregistrer_l_acces
 from mcp_gateway.atelier.ligne_routes import enregistrer_la_ligne
 from mcp_gateway.atelier.vscode_handoff import (
     ecrire_mode_machine,
@@ -3734,6 +3735,7 @@ def build_app(
     enregistrer_les_accords(app)
     enregistrer_l_assistant(app)
     enregistrer_la_ligne(app)
+    enregistrer_l_acces(app)
 
     # La porte MCP de l'Atelier : ce que l'interface sait faire devient
     # appelable par un agent (voir mcp_endpoint).
