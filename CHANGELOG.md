@@ -18,7 +18,10 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   de bouton pour s'en servir, et aucun son n'est conservé. Un « oui » dit n'est pas pris pour la réponse à une question que la
   voix n'a pas lue, et une écoute ou une voix en panne se disent au lieu de laisser parler dans le vide. *Mesuré sur un pod
   avec un faux agent et une voix de synthèse : le texte arrive 0,7 à 1,3 s après la fin de la phrase, pour 0,6 s visé. Pas
-  essayé avec une vraie voix, un navigateur, un téléphone, l'image construite ni le chart installé.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
+  essayé avec une vraie voix, un navigateur, un téléphone, l'image construite ni le chart installé.* Côté Atelier, un accès
+  limité à une seule conversation existe (lui écrire, la suivre, l'interrompre ; jamais donner un accord ni agir en mode libre
+  dans un tour qu'il ouvre), et rien ne s'en sert encore : *essayé avec le client du service et un faux agent, pas avec un vrai
+  agent ni sur un pod.* Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais

@@ -1126,8 +1126,9 @@ profil (le plus récemment modifié).
 ## 15. Voix
 
 **Rien n'est en service.** Le service voix est écrit (`voix/`, chart `charts/voix`, image `ghcr.io/nic01asfr/atelier-voix`),
-mais l'Atelier n'a encore ni bouton ni accès pour s'en servir, le chart n'est installé nulle part et l'image n'a jamais été
-construite. Le reste de cette section dit ce que fait le service et ce qui en a été mesuré.
+et l'Atelier sait lui ouvrir l'accès à une conversation, mais rien ne s'en sert encore : aucun bouton n'ouvre d'échange, le
+chart n'est installé nulle part et l'image n'a jamais été construite. Le reste de cette section dit ce que fait le service,
+ce qu'il peut faire dans l'Atelier et ce qui en a été mesuré.
 
 ### Ce qu'il fait
 
@@ -1140,6 +1141,24 @@ ne soit pas pris pour la réponse à une question qu'elle n'a pas entendue. Aucu
 la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8) : à un
 message dit alors qu'une demande s'est endormie, la voix répond « Votre accord se donne à l'écran. ». Si l'agent répond à un
 message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ».
+
+### Ce qu'il peut faire dans l'Atelier
+
+L'Atelier lui remettra, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus,
+gardé en mémoire sous forme d'empreinte, perdu au redémarrage. Il ouvre trois routes et rien d'autre ; ni la clé du
+propriétaire, ni le cookie de l'interface, ni l'accès du téléphone n'ouvrent ces trois-là.
+
+| Route | Effet |
+|---|---|
+| `POST /v1/acces/message` | écrit à l'agent, avec une note que lui seul lit ; 20 messages par minute au plus |
+| `GET /v1/acces/live` | suit la conversation en direct ; l'ouverture redonne la demande et les messages qui attendent |
+| `POST /v1/acces/interrompre` | arrête la réponse en cours |
+
+Un accès fermé ou périmé reçoit 401, une conversation rangée ou supprimée 410, et le flux ouvert se termine en une ou deux
+secondes. **Une phrase dite n'est pas la personne** : elle ne confirme rien, ne répond pas à une demande d'accord (qui
+reste posée à l'écran, même endormie) et n'ouvre jamais un tour en mode libre. En revanche, dite pendant un tour déjà lancé en
+mode libre depuis l'écran, elle est lue dans ce tour-là, avec son mode. La note n'apparaît ni dans le fil, ni dans le titre,
+ni dans les journaux ; elle est dans l'enregistrement que le CLI fait de la conversation, donc visible dans VS Code.
 
 ### Installer
 
