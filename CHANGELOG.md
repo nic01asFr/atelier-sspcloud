@@ -25,8 +25,9 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   et un faux agent, pas avec un vrai agent, un navigateur ni un pod ; le gain du réveil n'est pas mesuré.*
   Détail : [`docs/fonctionnalites.md`](docs/fonctionnalites.md) §15.
 - **Deux réponses à la même demande endormie n'en font plus qu'une** : répondre à l'écran et depuis une notification au même
-  moment relançait l'agent deux fois. La première compte, la seconde lit que la demande est déjà réglée, et chaque écran ouvert
-  voit la carte se fermer. *Essayé en faisant se croiser les deux réponses, avec un faux agent.*
+  moment relançait l'agent deux fois. La première compte, la seconde lit que la demande est déjà réglée. Une
+  autorisation affichée dans le fil se ferme aussi sur vos autres écrans ouverts ; une question, ou une demande retirée, y
+  reste jusqu'à ce que le fil soit relu. *Essayé en faisant se croiser les deux réponses, avec un faux agent.*
 - **Écrire à l'Assistant par SMS** : reliez le téléphone de l'Atelier dans Réglages, « Messages par SMS », puis écrivez à son
   numéro. L'Assistant reçoit le message dans une conversation à part, « Messages du téléphone », et sa réponse vous revient
   par SMS, en 480 caractères au plus et 30 fois par jour au plus. Il ne répond qu'à votre numéro, et un SMS ne vaut jamais

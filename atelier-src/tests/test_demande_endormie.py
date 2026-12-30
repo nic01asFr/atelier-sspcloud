@@ -10,7 +10,9 @@ from typing import Any, Iterator
 import pytest
 from banc_acces import Banc, HarnaisTenu, attendre, demande, servir
 
+from mcp_gateway.atelier import push_routes
 from mcp_gateway.atelier.config import AtelierSettings
+from mcp_gateway.atelier.push import jeton_de_decision
 
 
 @pytest.fixture()
@@ -95,6 +97,49 @@ def test_deux_reponses_a_la_fois_une_seule_compte(banc: Banc, monkeypatch: pytes
     banc.libre()
     assert sorted(r.status_code for r in rendus) == [200, 404]
     assert [a["permission_mode"] for a in banc.harnais.appels] == ["default"]
+
+
+def test_la_notification_attend_l_ecran_sans_figer_l_atelier(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Régler peut durer (arrêter un agent, git) : la seconde réponse attend hors de la boucle du serveur."""
+    _endormir(banc)
+    ecran_dedans, notification_la, finir = threading.Event(), threading.Event(), threading.Event()
+    clore, lire_le_jeton = banc.harnais.decisions.clore, push_routes.lire_le_jeton
+
+    def clore_lentement(*args: Any, **options: Any) -> Any:
+        ecran_dedans.set()
+        finir.wait(30)
+        return clore(*args, **options)
+
+    def lire_et_le_dire(*args: Any) -> Any:
+        notification_la.set()
+        return lire_le_jeton(*args)
+
+    monkeypatch.setattr(banc.harnais.decisions, "clore", clore_lentement)
+    monkeypatch.setattr(push_routes, "lire_le_jeton", lire_et_le_dire)
+    corps = {"jeton": jeton_de_decision(banc.app.state.auth.owner_key, "demande-1"), "decision": "deny"}
+    rendus: dict[str, int] = {}
+
+    def depuis_l_ecran() -> None:
+        rendus["écran"] = _repondre(banc, decision="deny").status_code
+
+    def depuis_la_notification() -> None:
+        reponse = banc.client.post("/v1/decisions/demande-1/notification", json=corps)
+        rendus["notification"] = reponse.status_code
+
+    fils = [threading.Thread(target=depuis_l_ecran), threading.Thread(target=depuis_la_notification)]
+    try:
+        fils[0].start()
+        assert ecran_dedans.wait(10)
+        fils[1].start()
+        assert notification_la.wait(10)
+        assert banc.client.get("/v1/health", timeout=5).status_code == 200, "l'Atelier répond pendant l'attente"
+        assert rendus == {}
+    finally:
+        finir.set()
+        for fil in fils:
+            fil.join(20)
+    banc.libre()
+    assert rendus == {"écran": 200, "notification": 404}
 
 
 def test_une_reponse_qui_suit_le_reglement_ne_relance_rien(banc: Banc, monkeypatch: pytest.MonkeyPatch) -> None:
