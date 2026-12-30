@@ -1134,7 +1134,9 @@ construite. Le reste de cette section dit ce que fait le service et ce qui en a 
 Un échange à la fois, de deux heures au plus, sur une liaison ouverte par l'Atelier (contrat `voix/1`) : **conversation**
 avec un agent, ou **dictée**. Il reçoit le son à 16 kHz, affiche le texte pendant qu'on parle, relit la phrase finie,
 l'envoie à l'agent et dit sa réponse phrase par phrase (trois au plus, le reste à l'écran), à 24 kHz pour la page et 16 kHz
-pour le téléphone. La parole ou le bouton « couper » font taire la voix. Aucun son n'est conservé ; le journal ne garde que
+pour le téléphone. La parole ou le bouton « couper » font taire la voix. Quand le reste est à l'écran, la voix demande « Je
+continue ? » : la note jointe au message suivant dit à l'agent que la personne n'a entendu que le début, pour qu'un « oui »
+ne soit pas pris pour la réponse à une question qu'elle n'a pas entendue. Aucun son n'est conservé ; le journal ne garde que
 la durée, le nombre de prises de parole et les délais. L'accord reste à l'écran (`vision/decisions.md` A-8).
 
 ### Installer

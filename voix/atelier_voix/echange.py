@@ -31,6 +31,7 @@ from .agent import TEXTE_MAX, AccesRetire, Agent, EnvoiRate, Evenement, LigneCou
 from .bouche import Bouche, Genre
 from .ecoute import Oreille, PhraseFinie, PhraseIncomprise, PhraseReprise, Provisoire, VoixNette, VoixPerdue, VoixPresente
 from .moteurs.base import Moteurs
+from .phrases import SUITE
 from .reponse import Reponse
 from .serveur import Sortie
 
@@ -117,6 +118,10 @@ class Echange:
         # Ce qu'on dit.
         self._neuve = True  # la réponse en cours n'a encore rien dit
         self._entendu: str | None = None  # jusqu'où, si on l'a coupée : pour la prochaine note
+        self._debut_seul: str | None = None  # la suite annoncée : la dernière phrase qui l'a précédée, pour la note
+        self._debut_envoye: str | None = None  # celui du dernier message, qu'une reprise remplace
+        self._derniere_dite = ""  # la dernière phrase de réponse remise à la bouche
+        self._reponse_neuve = False  # sa première phrase dite fera oublier la suite d'avant
         self._baisse = False
         self._etat = ""
 
@@ -251,6 +256,13 @@ class Echange:
                 if self._entendu is None:
                     self._entendu = self._jusqu_ou()
                 self._jeter_les_reponses_retenues()
+            elif self._entendu is None and any(dite == SUITE for dite, _ in self._retenues):
+                self._entendu = self._jusqu_ou() or ""  # on a parlé avant que la suite s'annonce
+            # Avant de rendre les retenues : ce qu'elles diront, ce message n'y répond pas.
+            debut_seul, self._debut_seul = self._debut_seul, None
+            if reunir:
+                debut_seul = debut_seul or self._debut_envoye
+            self._debut_envoye = debut_seul
             self._rendre_les_retenues()
             self._montrer_la_phrase(texte)
             self._envoye, self._a_nous = texte, False
@@ -265,8 +277,12 @@ class Echange:
             try:
                 if interrompre:
                     en_plus = not await self._interrompre(agent)
-                etat = await agent.envoyer(texte, consigne.note(datetime.now(UTC), entendu, en_cours=en_plus))
+                # Coupée avant ou pendant l'annonce, la note de coupure dit jusqu'où ; après, c'est encore le début seul.
+                debut = debut_seul if entendu in (None, SUITE) else None
+                note = consigne.note(datetime.now(UTC), entendu, en_cours=en_plus, debut=debut)
+                etat = await agent.envoyer(texte, note)
             except EnvoiRate as echec:
+                self._debut_seul = self._debut_seul or debut_seul  # pas confirmé : la personne va le redire
                 self._calmer()
                 self._tour = self._tour and en_plus
                 self._sans_reponse = False
@@ -408,6 +424,7 @@ class Echange:
     def _repondre(self, phrase: str) -> None:
         if self._neuve:
             self._neuve = False
+            self._reponse_neuve = True
             self._bouche.dit.clear()
         self._entendu = None  # l'agent parle de nouveau : ce qu'on avait coupé est loin
         self._calmer()
@@ -422,8 +439,20 @@ class Echange:
             self._retenues.append((phrase, genre))
             return
         self._montrer("texte", qui="assistant", texte=phrase, definitif=True)
+        if genre == "reponse":
+            self._suivre_la_suite(phrase)
         self._bouche.dire(phrase, genre)
         self._baisser(self._parole)
+
+    def _suivre_la_suite(self, phrase: str) -> None:
+        """Retient que « Je continue ? » a été demandé, jusqu'au prochain message ou à une autre réponse."""
+        if phrase == SUITE:
+            self._debut_seul = self._derniere_dite
+        else:
+            if self._reponse_neuve:
+                self._debut_seul = None
+            self._derniere_dite = phrase
+        self._reponse_neuve = False
 
     def _rendre_les_retenues(self) -> None:
         retenues, self._retenues = self._retenues, []

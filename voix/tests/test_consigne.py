@@ -18,6 +18,14 @@ def test_la_note_donne_l_heure_de_paris_et_la_consigne_orale() -> None:
     assert "la personne" not in note.lower()
 
 
+def test_la_note_dit_que_seul_le_debut_a_ete_entendu() -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None, debut="Trois points.")
+    assert note.endswith(
+        "La personne n'a entendu que le début, jusqu'à : « Trois points. ». La voix lui a demandé si elle veut la suite : "
+        "un oui répond à cela, pas à une question qu'elle n'a pas entendue."
+    )
+
+
 def test_la_note_suit_l_heure_d_ete() -> None:
     assert "il est 14 h 00 à Paris" in consigne.note(datetime(2026, 7, 1, 12, 0, tzinfo=UTC), None)
 

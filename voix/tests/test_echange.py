@@ -1317,6 +1317,180 @@ def test_une_question_de_l_agent_se_repond_a_l_ecran() -> None:
     essai(scenario)
 
 
+# --- « La suite est à l'écran. Je continue ? » ------------------------------------------------------------------------
+
+DEBUT_SEUL = (
+    "La personne n'a entendu que le début, jusqu'à : « {} ». La voix lui a demandé si elle veut la suite : un oui répond"
+    " à cela, pas à une question qu'elle n'a pas entendue."
+)
+QUE_LE_DEBUT = "n'a entendu que le début"
+LONGUE = "Un point. Deux points. Trois points. Il reste vingt dossiers anciens. Voulez-vous que je les supprime ?"
+
+
+async def une_suite_annoncee(banc) -> None:
+    """La réponse est trop longue : on en entend trois phrases, puis « Je continue ? »."""
+    await banc.dire("Où en est le ménage ?")
+    banc.atelier.repondre(LONGUE)
+    banc.atelier.finir()
+    await laisser_faire()
+    assert banc.dites == ["Un point.", "Deux points.", "Trois points.", SUITE]
+    await banc.temps.avancer(8.0)
+    await banc.se_taire(40)  # assez pour que la phrase suivante ne prolonge pas celle-là
+
+
+def test_la_note_dit_que_la_suite_n_a_pas_ete_entendue() -> None:
+    async def scenario(banc) -> None:
+        await une_suite_annoncee(banc)
+        await banc.dire("Oui.")
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[1]
+        assert NOTE_COUPEE not in banc.atelier.notes[1]
+        banc.atelier.finir()  # sans un mot
+        await laisser_faire()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Merci.")
+        assert QUE_LE_DEBUT not in banc.atelier.notes[2], "vaut une fois"
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize(("joue_s", "entendu"), [(1.2, "Un point."), (3.3, "Trois points.")])
+def test_couper_avant_ou_pendant_l_annonce_garde_la_note_de_coupure(joue_s: float, entendu: str) -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le ménage ?")
+        banc.atelier.repondre(LONGUE)
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.jouer(True)
+        await banc.temps.avancer(joue_s)
+        await banc.dire("Oui.")
+        assert f"a entendu jusqu'à : « {entendu} »" in banc.atelier.notes[1]
+        assert QUE_LE_DEBUT not in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_couper_apres_l_annonce_garde_qu_on_n_a_eu_que_le_debut() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le ménage ?")
+        banc.atelier.repondre(LONGUE)
+        banc.atelier.outil("Read")
+        banc.atelier.resultat()
+        banc.atelier.repondre("J'ai aussi vu les récents.")
+        await laisser_faire()
+        await banc.jouer(True)
+        await banc.temps.avancer(4.2)  # l'annonce est passée, la phrase d'après se joue
+        await banc.dire("Oui.")
+        assert banc.recus("vider") == [{"generation": 1}]
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[1]
+        assert NOTE_COUPEE not in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_parler_avant_que_la_suite_s_annonce() -> None:
+    """La réponse arrive pendant qu'on parle : rien n'en est dit avant le message, puis tout, et l'annonce avec."""
+
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le ménage ?")
+        banc.relecteur.textes.append("Oui.")
+        await banc.parler()
+        banc.atelier.repondre(LONGUE)
+        banc.atelier.finir()
+        await laisser_faire()
+        assert banc.dites == []
+        await banc.se_taire()
+        assert "n'a peut-être pas entendu ta réponse" in banc.atelier.notes[1]
+        assert QUE_LE_DEBUT not in banc.atelier.notes[1]
+        assert banc.dites == ["Un point.", "Deux points.", "Trois points.", SUITE]
+        await banc.temps.avancer(8.0)
+        await banc.dire("Vas-y.")
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[2]
+
+    essai(scenario)
+
+
+def test_oui_pendant_que_l_agent_ecrit_encore_ce_qu_on_n_entend_pas() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le ménage ?")
+        banc.atelier.ecrire("Un point. Deux points. Trois points. Il reste ")
+        await laisser_faire()
+        await banc.jouer(True)
+        await banc.temps.avancer(8.0)
+        await banc.jouer(False)
+        await banc.dire("Oui.")
+        assert banc.atelier.actions[1:] == ["(interrompre)", "Oui."]
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_la_suite_d_un_tour_qui_n_est_pas_le_notre() -> None:
+    async def scenario(banc) -> None:
+        banc.atelier.ouvrir_un_tour("Écrit à l'écran")
+        banc.atelier.repondre(LONGUE)
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Oui.")
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[0]
+
+    essai(scenario)
+
+
+def test_une_nouvelle_reponse_entendue_fait_oublier_la_suite() -> None:
+    async def scenario(banc) -> None:
+        await une_suite_annoncee(banc)
+        banc.atelier.ouvrir_un_tour("Écrit à l'écran")
+        banc.atelier.repondre("Je range ?")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Oui.")
+        assert QUE_LE_DEBUT not in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_ce_qui_suit_un_outil_ne_fait_pas_oublier_la_suite() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le ménage ?")
+        banc.atelier.repondre(LONGUE)
+        banc.atelier.outil("Read")
+        banc.atelier.resultat()
+        banc.atelier.repondre("J'ai aussi vu les récents.")
+        banc.atelier.finir()
+        await laisser_faire()
+        await banc.temps.avancer(12.0)
+        await banc.dire("Oui.")
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[1]
+
+    essai(scenario)
+
+
+def test_la_reprise_d_une_phrase_garde_la_suite_dans_la_note() -> None:
+    async def scenario(banc) -> None:
+        await une_suite_annoncee(banc)
+        await banc.dire("Oui.")
+        await banc.dire("Vas-y.")
+        assert banc.atelier.messages[1:] == ["Oui.", "Oui Vas-y."]
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[2]
+
+    essai(scenario)
+
+
+def test_un_message_rate_ne_fait_pas_oublier_la_suite() -> None:
+    async def scenario(banc) -> None:
+        await une_suite_annoncee(banc)
+        banc.atelier.statuts["message"] = 500
+        await banc.dire("Oui.")
+        banc.atelier.statuts.clear()
+        await banc.temps.avancer(8.0)
+        await banc.dire("Oui.")
+        assert DEBUT_SEUL.format("Trois points.") in banc.atelier.notes[-1]
+
+    essai(scenario)
+
+
 # --- Meubler l'attente -----------------------------------------------------------------------------------------------
 
 
