@@ -54,9 +54,6 @@ FIN_S = 2.0  # ce qu'on laisse au client pour recevoir l'erreur qui met fin à l
 # Les formes sous lesquelles arrive le texte d'une réponse ; son raisonnement n'en est pas.
 _TEXTE_A_LIRE = ("content_block_delta", "assistant", "result_text")
 
-# Le début de ce que l'Atelier écrit dans le flux quand la réponse à une demande endormie relance l'agent.
-REPRISE = "Reprise : l'agent repart"
-
 NOTE = "C'est noté."
 ACCORD_A_L_ECRAN = "Votre accord se donne à l'écran."
 QUESTION = "J'ai une question pour vous, elle est à l'écran."
@@ -122,7 +119,7 @@ class Echange:
         self._tour = False  # un tour est ouvert, ou va l'être
         self._outils: set[str] = set()  # ceux de ce tour, chacun étant annoncé deux fois
         self._accords: set[str] = set()  # les demandes qui tiennent ce tour, posées à l'écran
-        self._endormies: dict[str, None] = {}  # celles d'un tour arrêté, dans l'ordre : posées jusqu'à leur réponse
+        self._endormies: set[str] = set()  # celles d'un tour arrêté : posées jusqu'à leur réponse
         self._en_file: set[str] = set()  # les messages, de nous ou de l'écran, qui attendent qu'il les lise
         self._en_suspens: list[Evenement] | None = None  # ce qu'il fait tant qu'on ne sait pas s'il s'arrête
 
@@ -399,7 +396,7 @@ class Echange:
                 self._demander_l_accord(ev)
             case "decision_rendue":
                 self._accords.discard(ev.tool_id)
-                self._endormies.pop(ev.tool_id, None)
+                self._endormies.discard(ev.tool_id)
             case "fin":
                 fait = ev.cause not in ("interrompu", "veille")
                 if fait and self._a_nous and self._neuve and self._a_lire and not self._coupee:
@@ -444,10 +441,7 @@ class Echange:
             case "veille":  # la demande s'endort avec son tour, et reste posée
                 self._demander_l_accord(ev)
                 self._accords.discard(ev.tool_id)
-                self._endormies[ev.tool_id] = None
-            case "message_systeme" if ev.text.startswith(REPRISE) and self._endormies:
-                # L'Atelier ne dit pas laquelle a reçu sa réponse : seul leur nombre compte ici.
-                self._endormies.pop(next(iter(self._endormies)))
+                self._endormies.add(ev.tool_id)
 
     def _finir_le_tour(self, *, fait: bool = False) -> None:
         self._tour = self._sans_reponse = self._a_lire = False

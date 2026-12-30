@@ -1663,16 +1663,16 @@ def test_oui_en_plein_travail_avec_un_accord_endormi_renvoie_a_l_ecran() -> None
     essai(scenario)
 
 
-@pytest.mark.parametrize("close", ["repondue", "decision_rendue"])
+@pytest.mark.parametrize("close", ["repondue", "classee", "retiree"])
 def test_l_accord_endormi_est_oublie_une_fois_regle(close: str) -> None:
     async def scenario(banc) -> None:
         await un_accord_endormi(banc)
         assert await un_tour_dit(banc, "Oui.") == [ACCORD]
         if close == "repondue":
-            banc.atelier.repondre_a_l_endormie()
+            banc.atelier.repondre_a_l_endormie("WebSearch")
             banc.atelier.finir()
-        else:
-            banc.atelier.rendre_la_decision("WebSearch")
+        else:  # aucun tour ne repart
+            banc.atelier.rendre_la_decision("WebSearch", cause=close)
         await laisser_faire()
         assert ACCORD not in await un_tour_dit(banc, "Merci.")
 
@@ -1686,8 +1686,8 @@ def test_une_reponse_ne_regle_qu_un_accord_endormi_sur_deux() -> None:
         banc.atelier.endormir("WebFetch", "demande-2", url="https://exemple.fr")
         await laisser_faire()
         await banc.temps.avancer(10.0)
-        for attendu in (True, False):
-            banc.atelier.repondre_a_l_endormie()
+        for outil, demande, attendu in (("WebFetch", "demande-2", True), ("WebSearch", "demande-1", False)):
+            banc.atelier.repondre_a_l_endormie(outil, demande)
             banc.atelier.finir()
             await laisser_faire()
             assert (ACCORD in await un_tour_dit(banc, "Oui.")) is attendu
