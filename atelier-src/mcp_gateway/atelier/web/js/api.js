@@ -1949,6 +1949,25 @@ export async function oublierJetonLigne() {
   return res.json();
 }
 
+/** `{lien}` : à coller dans l'application du téléphone. Rendu une fois ; refaire remplace l'ancien. */
+export async function relierLeTelephone() {
+  const res = await fetch("/v1/ligne/liaison", { method: "POST", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+/** `{jusqu_a}` : le téléphone de l'Atelier décroche au prochain appel, jusqu'à cette heure. */
+export async function attendreUnAppel() {
+  const res = await fetch("/v1/ligne/attente", { method: "POST", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+  return res.json();
+}
+
+export async function annulerLAttente() {
+  const res = await fetch("/v1/ligne/attente", { method: "DELETE", headers: jsonHeaders() });
+  if (!res.ok) await parseError(res);
+}
+
 /** Connecte le compte : le jeton part une fois, l'Atelier le vérifie auprès de GitHub puis le garde. */
 export async function connecterGithub(corps) {
   const res = await fetch("/v1/github", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(corps) });

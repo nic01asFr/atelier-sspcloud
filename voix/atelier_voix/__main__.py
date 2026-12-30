@@ -138,6 +138,9 @@ async def servir(config: Config) -> None:
             log_config=None,
             access_log=False,
             ws_max_size=2 * contrat.TAILLE_TRAME_MAX,
+            # Un téléphone qui disparaît sans un mot tient la voix jusqu'à ce qu'on s'en aperçoive.
+            ws_ping_interval=10,
+            ws_ping_timeout=10,
         )
         journal.info("La voix est prête.")
         await uvicorn.Server(reglages).serve()

@@ -108,3 +108,67 @@ def test_une_liste_de_ports_retiree_est_refusee() -> None:
     """`null` ôte la valeur par défaut : la règle sortirait sans port."""
     assert rendre("--set", "reseau.portsHttps=null").returncode != 0
     assert rendre("--set-json", "reseau.portsHttps=null").returncode != 0
+
+
+# --- l'adresse du téléphone ---
+
+TELEPHONE = ("--set", "telephone.hostname=voix.exemple.org")
+
+
+def objets(*options: str) -> dict[str, dict]:
+    rendu = rendre(*options)
+    assert rendu.returncode == 0, rendu.stderr
+    return {objet["kind"]: objet for objet in yaml.safe_load_all(rendu.stdout) if objet}
+
+
+def test_sans_nom_d_hote_le_service_n_a_pas_d_adresse_publique() -> None:
+    rendus = objets()
+    assert "Ingress" not in rendus
+    assert len(rendus["NetworkPolicy"]["spec"]["ingress"]) == 1
+    # Écrite vide, et non absente : ôtée du chart, elle resterait dans le Secret déjà posé.
+    assert rendus["Secret"]["stringData"]["telephone"] == ""
+
+
+def test_des_valeurs_d_avant_les_appels_passent_encore() -> None:
+    """`--reuse-values` garde celles de l'ancienne version, où `telephone` n'existe pas."""
+    assert "Ingress" not in objets("--set", "telephone=null")
+
+
+def test_une_mise_a_jour_du_chart_relance_le_service() -> None:
+    """Sans cela, l'ancienne image continuerait, et l'Atelier appellerait des routes qu'elle n'a pas."""
+    version = yaml.safe_load(lire(CHART / "Chart.yaml"))["version"]
+    assert objets()["Deployment"]["spec"]["template"]["metadata"]["annotations"] == {"atelier/chart": f"voix-{version}"}
+
+
+def test_seule_la_route_du_telephone_est_publique() -> None:
+    rendus = objets(*TELEPHONE)
+    [regle] = rendus["Ingress"]["spec"]["rules"]
+    assert regle["host"] == "voix.exemple.org"
+    [chemin] = regle["http"]["paths"]
+    assert (chemin["path"], chemin["pathType"]) == ("/telephone", "Exact")
+    assert chemin["backend"]["service"] == {"name": "atelier-voix", "port": {"number": 8080}}
+    assert rendus["Secret"]["stringData"]["telephone"] == "wss://voix.exemple.org/telephone"
+
+
+def test_un_appel_n_est_pas_coupe_par_l_entree_du_cluster() -> None:
+    notes = objets(*TELEPHONE)["Ingress"]["metadata"]["annotations"]
+    for sens in ("read", "send"):
+        assert int(notes[f"nginx.ingress.kubernetes.io/proxy-{sens}-timeout"]) >= 1860  # 31 minutes
+
+
+def test_l_entree_du_cluster_joint_le_service_et_personne_de_plus() -> None:
+    atelier, entree = objets(*TELEPHONE)["NetworkPolicy"]["spec"]["ingress"]
+    assert list(atelier["from"][0]) == ["podSelector"]
+    assert entree["from"] and all(list(source) == ["ipBlock"] for source in entree["from"])
+    assert [port["port"] for port in entree["ports"]] == [8080]
+
+
+@pytest.mark.parametrize("nom_d_hote", ["https://voix.exemple.org", "voix.exemple.org/telephone", "Voix Exemple"])
+def test_un_nom_d_hote_mal_forme_est_refuse(nom_d_hote: str) -> None:
+    assert rendre("--set", f"telephone.hostname={nom_d_hote}").returncode != 0
+
+
+def test_une_liste_d_entrees_vide_est_refusee() -> None:
+    """Une règle sans source laisserait entrer tout le cluster."""
+    assert rendre(*TELEPHONE, "--set-json", "telephone.depuis=[]").returncode != 0
+    assert rendre(*TELEPHONE, "--set-json", "telephone.depuis=null").returncode != 0

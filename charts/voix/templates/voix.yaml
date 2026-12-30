@@ -29,6 +29,9 @@ spec:
     metadata:
       labels:
         {{- include "voix.selecteur" . | nindent 8 }}
+      annotations:
+        # Une version neuve du chart relance le pod, qui reprend l'image de son étiquette.
+        atelier/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
     spec:
       # Aucun droit dans le cluster.
       automountServiceAccountToken: false

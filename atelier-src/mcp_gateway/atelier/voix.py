@@ -12,6 +12,7 @@ import logging
 import ssl
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import websockets
@@ -26,6 +27,11 @@ ETAT_GARDE_S = 5.0  # s'il est bon : après un échec, « Réessayer » doit voi
 # Ce que le service peut mettre à rendre sa place une fois la liaison fermée : sa séance a 10 s pour finir.
 PLACE_RENDUE_S = 13.0
 PAS_S = 0.1
+DELAI_D_APPEL = httpx.Timeout(3.0, connect=2.0)  # réserver ou rendre : 5 s au plus
+
+
+class VoixRefusee(Exception):
+    """Le service ne prend pas l'appel ; le texte est pour la personne."""
 
 
 class ServiceVoix:
@@ -123,6 +129,40 @@ class ServiceVoix:
             self._place_rendue_a = time.monotonic() + PLACE_RENDUE_S
             self._perimer_l_etat()
 
+    # -- un appel du téléphone, hors de la boucle ----------------------------------------------------
+
+    def reserver(self, appel: str, cle: str, acces: str) -> str:
+        """Tient la place pour cet appel et rend son billet."""
+        try:
+            reponse = self._demander("POST", "/appel", acces, json={"appel": appel, "cle": cle})
+            reponse.raise_for_status()
+            return str(reponse.json()["billet"])
+        except httpx.HTTPStatusError as exc:
+            statut = exc.response.status_code
+            log.warning("réservation d'un appel : HTTP %s", statut)
+            if statut == 409:
+                raise VoixRefusee("la voix est déjà utilisée ailleurs") from None
+            raise VoixRefusee(f"le service voix a refusé l'appel (HTTP {statut})") from None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            log.warning("réservation d'un appel : %s", type(exc).__name__)
+            raise VoixRefusee("le service voix ne répond pas") from None
+
+    def rendre(self, appel: str) -> None:
+        """Met fin à cet appel. Un service injoignable la rend de lui-même : sans ouverture, ou l'accès fermé."""
+        try:
+            self._demander("DELETE", f"/appel/{appel}").raise_for_status()
+        except (httpx.HTTPError, VoixRefusee) as exc:
+            log.warning("fin d'un appel : %s", type(exc).__name__)
+
+    def _demander(self, methode: str, chemin: str, acces: str = "", **options: Any) -> httpx.Response:
+        if not self.installe:
+            raise VoixRefusee("le service voix n'est pas installé")
+        try:
+            with httpx.Client(timeout=DELAI_D_APPEL, trust_env=False, verify=self._tls or True) as client:
+                return client.request(methode, self._url + chemin, headers=self.entetes(acces), **options)
+        finally:
+            self._perimer_l_etat()
+
 
 class UnSeulEchange:
     """Le dernier venu l'emporte : il arrête celui d'avant, attend sa fermeture, puis commence."""
@@ -147,4 +187,4 @@ class UnSeulEchange:
                 self._verrou.release()
 
 
-__all__ = ["FERME_REMPLACE", "ServiceVoix", "UnSeulEchange"]
+__all__ = ["FERME_REMPLACE", "ServiceVoix", "UnSeulEchange", "VoixRefusee"]

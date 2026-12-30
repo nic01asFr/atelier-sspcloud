@@ -37,6 +37,18 @@ def _configuration(application: Any, **reglages: Any) -> uvicorn.Config:
     return uvicorn.Config(application, reload=False, ws_per_message_deflate=False, **reglages)
 
 
+class ServeurPrincipal(uvicorn.Server):
+    """Celui de l'Atelier : il raccroche l'appel en cours en s'arrêtant.
+
+    uvicorn attend la fin des flux ouverts avant de rendre la main au `lifespan`, et la voix suit la conversation
+    pendant tout l'appel : son flux ne finit que si l'on ferme son accès, donc tout de suite.
+    """
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        raccrocher = asyncio.to_thread(self.config.app.state.appels.couper)
+        await asyncio.gather(super().shutdown(sockets), raccrocher)
+
+
 class _ServeurSecondaire(uvicorn.Server):
     """Le serveur de l'hôte des applications : il ne capte pas les signaux.
 
@@ -89,7 +101,7 @@ async def _servir_en_releve(
             taches.append(asyncio.create_task(serveur.serve(sockets=[_prise_partagee(host, p)])))
 
     if sonde_port is None:
-        principal = uvicorn.Server(_configuration(atelier, host=host, port=port))
+        principal = ServeurPrincipal(_configuration(atelier, host=host, port=port))
         # Le premier Atelier : son serveur principal EST le public ; ses prises sont partagées.
         taches.append(asyncio.create_task(principal.serve(sockets=[_prise_partagee(host, port)])))
         if apps_port is not None:
@@ -99,7 +111,7 @@ async def _servir_en_releve(
             publics.append(secondaire)
             taches.append(asyncio.create_task(secondaire.serve(sockets=[_prise_partagee(host, apps_port)])))
     else:
-        principal = uvicorn.Server(_configuration(atelier, host=host, port=sonde_port))
+        principal = ServeurPrincipal(_configuration(atelier, host=host, port=sonde_port))
         taches.append(asyncio.create_task(principal.serve()))
         boucle.add_signal_handler(signal.SIGUSR1, ouvrir_les_ports)
 
@@ -120,7 +132,7 @@ async def _servir_en_releve(
 
 
 async def _servir(atelier: Any, host: str, port: int, apps_port: int | None) -> None:
-    principal = uvicorn.Server(_configuration(atelier, host=host, port=port))
+    principal = ServeurPrincipal(_configuration(atelier, host=host, port=port))
     if apps_port is None:
         await principal.serve()
         return

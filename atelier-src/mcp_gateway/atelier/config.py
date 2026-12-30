@@ -247,6 +247,8 @@ class AtelierSettings(BaseSettings):
     # que l'Atelier lui présente. Sans les deux, il n'est pas installé.
     voix_url: str = ""
     voix_jeton: str = Field(default="", repr=False)
+    # Son adresse publique, `wss://…/telephone` : le téléphone y porte l'appel. Vide : pas d'appels.
+    voix_telephone: str = ""
     # Port de la seconde application ASGI, celle de l'hôte des applications.
     apps_port: int = 8788
     # Plage où l'Atelier attribue les ports des applications, bornes

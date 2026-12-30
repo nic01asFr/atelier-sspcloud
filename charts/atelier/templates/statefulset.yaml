@@ -126,6 +126,12 @@ spec:
                   name: atelier-voix-acces
                   key: jeton
                   optional: true
+            - name: ATELIER_VOIX_TELEPHONE
+              valueFrom:
+                secretKeyRef:
+                  name: atelier-voix-acces
+                  key: telephone
+                  optional: true
           {{- if .Values.persistence.enabled }}
           volumeMounts:
             - name: work

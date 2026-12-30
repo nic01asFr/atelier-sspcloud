@@ -16,6 +16,7 @@
 
 import { createAbonnementActions, relireLesModeles, rendreAbonnement } from "./abonnement.js";
 import { createGithubActions, rendreGithub } from "./github.js";
+import { rendreAppels } from "./appels.js";
 import { createLigneActions, rendreLigne } from "./ligne.js";
 import { createSecretsActions, rendreSecrets } from "./secrets.js";
 
@@ -368,6 +369,7 @@ export function rendreReglages(corps, state, actions) {
     if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
     if (actions.github) rendreGithub(corps, state, actions.github);
     if (actions.ligne) rendreLigne(corps, state, actions.ligne);
+    if (actions.appels) rendreAppels(corps, state, actions.appels);
     rendreVoix(corps, r);
     if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
     return corps;
@@ -381,6 +383,7 @@ export function rendreReglages(corps, state, actions) {
   if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
   if (actions.github) rendreGithub(corps, state, actions.github);
   if (actions.ligne) rendreLigne(corps, state, actions.ligne);
+  if (actions.appels) rendreAppels(corps, state, actions.appels);
   rendreVoix(corps, r);
   if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
   return corps;

@@ -1199,9 +1199,47 @@ mesurées sur deux conversations ; le gain exact du réveil n'est pas mesuré.
 
 **Réglages › Voix** dit l'état du service, et quoi faire quand il manque ou ne répond pas.
 
+### Appeler depuis un vrai téléphone
+
+*Essayé avec un faux téléphone et un faux relais seulement : jamais encore avec un vrai appel.*
+
+« Appeler l'Assistant », le combiné en haut de l'écran, demande à l'Atelier de décrocher, puis votre téléphone compose le numéro du
+téléphone dédié. Celui-ci décroche, dit « Bonjour, je suis l'assistant de l'Atelier, une intelligence artificielle. », et vous
+parlez à l'Assistant général dans la conversation « Messages du téléphone », celle des SMS (§6.3).
+
+- **Il ne décroche que si vous l'avez demandé**, dans les deux minutes, et une seule fois. Sans cela, il sonne comme un
+  téléphone ordinaire. La demande est un geste de la personne : la clé
+  de l'Atelier seule reçoit un refus ;
+- **Les règles sont celles des SMS** : l'Assistant lit librement, et ce qui modifie quelque chose attend votre accord à l'écran.
+  Rien ne s'accorde au téléphone ;
+- **Une coupure du réseau de 10 s au plus** ne met pas fin à l'appel : la phrase reprend. Un appel dure 30 minutes au plus ; la
+  voix prévient à la 29e ;
+- **Un seul échange à la fois** : pendant un appel, « Parler » et « Dicter » répondent que la voix est occupée, et inversement ;
+- **Les SMS doivent être ouverts** : les deux passent par la même ligne. Les couper coupe les appels.
+
+**Le numéro se falsifie.** Quelqu'un qui imiterait le vôtre pendant ces deux minutes, avant votre propre appel, serait
+décroché à votre place. Il pourrait alors poser des questions sur vos projets, et rien modifier sans votre accord à l'écran.
+
+**Ce qui est exposé.** Avec `telephone.hostname`, une adresse publique où seul `/telephone` répond. Pour l'ouvrir, il faut un
+billet donné par l'Atelier pour cet appel, bon une minute et une seule fois, et la preuve que le téléphone connaît la clé de
+liaison, qui ne passe ni par le relais, ni par cette adresse. Huit liaisons au plus attendent de se présenter ; une neuvième
+prend la place de la plus ancienne. Après une coupure, le téléphone revient
+avec un jeton qui change à chaque fois. Ni la clé, ni le numéro, ni ce qui est dit ne va au journal.
+
+| Route | Effet |
+|---|---|
+| `GET`, `PUT /v1/ligne` | `appels` : ouverts, possibles, téléphone lié, attente, appel en cours, dernier appel ; ouvrir ou couper |
+| `POST /v1/ligne/liaison` | le lien à coller dans le téléphone, montré une fois ; le refaire remplace la clé |
+| `POST`, `DELETE /v1/ligne/attente` | décrocher l'appel des deux prochaines minutes, ou y renoncer |
+| `POST /appel`, `DELETE /appel/{appel}` | du service voix, pour l'Atelier seul : réserver la voix et obtenir le billet, ou finir l'appel |
+| `WS /telephone` | du service voix, publique : l'appel, contrat `voix/1` |
+
+L'Assistant n'appelle pas encore de lui-même. Si le téléphone disparaît sans prévenir, le service met jusqu'à une
+demi-minute à rendre la place. Redémarrer l'Atelier raccroche.
+
 ### Ce qu'il peut faire dans l'Atelier
 
-L'Atelier lui remet, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus,
+L'Atelier lui remet, pour un échange, un accès à une seule conversation (`acces_conversation.py`) : deux heures au plus (35 minutes pour un appel),
 gardé en mémoire sous forme d'empreinte, perdu au redémarrage. Il ouvre trois routes et rien d'autre ; ni la clé du
 propriétaire, ni le cookie de l'interface, ni l'accès du téléphone n'ouvrent ces trois-là.
 
@@ -1230,8 +1268,8 @@ la conversation, donc visible dans VS Code.
 Le chart `voix` n'est pas publié (`release.yml` n'empaquette que `atelier` et `diffusion`) : il s'installe depuis
 le dépôt. Il demande l'adresse publique de l'Atelier (`atelier.url`, remplie par Onyxia). Il crée un Secret
 `atelier-voix-acces` (adresse interne et jeton, pour l'Atelier), un volume de 5 Gio pour les modèles et un pod de 2 à
-6 processeurs, sans droit dans le cluster ni adresse publique. L'Atelier lit ce Secret à son démarrage : les commandes sont
-dans [`installer.md`](installer.md). Seuls les pods de l'Atelier le joignent ; il ne sort que vers
+6 processeurs, sans droit dans le cluster, ni adresse publique sauf pour les appels (`telephone.hostname`). L'Atelier lit ce Secret à son démarrage : les commandes sont
+dans [`installer.md`](installer.md). Seuls les pods de l'Atelier le joignent, et les contrôleurs d'ingress quand cette adresse est donnée ; il ne sort que vers
 les noms et le HTTPS (port 443, réglable par `reseau.portsHttps`, qui ne peut pas être vide). Au premier démarrage il télécharge 1,6 Go de modèles à des
 révisions fixes, puis vérifie leur taille et leur empreinte à chaque démarrage. Si le programme de la voix rate deux
 démarrages de suite, ou deux synthèses de suite, l'échange en cours reçoit une erreur et `/sante` répond 503 : Kubernetes relance alors le pod. De même

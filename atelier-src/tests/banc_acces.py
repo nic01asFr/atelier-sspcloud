@@ -20,6 +20,7 @@ import uvicorn
 
 from mcp_gateway.atelier import harness as module
 from mcp_gateway.atelier.api import build_app
+from mcp_gateway.atelier.app import ServeurPrincipal
 from mcp_gateway.atelier.config import AtelierSettings
 from mcp_gateway.atelier.decisions import Demande
 from mcp_gateway.atelier.harness import ClaudeHarness, FakeHarness, Harness
@@ -90,7 +91,7 @@ class Banc:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         self.base = f"http://127.0.0.1:{port}"
-        self._serveur = uvicorn.Server(
+        self._serveur = ServeurPrincipal(
             # `log_config=None` : ses journaux remontent jusqu'à `caplog`.
             uvicorn.Config(self.app, host="127.0.0.1", port=port, log_config=None, timeout_graceful_shutdown=2)
         )

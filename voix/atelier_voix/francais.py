@@ -72,6 +72,13 @@ def est_une_hesitation(texte: str) -> bool:
     return bool(mots) and all(_HESITATION.fullmatch(mot) for mot in mots)
 
 
+def est_un_allo(texte: str) -> bool:
+    """« Allô », répété ou avec un « oui », et rien d'autre."""
+    sans_accent = "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if not unicodedata.combining(c))
+    mots = set(re.findall(r"\w+", sans_accent))
+    return "allo" in mots and mots <= {"allo", "oui"}
+
+
 def reste_en_suspens(texte: str) -> bool:
     """La phrase s'arrête sur un mot qui en appelle un autre (« et », « de », « parce que »...)."""
     return SUSPENS.search(texte.rstrip(_PONCTUATION_FINALE)) is not None

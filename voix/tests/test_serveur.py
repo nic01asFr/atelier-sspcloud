@@ -35,6 +35,7 @@ class FausseSeance:
         self.consignes = consignes
         self.blocs: list[bytes] = []
         self.messages: list[contrat.Message] = []
+        self.accueils = self.prevenances = 0
         self.fermetures = 0
         self.fermeture_commencee = threading.Event()
         self.son_bloque = threading.Event()
@@ -66,6 +67,12 @@ class FausseSeance:
     async def recevoir(self, message: contrat.Message) -> None:
         self.messages.append(message)
         await self.sortie.message("etat", etat="ecoute")
+
+    def accueillir(self) -> None:
+        self.accueils += 1
+
+    def prevenir_de_la_fin(self) -> None:
+        self.prevenances += 1
 
     async def fermer(self) -> None:
         self.fermetures += 1

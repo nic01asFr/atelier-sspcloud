@@ -85,6 +85,31 @@ occupée ou indisponible ; dans ce dernier cas, le journal de l'Atelier dit pour
 La retirer : `helm uninstall voix`, puis redémarrer l'Atelier de la même façon. Ses modèles partent avec elle, rien d'autre
 n'y était gardé. Réinstallée, elle a un nouveau jeton : redémarrez l'Atelier encore une fois.
 
+### Appeler l'Assistant depuis un vrai téléphone, en option
+
+Il faut en plus un téléphone Android dédié, avec sa carte SIM et l'application « Ligne » reliée à votre relais, et les SMS ouverts
+([`fonctionnalites.md`](fonctionnalites.md) §6.3). Le téléphone rejoint la voix de l'extérieur : donnez-lui une adresse publique, où
+seul `/telephone` répond. Mettez d'abord l'Atelier à jour, chart compris : c'est lui qui lit cette adresse.
+
+```bash
+helm upgrade --install voix charts/voix --reset-then-reuse-values \
+  --set atelier.url=https://user-<idep>-atelier.user.lab.sspcloud.fr \
+  --set telephone.hostname=user-<idep>-voix.user.lab.sspcloud.fr
+kubectl rollout restart statefulset -l app.kubernetes.io/name=atelier
+```
+
+`--reset-then-reuse-values` (helm 3.14) garde vos réglages et prend les valeurs nouvelles du chart ; `--reuse-values` seul est
+refusé, faute de ces valeurs. Si vous avez fixé l'image de la voix (`image.tag`), donnez-en une qui connaît les appels.
+
+Puis, dans **Réglages › Appels** :
+
+1. « Relier le téléphone » donne un lien, montré une seule fois. Collez-le dans l'application « Ligne ». Il contient une clé : ne le
+   mettez ni dans une conversation, ni dans un message.
+2. « Ouvrir les appels ».
+3. Saisissez le numéro du téléphone de l'Atelier. Il reste dans votre navigateur : à refaire sur chaque appareil.
+
+Retirer l'adresse publique : la même commande avec `--set telephone.hostname=`, puis redémarrer l'Atelier.
+
 ## Sur un Jupyter du catalogue officiel — le chemin de secours
 
 Pour un pod déjà garni, ou sans le chart :

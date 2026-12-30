@@ -1,0 +1,30 @@
+{{- /* Les parenthèses : `telephone` manque aux valeurs d'une version d'avant (`--reuse-values`). */}}
+{{- if (.Values.telephone).hostname }}
+{{/*
+L'adresse du téléphone, et rien d'autre du service : ni `/echange`, ni `/appel`, ni `/sante` n'en répondent.
+Pas de bloc `tls` : le certificat de la classe `onyxia` couvre l'hôte, comme celui de l'Atelier.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atelier-voix
+  labels:
+    {{- include "voix.labels" . | nindent 4 }}
+  annotations:
+    # Un appel dure 30 minutes ; par défaut, l'ingress coupe un silence à 60 s.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: {{ .Values.telephone.ingressClassName }}
+  rules:
+    - host: {{ .Values.telephone.hostname }}
+      http:
+        paths:
+          - path: /telephone
+            pathType: Exact
+            backend:
+              service:
+                name: atelier-voix
+                port:
+                  number: 8080
+{{- end }}

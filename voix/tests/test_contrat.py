@@ -77,7 +77,7 @@ def test_ce_que_le_service_ecrit() -> None:
     ecrit = contrat.ecrire("erreur", code="occupe", phrase="La voix est déjà utilisée ailleurs")
     assert json.loads(ecrit) == {"type": "erreur", "code": "occupe", "phrase": "La voix est déjà utilisée ailleurs"}
     assert "déjà" in ecrit
-    for type_ in ("etat", "texte", "etape", "baisser", "accord_attendu", "vider", "erreur"):
+    for type_ in ("etat", "texte", "etape", "baisser", "accord_attendu", "vider", "erreur", "ouvert"):
         assert json.loads(contrat.ecrire(type_))["type"] == type_
 
 
@@ -94,3 +94,12 @@ def test_le_service_n_ecrit_que_les_types_du_contrat() -> None:
 
 def test_la_trame_de_son_porte_sa_generation() -> None:
     assert contrat.trame(0x01020304, b"\x05\x06") == b"\x04\x03\x02\x01\x05\x06"
+
+
+def test_l_ouverture_d_un_appel_se_lit_sans_montrer_ses_secrets() -> None:
+    message = {"mode": "conversation", "canal": "telephone", "cadence_sortie": 16000, "appel": "a-1"}
+    appel = contrat.lire_appel(_ouvrir(**message, billet="b-1", preuve="p-1"))
+    assert (appel.appel, appel.billet, appel.preuve, appel.reprise) == ("a-1", "b-1", "p-1", None)
+    assert "b-1" not in repr(appel) and "p-1" not in repr(appel)
+    reprise = contrat.lire_appel(_ouvrir(**message, reprise="r-1"))
+    assert (reprise.billet, reprise.preuve, reprise.reprise) == (None, None, "r-1")

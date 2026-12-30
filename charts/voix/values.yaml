@@ -1,5 +1,5 @@
 # Valeurs du chart voix. Un seul pod : il écoute, parle, et relaie vers l'Atelier.
-# Il n'a aucun droit dans le cluster, aucune adresse publique, et ne garde aucun son.
+# Il n'a aucun droit dans le cluster et ne garde aucun son. Sans `telephone.hostname`, il n'a aucune adresse publique.
 
 image:
   repository: ghcr.io/nic01asfr/atelier-voix
@@ -32,6 +32,22 @@ reseau:
     app.kubernetes.io/name: atelier
   # Les ports HTTPS ouverts en sortie : l'Atelier et le premier téléchargement des modèles.
   portsHttps: [443]
+
+telephone:
+  # Pour appeler l'Assistant depuis un vrai téléphone : le nom d'hôte public du service, sans https ni chemin.
+  # Seul `/telephone` y répond. Vide, rien n'est exposé.
+  hostname: ""
+  ingressClassName: onyxia
+  # Les contrôleurs d'ingress du cluster, seuls à joindre le service de l'extérieur. Même liste que le chart atelier.
+  depuis:
+    - ipBlock:
+        cidr: 10.233.103.0/32
+    - ipBlock:
+        cidr: 10.233.111.0/32
+    - ipBlock:
+        cidr: 10.233.116.0/32
+    - ipBlock:
+        cidr: 10.233.108.0/32
 
 userPreferences:
   language: fr

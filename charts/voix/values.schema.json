@@ -70,6 +70,23 @@
         }
       }
     },
+    "telephone": {
+      "type": "object",
+      "title": "Appels téléphoniques",
+      "description": "Pour appeler l'Assistant depuis un vrai téléphone. Vide, le service n'a aucune adresse publique.",
+      "required": ["depuis"],
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "title": "Nom d'hôte public",
+          "description": "Sans https ni chemin. Seule la route du téléphone y répond.",
+          "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)?$",
+          "default": ""
+        },
+        "ingressClassName": { "type": "string", "default": "onyxia", "x-onyxia": { "hidden": true } },
+        "depuis": { "type": "array", "minItems": 1, "x-onyxia": { "hidden": true } }
+      }
+    },
     "userPreferences": {
       "type": "object",
       "properties": {

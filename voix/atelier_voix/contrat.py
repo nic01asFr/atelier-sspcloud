@@ -18,12 +18,17 @@ Le son sorti est à la cadence demandée, en trames de 40 ms au plus, coupées e
 long est partagé en trames égales, donc de 20 ms au moins ; un reste plus court part tel quel. Chacune est précédée de
 4 octets : la génération, petit-boutiste. Le client jette une trame d'une génération passée.
 
+Au téléphone (`WS /telephone`), « ouvrir » porte aussi `appel`, avec `billet` et `preuve` la première fois, `reprise`
+après une coupure. Le service répond d'abord « ouvert » : `reprise`, le jeton de la prochaine fois, et `generation`,
+au-dessus de toutes les précédentes.
+
 Les phrases de refus ne reprennent jamais ce que le client a envoyé.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import struct
 from dataclasses import dataclass
 from typing import Any
@@ -38,7 +43,8 @@ CANAUX = ("page", "telephone")
 ETATS = ("prepare", "ecoute", "reflechit", "parle")
 # Qui parle, dans un message « texte » : la personne, ou l'agent.
 QUI = ("vous", "assistant")
-TYPES_SORTANTS = ("etat", "texte", "etape", "baisser", "accord_attendu", "vider", "erreur")
+TYPES_SORTANTS = ("etat", "texte", "etape", "baisser", "accord_attendu", "vider", "erreur", "ouvert")
+APPEL = re.compile(r"[A-Za-z0-9_-]{1,64}")  # l'identifiant d'un appel
 
 TAILLE_TEXTE_MAX = 8 * 1024
 TAILLE_TRAME_MAX = 64 * 1024
@@ -52,6 +58,16 @@ class Ouvrir:
     mode: str
     canal: str
     cadence_sortie: int
+
+
+@dataclass(frozen=True, repr=False)  # rien de ce qu'elle porte ne doit finir dans un journal
+class OuvrirAppel:
+    """Soit `billet` et `preuve`, soit `reprise`."""
+
+    appel: str
+    billet: str | None
+    preuve: str | None
+    reprise: str | None
 
 
 @dataclass(frozen=True)
@@ -90,14 +106,7 @@ class Refus(Exception):
 
 
 def lire(brut: str) -> Message:
-    if len(brut.encode("utf-8")) > TAILLE_TEXTE_MAX:
-        raise Refus("trop_grand", "Message trop grand.")
-    try:
-        objet = json.loads(brut)
-    except (ValueError, RecursionError):
-        raise _mal_forme() from None
-    if not isinstance(objet, dict) or not isinstance(objet.get("type"), str):
-        raise _mal_forme()
+    objet = _lire_l_objet(brut)
     match objet["type"]:
         case "ouvrir":
             mode, canal, cadence = objet.get("mode"), objet.get("canal"), objet.get("cadence_sortie")
@@ -117,6 +126,34 @@ def lire(brut: str) -> Message:
             return Fermer()
         case _:
             raise Refus(TYPE_INCONNU, "Type de message inconnu.")
+
+
+def lire_appel(brut: str) -> OuvrirAppel:
+    """L'ouverture d'un appel, et rien d'autre."""
+    objet = _lire_l_objet(brut)
+    fixes = {"type": "ouvrir", "mode": "conversation", "canal": "telephone", "cadence_sortie": 16000}
+    appel, *secrets = (objet.get(nom) for nom in ("appel", "billet", "preuve", "reprise"))
+    if (
+        any(objet.get(nom) != valeur for nom, valeur in fixes.items())
+        or not isinstance(appel, str)
+        or not APPEL.fullmatch(appel)
+        or not all(secret is None or (isinstance(secret, str) and secret.isascii()) for secret in secrets)
+        or [secret is None for secret in secrets] not in ([False, False, True], [True, True, False])
+    ):
+        raise _mal_forme()
+    return OuvrirAppel(appel, *secrets)
+
+
+def _lire_l_objet(brut: str) -> dict[str, Any]:
+    if len(brut.encode("utf-8")) > TAILLE_TEXTE_MAX:
+        raise Refus("trop_grand", "Message trop grand.")
+    try:
+        objet = json.loads(brut)
+    except (ValueError, RecursionError):
+        raise _mal_forme() from None
+    if not isinstance(objet, dict) or not isinstance(objet.get("type"), str):
+        raise _mal_forme()
+    return objet
 
 
 def _mal_forme() -> Refus:
