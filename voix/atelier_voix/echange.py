@@ -27,7 +27,7 @@ from typing import Any
 import httpx
 
 from . import consigne, contrat, ecoute, francais, liaisons
-from .agent import TEXTE_MAX, AccesRetire, Agent, EnvoiRate, Evenement, lire_la_demande
+from .agent import TEXTE_MAX, AccesRetire, Agent, EnvoiRate, Evenement, LigneCoupee, lire_la_demande
 from .bouche import Bouche, Genre
 from .ecoute import Oreille, PhraseFinie, PhraseIncomprise, PhraseReprise, Provisoire, VoixNette, VoixPerdue, VoixPresente
 from .moteurs.base import Moteurs
@@ -39,6 +39,7 @@ journal = logging.getLogger("atelier_voix.echange")
 LIAISON_S = 0.8  # depuis la fin de la parole, comme les deux suivantes
 TARDE_S = 5.0
 TARDE_ENCORE_S = 13.0
+FIN_S = 2.0  # ce qu'on laisse au client pour recevoir l'erreur qui met fin à l'échange
 
 NOTE = "C'est noté."
 ACCORD_A_L_ECRAN = "Votre accord se donne à l'écran."
@@ -48,6 +49,7 @@ TARDE = "La réponse tarde un peu."
 TARDE_ENCORE = "La réponse tarde encore. Elle s'affichera aussi à l'écran."
 ERREUR = "La réponse s'est arrêtée sur une erreur, elle est à l'écran."
 ENVOI_RATE = "Votre message n'est peut-être pas parti, vérifiez à l'écran."
+LIGNE_COUPEE = "La ligne est coupée, votre message n'est pas parti. Redites-le dans un instant."
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,7 @@ class Echange:
         self._tour = False  # un tour est ouvert, ou va l'être
         self._outils: set[str] = set()  # ceux de ce tour, chacun étant annoncé deux fois
         self._accords: set[str] = set()  # les demandes posées à l'écran
+        self._en_suspens: list[Evenement] | None = None  # ce qu'il fait tant qu'on ne sait pas s'il s'arrête
 
         # Notre dernier message.
         self._envoye = ""
@@ -216,14 +219,14 @@ class Echange:
             self._montrer("baisser", actif=actif)
 
     def _couper_la_parole(self, *, bouton: bool = False) -> None:
-        """Se taire, sans rien interrompre. Une liaison ou une étape se coupe seule : la réponse viendra."""
+        """Se taire, sans rien interrompre. Si rien de la réponse ne se disait, elle viendra."""
         if self._bouche.repond or (bouton and self._reponse.ecrit and not self._bouche.parle):
             self._entendu = self._jusqu_ou()
             self._reponse.taire()
             self._jeter_les_reponses_retenues()
             self._lancer(self._bouche.couper("tout"))
         elif self._bouche.parle:
-            self._lancer(self._bouche.couper("meublage"))
+            self._lancer(self._bouche.couper("tout" if self._bouche.annonce else "meublage"))
 
     # -- ce qu'on envoie ----------------------------------------------------------------------------------------------
 
@@ -240,7 +243,6 @@ class Echange:
             if interrompre:
                 if self._entendu is None:
                     self._entendu = self._jusqu_ou()
-                self._reponse.abandonner()
                 self._jeter_les_reponses_retenues()
             self._rendre_les_retenues()
             self._montrer_la_phrase(texte)
@@ -250,39 +252,62 @@ class Echange:
                 # Avant l'envoi : les événements du tour peuvent arriver avant sa réponse.
                 self._tour = self._sans_reponse = True
                 self._patienter(phrase.fin)
-            note, self._entendu = consigne.note(datetime.now(UTC), self._entendu), None
+            entendu, self._entendu = self._entendu, None
             self._actualiser()
 
-            interrompu = interrompre and await self._interrompre(agent)
+            interrompu = False
             try:
-                etat = await agent.envoyer(texte, note)
-            except EnvoiRate:
+                if interrompre:
+                    interrompu = await self._interrompre(agent)
+                    en_plus = not interrompu  # l'arrêt raté, il travaille encore
+                etat = await agent.envoyer(texte, consigne.note(datetime.now(UTC), entendu, en_cours=en_plus))
+            except EnvoiRate as echec:
                 self._calmer()
                 self._tour = self._tour and en_plus
                 self._sans_reponse = False
-                self._dire(ENVOI_RATE, "annonce")
+                self._dire(LIGNE_COUPEE if isinstance(echec, LigneCoupee) else ENVOI_RATE, "annonce")
             else:
+                lu = self._a_nous  # l'agent a pu lire le message, et même y répondre, avant que l'envoi n'aboutisse
                 if etat == "parti" and en_plus:  # le tour s'est fini entre-temps
-                    self._patienter(phrase.fin)
+                    if self._sans_reponse or not lu:
+                        self._patienter(phrase.fin)
                 elif etat == "en_file" and not interrompu:
                     self._calmer()
                     self._sans_reponse = False
                     self._mesure = None
-                    self._dire(ACCORD_A_L_ECRAN if self._accords else NOTE, "annonce")
+                    if not lu:
+                        self._dire(ACCORD_A_L_ECRAN if self._accords else NOTE, "annonce")
             self._actualiser()
 
     async def _interrompre(self, agent: Agent) -> bool:
+        """Faux si l'arrêt a raté : le message attendra la fin de la réponse, qui reste tue.
+
+        Ce que l'agent fait pendant la demande est en suspens : arrêté, c'est du passé ; sinon, un accord qu'il
+        demande compte encore.
+        """
+        self._reponse.abandonner()
+        self._en_suspens = []
+        echec: EnvoiRate | None = None
         try:
             await agent.interrompre()
-        except EnvoiRate:
-            return False  # le message attendra la fin de la réponse, qui reste tue
-        return True
+        except EnvoiRate as erreur:
+            echec = erreur
+            self._reponse.reprendre()
+        suspens, self._en_suspens = self._en_suspens, None
+        for ev in suspens:
+            self._suivre_l_agent(ev)
+        if isinstance(echec, LigneCoupee):
+            raise echec
+        return echec is None
 
     # -- ce que fait l'agent ------------------------------------------------------------------------------------------
 
     async def _suivre(self, agent: Agent) -> None:
         async with aclosing(agent.suivre()) as flux:
             async for ev in flux:
+                if self._en_suspens is not None:
+                    self._en_suspens.append(ev)
+                    continue
                 self._suivre_l_agent(ev)
                 self._actualiser()
 
@@ -305,7 +330,7 @@ class Echange:
             case "decision_rendue":
                 self._accords.discard(ev.tool_id)
             case "fin":
-                self._finir_le_tour()
+                self._finir_le_tour(fait=ev.cause not in ("interrompu", "veille"))
             case "erreur":
                 if self._tour:
                     self._dire(ERREUR, "annonce")
@@ -324,11 +349,15 @@ class Echange:
                 self._accords.clear()
                 self._tour = self._neuve = True
                 self._a_nous = ev.text.strip() == self._envoye.strip()
+                if self._a_nous and ev.cause == "message_parti":
+                    self._sans_reponse = True
             case "veille":  # la demande s'endort avec son tour, et reste posée
                 self._demander_l_accord(ev)
 
-    def _finir_le_tour(self) -> None:
+    def _finir_le_tour(self, *, fait: bool = False) -> None:
         self._tour = self._sans_reponse = False
+        if not fait:
+            self._entendu = None  # la prochaine note dirait fait un travail qui ne l'est pas
         self._outils.clear()
         self._accords.clear()
         self._calmer()
@@ -383,7 +412,9 @@ class Echange:
     def _dire_l_etape(self, outil: str) -> None:
         self._calmer()
         self._montrer("etape", texte=liaisons.etape(outil))
-        if not self._parole and not self._bouche.repond and (phrase := self._dosage.etape(outil)):
+        if self._parole or self._bouche.repond or self._bouche.annonce:
+            return
+        if phrase := self._dosage.etape(outil):
             self._bouche.dire(phrase, "etape")
 
     def _patienter(self, fin: float) -> None:
@@ -458,6 +489,12 @@ class Echange:
             tache.cancel()
         self._montrer("erreur", code=code, phrase=phrase)
         self._messages.put_nowait(None)
+        self._lancer(self._finir_sans_attendre())
+
+    async def _finir_sans_attendre(self) -> None:
+        """Un client qui ne lit plus retiendrait l'erreur, et la fin avec elle."""
+        await self._dormir(FIN_S)
+        await self._sortie.terminer()
 
     def _noter_la_fin(self) -> None:
         delais = "aucun délai"

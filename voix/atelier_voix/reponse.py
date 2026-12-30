@@ -58,6 +58,11 @@ class Reponse:
         self.ecrit = False
         self.depassee = True
 
+    def reprendre(self) -> None:
+        """Il ne s'est pas arrêté : ce qu'il écrit reste tu, mais ce qu'il fait compte de nouveau."""
+        self.ecrit = self._muette = True
+        self.depassee = False
+
     def _lire_un_signe(self, cause: str) -> list[str]:
         if cause in ("message_parti", "message_suivant"):
             dites = self._clore()  # « message_suivant » tient lieu de fin à la réponse qui précède

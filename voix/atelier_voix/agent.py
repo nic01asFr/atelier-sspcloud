@@ -23,6 +23,7 @@ TEXTE_MAX = 4000  # ce que l'Atelier accepte d'un message
 # L'accès est fini, ou la conversation rangée ou supprimée : rien n'y changera.
 _STATUTS_SANS_RETOUR = (401, 403, 404, 410)
 _ATTENTES_S = (0.25, 1.0, 2.0, 5.0)  # entre deux essais de reprendre le flux
+LIGNE_S = 10.0  # ce qu'une demande attend que le flux revienne, avant de renoncer
 _DELAIS = httpx.Timeout(10.0)
 # L'Atelier envoie un battement toutes les 15 s : trois manqués, et la ligne est morte.
 _DELAIS_DU_FLUX = httpx.Timeout(10.0, read=45.0)
@@ -39,6 +40,10 @@ class AccesRetire(Exception):
 
 class EnvoiRate(Exception):
     """L'Atelier n'a pas confirmé. Le message a pu arriver quand même : on ne le renvoie pas."""
+
+
+class LigneCoupee(EnvoiRate):
+    """Le flux n'est pas revenu à temps : rien n'est parti, c'est sûr."""
 
 
 @dataclass(frozen=True)
@@ -83,12 +88,11 @@ class Agent:
             base_url=adresse, headers={"Authorization": f"Bearer {acces}"}, timeout=_DELAIS, transport=transport
         )
         self._dormir = dormir
-        self._abonne = asyncio.Event()
+        self._abonne = asyncio.Event()  # le flux est ouvert
         self._dernier: int | None = None  # le numéro du dernier événement reçu
 
     async def envoyer(self, texte: str, note: str) -> Literal["parti", "en_file"]:
-        """Attend d'abord que le flux soit ouvert : sans cela, le début de la réponse se perdrait."""
-        await self._abonne.wait()
+        await self._attendre_le_flux()
         rendu = await self._demander("/v1/acces/message", {"texte": texte, "note": note})
         try:
             etat = rendu.json()["etat"]
@@ -99,11 +103,13 @@ class Agent:
         return etat
 
     async def interrompre(self) -> None:
+        await self._attendre_le_flux()
         await self._demander("/v1/acces/interrompre", None)
 
     async def suivre(self) -> AsyncIterator[Evenement]:
         """Sans fin, à travers les coupures ; lève `AccesRetire`. À fermer (`aclosing`) quand on cesse de suivre."""
         essais = 0
+        premiere_fois = True
         while True:
             try:
                 depuis = {} if self._dernier is None else {"depuis": self._dernier}
@@ -111,9 +117,9 @@ class Agent:
                     "GET", "/v1/acces/live", params=depuis, timeout=_DELAIS_DU_FLUX
                 ) as flux:
                     _verifier(flux)
-                    premiere_fois = not self._abonne.is_set()
                     self._abonne.set()
                     if premiere_fois:
+                        premiere_fois = False
                         yield Evenement("systeme", cause="abonne")
                     else:
                         yield Evenement("systeme", cause="reprise" if depuis else "relire")
@@ -124,11 +130,28 @@ class Agent:
                                 yield evenement
             except (httpx.HTTPError, EnvoiRate):
                 pass  # la ligne est tombée, ou l'Atelier redémarre
+            finally:
+                self._abonne.clear()
             await self._dormir(_ATTENTES_S[min(essais, len(_ATTENTES_S) - 1)])
             essais += 1
 
     async def fermer(self) -> None:
         await self._client.aclose()
+
+    async def _attendre_le_flux(self) -> None:
+        """Rien ne part sans lui : le début de la réponse se perdrait."""
+        if self._abonne.is_set():
+            return
+        ouverture = asyncio.ensure_future(self._abonne.wait())
+        attentes = {ouverture, asyncio.ensure_future(self._dormir(LIGNE_S))}
+        try:
+            finies, _ = await asyncio.wait(attentes, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for attente in attentes:
+                attente.cancel()
+            await asyncio.wait(attentes)
+        if ouverture not in finies:
+            raise LigneCoupee
 
     async def _demander(self, route: str, corps: dict[str, str] | None) -> httpx.Response:
         try:

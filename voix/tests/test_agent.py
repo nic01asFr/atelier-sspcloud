@@ -10,19 +10,23 @@ import httpx
 import pytest
 from faux_atelier import ACCES, FauxAtelier
 
-from atelier_voix.agent import AccesRetire, Agent, EnvoiRate, Evenement
+from atelier_voix.agent import LIGNE_S, AccesRetire, Agent, EnvoiRate, Evenement, LigneCoupee
 
 
 class Suivi:
-    """Un agent qu'on suit. Les attentes entre deux essais sont notées, et ne durent pas."""
+    """Un agent qu'on suit. Les attentes entre deux essais sont notées, et ne durent pas ; celle de la ligne, si."""
 
     def __init__(self, atelier: FauxAtelier) -> None:
         self.attentes: list[float] = []
+        self.trop_long = asyncio.Event()  # la ligne s'est assez fait attendre
         self.agent = Agent("http://atelier.essai", ACCES, transport=atelier, dormir=self.dormir)
         self.recus: list[Evenement] = []
         self.tache = asyncio.create_task(self.suivre())
 
     async def dormir(self, duree: float) -> None:
+        if duree == LIGNE_S:
+            await self.trop_long.wait()
+            return
         self.attentes.append(duree)
         await asyncio.sleep(0)
 
@@ -93,6 +97,52 @@ def test_on_suit_avant_d_envoyer() -> None:
         assert suivi.causes == ["abonne", "message_parti"], "le début du tour est reçu"
 
     essai(scenario, statuts={"live": 503})
+
+
+@pytest.mark.parametrize("action", ["envoyer", "interrompre"])
+def test_rien_ne_part_pendant_une_coupure(action: str) -> None:
+    async def scenario(atelier, suivi) -> None:
+        def agir():
+            return suivi.agent.envoyer("Bonjour", "") if action == "envoyer" else suivi.agent.interrompre()
+
+        await laisser_faire()
+        atelier.statuts["live"] = 503
+        atelier.couper_la_ligne()
+        await laisser_faire()
+        demande = asyncio.create_task(agir())
+        await laisser_faire()
+        assert atelier.actions == [] and not demande.done()
+        del atelier.statuts["live"]
+        await demande
+        assert len(atelier.actions) == 1
+
+        atelier.statuts["live"] = 503
+        atelier.couper_la_ligne()
+        await laisser_faire()
+        demande = asyncio.create_task(agir())
+        await laisser_faire()
+        suivi.trop_long.set()
+        with pytest.raises(LigneCoupee):
+            await demande
+        assert len(atelier.actions) == 1, "on sait que rien n'est parti"
+
+    essai(scenario)
+
+
+def test_une_ligne_revenue_puis_aussitot_retombee_suffit_a_envoyer() -> None:
+    async def scenario(atelier, suivi) -> None:
+        await laisser_faire()
+        atelier.statuts["live"] = 503
+        atelier.couper_la_ligne()
+        await laisser_faire()
+        demande = asyncio.create_task(suivi.agent.envoyer("Bonjour", ""))
+        await laisser_faire()
+        ouvrir = suivi.agent._abonne.set
+        suivi.agent._abonne.set = lambda: (ouvrir(), suivi.agent._abonne.clear())
+        del atelier.statuts["live"]
+        assert await demande == "parti"
+
+    essai(scenario)
 
 
 @pytest.mark.parametrize("statut", [401, 403, 404, 410])

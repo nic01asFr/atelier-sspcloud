@@ -32,3 +32,16 @@ def test_la_note_dit_jusqu_ou_la_personne_a_entendu(entendu: str, attendu: str) 
     note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu)
     assert attendu in note
     assert len(note) < 2000
+
+
+@pytest.mark.parametrize(
+    ("entendu", "attendu"),
+    [
+        ("Je regarde.", "Ton travail n'a pas été arrêté ; la personne a entendu jusqu'à : « Je regarde. »"),
+        ("", "Ton travail n'a pas été arrêté ; la personne n'a peut-être pas entendu ta réponse."),
+    ],
+)
+def test_la_note_ne_dit_pas_fait_un_travail_en_cours(entendu: str, attendu: str) -> None:
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), entendu, en_cours=True)
+    assert attendu in note
+    assert "est fait" not in note

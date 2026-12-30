@@ -211,6 +211,13 @@ class FauxAtelier(httpx.AsyncBaseTransport):
     def resultat(self, identifiant: str = "outil-1") -> None:
         self.publier("outil_fin", tool_id=identifiant, text="le résultat.", raw_type="tool_result")
 
+    def prendre_en_plein_tour(self) -> None:
+        """Entre deux outils, l'agent lit le message qui attendait : le tour continue avec lui."""
+        identifiant, texte = self.file.pop(0)
+        self.publier(
+            "systeme", cause="message_suivant", text=texte, tool_id=identifiant, raw_type="pendant_le_tour"
+        )
+
     def _demande(self, outil: str, arguments: dict, identifiant: str) -> str:
         genre = "question" if outil == "AskUserQuestion" else "autorisation"
         demande = {

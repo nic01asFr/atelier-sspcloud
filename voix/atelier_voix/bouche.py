@@ -80,23 +80,20 @@ class Bouche:
 
     @property
     def repond(self) -> bool:
-        """Il parle, et pas seulement pour meubler."""
-        restent = [phrase.genre for phrase in self._file]
-        if self._joue_encore():
-            restent += [dite.genre for dite in self._chez_le_client]
-        return any(genre not in MEUBLAGE for genre in restent)
+        """Une phrase de la réponse attend, ou n'est peut-être pas finie."""
+        return self._reste("reponse")
+
+    @property
+    def annonce(self) -> bool:
+        """Une annonce attend, ou n'est peut-être pas finie."""
+        return self._reste("annonce")
 
     def entendu(self) -> str | None:
         """La dernière phrase de la réponse sûrement entendue en entier : vide s'il n'y en a pas, None sans réponse."""
         reponses = [dite for dite in self.dit if dite.genre == "reponse"]
         if not reponses and all(phrase.genre != "reponse" for phrase in self._file):
             return None
-        maintenant = self._horloge()
-        finies = [
-            dite.texte
-            for dite in reponses
-            if dite.jouee or (self._joue and dite.entiere and dite.fin + self._retard <= maintenant)
-        ]
+        finies = [dite.texte for dite in reponses if self._finie(dite)]
         return finies[-1] if finies else ""
 
     def dire(self, texte: str, genre: Genre) -> None:
@@ -129,9 +126,9 @@ class Bouche:
             vider = True
         else:
             self._jeter(lambda phrase: phrase.genre in MEUBLAGE)
-            # Avec autre chose que du meublage chez le client, « vider » emporterait aussi la réponse.
-            chez_lui = self._chez_le_client if self._joue_encore() else []
-            vider = bool(chez_lui) and all(dite.genre in MEUBLAGE for dite in chez_lui)
+            # Avec autre chose que du meublage à finir chez le client, « vider » emporterait aussi la réponse.
+            meuble = self._joue_encore() and any(dite.genre in MEUBLAGE for dite in self._chez_le_client)
+            vider = meuble and all(dite.genre in MEUBLAGE for dite in self._a_finir())
         vidage = None
         if vider:
             self._generation += 1
@@ -218,6 +215,17 @@ class Bouche:
         attendu = self._joue or bool(self._chez_le_client)
         return attendu and self._horloge() < self._fin + self._retard + SANS_NOUVELLES_S
 
+    def _finie(self, dite: Dite) -> bool:
+        """Le client l'a sûrement jouée en entier."""
+        return dite.jouee or (self._joue and dite.entiere and dite.fin + self._retard <= self._horloge())
+
+    def _a_finir(self) -> list[Dite]:
+        """Ce que le client n'a peut-être pas fini de jouer."""
+        return [dite for dite in self._chez_le_client if not self._finie(dite)] if self._joue_encore() else []
+
+    def _reste(self, genre: Genre) -> bool:
+        return any(phrase.genre == genre for phrase in (*self._file, *self._a_finir()))
+
     def _compter(self, phrase: _Phrase, dite: Dite | None, duree: float) -> Dite:
         """Note ce morceau de son, qui part, comme étant chez le client."""
         if not self._joue_encore():
@@ -232,6 +240,8 @@ class Bouche:
         return dite
 
     def _oublier_le_client(self) -> None:
+        for dite in self._chez_le_client:
+            dite.jouee = self._finie(dite)  # `entendu` s'en souvient
         self._joue = False
         self._chez_le_client.clear()
         self._fin = self._retard = 0.0

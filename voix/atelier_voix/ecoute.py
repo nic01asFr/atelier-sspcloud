@@ -69,10 +69,10 @@ class VoixNette:
 
 @dataclass(frozen=True)
 class VoixPerdue:
-    """Fausse alerte : remonter le son. Une fois par segment au plus, jamais après sa phrase.
+    """Fausse alerte : remonter le son. Jamais après la phrase du segment.
 
-    Dite à la conclusion d'un segment sans aucun mot, ou dès 0,9 s de silence sans voix nette ;
-    dans ce second cas, la phrase peut encore suivre.
+    Dite à la conclusion d'un segment sans aucun mot, ou dès 0,9 s de silence sans voix nette ; dans ce second
+    cas, la phrase peut encore suivre, ou la voix devenir nette et se perdre à son tour.
     """
 
 
@@ -109,7 +109,7 @@ class _Phrase:
     flux: FluxTexte | None = None
     silence: int = 0  # blocs de silence depuis la dernière parole
     nette: bool = False
-    perdue: bool = False  # `VoixPerdue` a été dite
+    perdue: bool = False  # `VoixPerdue` a été dite, et la voix n'est pas devenue nette depuis
     provisoire: str = ""
 
 
@@ -269,6 +269,7 @@ class Oreille:
             phrase.silence += 1
         if not phrase.nette and phrase.voix >= _blocs(self._reglages.coupe_s):
             phrase.nette = True
+            phrase.perdue = False  # une voix nette a toujours une fin, même si la voix s'était perdue avant
             await self._emettre(VoixNette())
         await self._transcrire(phrase, bloc)
 

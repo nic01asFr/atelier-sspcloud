@@ -107,7 +107,7 @@ def essai(scenario, voix: FauxVoix | None = None, horloge: Horloge | None = None
     async def jouer() -> None:
         sortie = FausseSortie()
         moteur = voix or VoixDuTexte()
-        bouche = Bouche(moteur, sortie, horloge=horloge or time.monotonic)
+        bouche = Bouche(moteur, sortie, horloge=horloge or Horloge())
         try:
             await asyncio.wait_for(scenario(bouche, moteur, sortie), 5)
         finally:
@@ -278,6 +278,55 @@ def test_repond_ne_compte_pas_le_meublage() -> None:
         assert bouche.repond
 
     essai(scenario)
+
+
+def test_repond_ne_compte_pas_une_annonce() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("C'est noté.", "annonce")
+        await laisser_faire()
+        assert bouche.annonce and not bouche.repond
+        bouche.dire("Le toit est plat.", "reponse")
+        assert bouche.annonce and bouche.repond
+        await bouche.couper("tout")
+        assert not bouche.annonce and not bouche.repond
+
+    essai(scenario)
+
+
+def test_une_reponse_surement_finie_ne_compte_plus_quand_la_suite_se_joue() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Le toit est plat.", "reponse")
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        bouche.joue(True, 0)
+        horloge.instant += 0.9
+        assert bouche.repond
+        horloge.instant += 0.2
+        assert bouche.parle and not bouche.repond
+        await bouche.couper("meublage")
+        assert sortie.envois[-1] == ("vider", 1), "il ne restait que la liaison à taire"
+        assert bouche.entendu() == "Le toit est plat.", "la coupure ne fait pas oublier ce qui a été entendu"
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
+
+
+@pytest.mark.parametrize(("genre", "vide"), [("liaison", True), ("reponse", False)])
+def test_ce_que_le_client_joue_encore_apres_sa_duree(genre, vide: bool) -> None:
+    """Le client a pris du retard : une liaison se vide encore, la fin d'une réponse ne se perd pas pour autant."""
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", genre)
+        await laisser_faire()
+        bouche.joue(True, 0)
+        horloge.instant += 1.5
+        assert bouche.parle
+        await bouche.couper("meublage")
+        assert (("vider", 1) in sortie.envois) is vide
+
+    essai(scenario, VoixDuTexte(1, duree_s=1.0), horloge)
 
 
 def test_entendu_ne_promet_que_les_phrases_surement_finies() -> None:
@@ -566,6 +615,19 @@ def test_une_liaison_deja_entendue_ne_fait_rien_vider() -> None:
         assert ("vider", 1) not in sortie.envois
 
     essai(scenario)
+
+
+def test_une_liaison_dont_le_client_n_a_rien_dit_ne_se_vide_plus() -> None:
+    horloge = Horloge()
+
+    async def scenario(bouche, voix, sortie) -> None:
+        bouche.dire("Voyons ça.", "liaison")
+        await laisser_faire()
+        horloge.instant += 5.0
+        await bouche.couper("meublage")
+        assert ("vider", 1) not in sortie.envois
+
+    essai(scenario, horloge=horloge)
 
 
 def test_couper_le_meublage_ne_vide_pas_la_reponse_qui_sort() -> None:

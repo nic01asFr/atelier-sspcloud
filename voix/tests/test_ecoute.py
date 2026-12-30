@@ -484,6 +484,23 @@ def test_voix_perdue_une_seule_fois_par_segment():
     essai(scenario)
 
 
+def test_une_voix_nette_apres_une_voix_perdue_se_perd_a_son_tour():
+    """Deux bruits dans le même segment : le second devient net, et doit avoir sa fin."""
+
+    async def scenario(creer):
+        banc = creer(tour_defaut=0.0)
+        await banc.parler(5)
+        await banc.taire(30)
+        assert voix(banc) == [VoixPresente(), VoixPerdue()]
+        await banc.parler(6)
+        assert voix(banc) == [VoixPresente(), VoixPerdue(), VoixNette()]
+        await banc.taire(UNE_SECONDE_DEUX)
+        assert voix(banc) == [VoixPresente(), VoixPerdue(), VoixNette(), VoixPerdue()]
+        assert banc.oreille._phrase is None
+
+    essai(scenario)
+
+
 def test_un_mot_court_etranger_n_est_pas_suivi_de_voix_perdue():
     async def scenario(creer):
         banc = creer(relecture=["Стоп", "Стоп", "Стоп"])

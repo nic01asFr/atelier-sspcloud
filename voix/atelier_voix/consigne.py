@@ -19,18 +19,22 @@ _ORAL = (
 )
 
 
-def note(maintenant: datetime, entendu: str | None) -> str:
+def note(maintenant: datetime, entendu: str | None, *, en_cours: bool = False) -> str:
     """`maintenant` porte son fuseau.
 
     `entendu` : si l'on a coupé la parole à l'agent, la dernière phrase que la personne a sûrement entendue, vide si
     aucune ne l'est ; None si on ne l'a pas coupé. Dire que « la suite n'a pas été entendue » faisait croire à
     l'agent que son travail avait échoué : la note dit d'abord qu'il est fait.
+
+    `en_cours` : l'agent travaille encore et lira la note au milieu de ce travail. Le dire fait le lui ferait
+    abandonner.
     """
     ici = maintenant.astimezone(_PARIS)
     jour = f"{_JOURS[ici.weekday()]} {ici.day}{'er' if ici.day == 1 else ''} {_MOIS[ici.month - 1]} {ici.year}"
     lignes = [f"Nous sommes le {jour}, il est {ici.hour} h {ici.minute:02} à Paris.", _ORAL]
+    travail = "Ton travail n'a pas été arrêté" if en_cours else "Ton travail est fait"
     if entendu:
-        lignes.append(f"Ton travail est fait ; la personne a entendu jusqu'à : « {entendu} »")
+        lignes.append(f"{travail} ; la personne a entendu jusqu'à : « {entendu} »")
     elif entendu is not None:
-        lignes.append("Ton travail est fait ; la personne n'a peut-être pas entendu ta réponse.")
+        lignes.append(f"{travail} ; la personne n'a peut-être pas entendu ta réponse.")
     return "\n".join(lignes)
