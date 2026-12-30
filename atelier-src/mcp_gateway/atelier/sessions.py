@@ -27,6 +27,7 @@ from mcp_gateway.atelier.harness import (
     mode_permission_valide,
     new_session_id,
 )
+from mcp_gateway.atelier.decisions import Demande
 from mcp_gateway.atelier.filtre_transcripts import filtre_pour
 from mcp_gateway.atelier.modes_permission import BYPASS
 from mcp_gateway.atelier.outils_d_agent import profils_du_projet, regles_du_tour
@@ -1998,6 +1999,27 @@ class SessionStore:
             sortie[cle] = list(dict.fromkeys([*sortie.get(cle, []), *valeurs]))
         return sortie
 
+    def dire_la_demande_reglee(self, demande: Demande, cause: str, texte: str = "") -> None:
+        """Une demande endormie est réglée : le flux le dit, comme le tour le dit d'une demande vive."""
+        self._publier(
+            demande.session_id,
+            AtelierEvent(
+                kind="decision_rendue",
+                session_id=demande.session_id,
+                text=texte,
+                tool=demande.outil,
+                tool_id=demande.request_id,
+                cause=cause,
+            ),
+        )
+
+    def oublier_les_demandes(self, session_id: str) -> None:
+        """Retire ce que la conversation demandait encore, sans réponse."""
+        retirees = [d for d in self.harness.decisions.orphelines() if d.session_id == session_id]
+        self.harness.decisions.oublier_les_questions(session_id)
+        for demande in retirees:
+            self.dire_la_demande_reglee(demande, "abandonnee")
+
     def abandonner_l_attente(self, session_id: str, motif: str) -> None:
         """La conversation n'attend plus la personne, et l'agent lancé qui y dormait est arrêté."""
         rec = self.get(session_id)
@@ -2461,7 +2483,7 @@ class SessionStore:
             self.suivre_les_demandes_dites(session_id)
             return rec, True
         if rec.en_attente_de:
-            self.harness.decisions.oublier_les_questions(session_id)
+            self.oublier_les_demandes(session_id)
             self.abandonner_l_attente(session_id, "arrêté avec sa conversation")
             rec.en_attente_de = ""
             rec.demandes_dites = []

@@ -2480,12 +2480,19 @@ def build_app(
         ]
         return {"vives": vives, "orphelines": orphelines}
 
+    # L'écran et la notification peuvent répondre ensemble : la seconde réponse attend la première, et la trouve réglée.
+    une_decision_a_la_fois = threading.Lock()
+
     def appliquer_la_decision(request_id: str, body: DecisionBody) -> dict[str, Any]:
         """Rend la réponse au tour qui l'attend — ou, s'il dort, le relance.
 
         Partagée par la route de l'interface et par celle de la notification :
         deux portes, une seule façon de trancher.
         """
+        with une_decision_a_la_fois:
+            return _appliquer_la_decision(request_id, body)
+
+    def _appliquer_la_decision(request_id: str, body: DecisionBody) -> dict[str, Any]:
         choix = (body.decision or "").strip().lower()
         if choix not in ("allow", "deny"):
             raise HTTPException(400, "decision must be allow or deny")
@@ -2533,9 +2540,14 @@ def build_app(
         repris = harness.decisions.repondre(request_id, reponse) if vivante else False
         relance = False
         if not repris:
+            if harness.decisions.demande_tracee(request_id) is None:  # réglée depuis qu'on l'a lue
+                raise HTTPException(404, "unknown decision")
             dite = store.demande_dite(demande.session_id, request_id)  # avant de la clore : la marque part avec elle
             harness.decisions.clore(request_id, issue="accordee" if choix == "allow" else "refusee")
             store.suivre_les_demandes_dites(demande.session_id)
+            store.dire_la_demande_reglee(
+                demande, choix, str(reponse.get("message") or "") if demande.genre == "question" else ""
+            )
             # Plus personne n'attendait : le tour s'était endormi (veille) ou le
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation
