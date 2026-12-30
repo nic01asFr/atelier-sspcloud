@@ -545,6 +545,11 @@ téléphone est relié à un relais à part, que l'Atelier interroge : rien n'en
 - **La forme** : la réponse d'abord, puis trois points au plus, un par ligne, une ligne vide entre les parties, et l'heure de la
   personne (celle des notifications). L'Atelier le demande à l'Assistant, et remet lui-même en texte simple ce qui arriverait
   mis en forme : titres, gras, puces, tableaux. Si le texte est trop long, les lignes vides cèdent la place avant qu'il soit coupé ;
+- **Ce qui vous attend** : à chaque SMS, l'Atelier joint au message un relevé fait à l'instant : questions et accords demandés par
+  des agents, file « À valider », points « À décider » de l'`ETAT.md` de chaque projet (ni rangé, ni du système). Un projet par
+  ligne, avec les sujets. L'Assistant répond avec ce relevé ; s'il n'a pas pu être fait, le message le dit. Ces textes sont écrits
+  par des agents : ils sont donnés comme des informations, et ne peuvent pas imiter une consigne de l'Atelier. Le relevé ne se voit
+  pas dans la bulle du message ;
 - **Un SMS ne vaut jamais accord** : le numéro affiché se falsifie. Un « oui » par SMS ne confirme aucun aperçu, et le tour se
   joue en mode `default` même si la conversation est réglée autrement. Ce que vous avez accordé pour toute cette conversation,
   à l'écran, vaut en revanche aussi pour un SMS. Si l'Assistant attend un accord, il s'arrête et sa réponse le dit ; les SMS
@@ -559,7 +564,7 @@ téléphone est relié à un relais à part, que l'Atelier interroge : rien n'en
 jointe. Un message vieux de plus d'un jour n'est pas traité. Quand vous donnez à l'écran l'accord attendu, la suite se lit à
 l'écran. L'Atelier ne connaît pas le numéro admis : il est inscrit sur le téléphone, qui filtre aussi les codes de connexion.
 
-**Code** : `ligne_sms.py`, `ligne_routes.py` (`/v1/ligne`), `sessions.py` (`jouer_si_libre`), `web/js/views/ligne.js`.
+**Code** : `ligne_sms.py`, `ce_qui_attend.py`, `ligne_routes.py` (`/v1/ligne`), `sessions.py` (`jouer_si_libre`), `web/js/views/ligne.js`.
 
 ---
 
