@@ -27,6 +27,24 @@ const ETATS = {
   inconnu: ["mcp-badge mcp-badge-off", "pas encore interrogé"],
 };
 
+const VOIX = {
+  absente: ["mcp-badge", "non installée", "Elle s’installe à part, sur votre espace : la marche à suivre est dans docs/installer.md."],
+  disponible: ["mcp-badge mcp-badge-ok", "disponible", "Vous pouvez parler à l’Assistant et dicter vos messages."],
+  occupee: ["mcp-badge mcp-badge-warn", "occupée", "Un échange est en cours. En ouvrir un autre le remplace."],
+  indisponible: [
+    "mcp-badge mcp-badge-err",
+    "indisponible",
+    "Elle est installée, mais ne répond pas. Son premier démarrage télécharge 1,6 Go ; si cela dure, le journal de l’Atelier dit pourquoi.",
+  ],
+};
+
+/** Ce que l'écran dit du service voix, d'après `/v1/voix/etat` : [classe, mot, phrase]. */
+function motsDeLaVoix({ installee, joignable, occupee }) {
+  if (!installee) return VOIX.absente;
+  if (!joignable) return VOIX.indisponible;
+  return occupee ? VOIX.occupee : VOIX.disponible;
+}
+
 /** Un identifiant sûr tiré d'un nom : minuscules, chiffres, tirets, commence par une lettre. */
 export function identifiantDepuisLeNom(nom) {
   let id = String(nom || "")
@@ -280,6 +298,26 @@ function formulaireDAjout(r, actions) {
   return form;
 }
 
+function rendreVoix(corps, r) {
+  const section = el("section", "reglages-section");
+  section.setAttribute("aria-labelledby", "reglages-voix-titre");
+  const entete = el("div", "reglages-section-tete");
+  const h3 = el("h3", "", "Voix");
+  h3.id = "reglages-voix-titre";
+  entete.appendChild(h3);
+  section.appendChild(entete);
+  if (r.voix) {
+    const [classe, mot, phrase] = motsDeLaVoix(r.voix);
+    entete.appendChild(el("span", classe, mot));
+    section.appendChild(el("p", "reglages-aide", phrase));
+  } else if (r.voixIllisible) {
+    section.appendChild(el("p", "agent-form-error", "L’état de la voix n’a pas pu être lu."));
+  } else {
+    section.appendChild(el("p", "empty-hint", "Lecture de l’état…"));
+  }
+  corps.appendChild(section);
+}
+
 /**
  * L'écran. `actions` : `charger()`, `actualiser()`, `ouvrirLAjout()`, `modifier(f)`,
  * `fermerLeFormulaire()`, `tester()`, `enregistrer()`, `ouvrirLaCle(id)`, `fermerLaCle()`,
@@ -330,6 +368,7 @@ export function rendreReglages(corps, state, actions) {
     if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
     if (actions.github) rendreGithub(corps, state, actions.github);
     if (actions.ligne) rendreLigne(corps, state, actions.ligne);
+    rendreVoix(corps, r);
     if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
     return corps;
   }
@@ -342,6 +381,7 @@ export function rendreReglages(corps, state, actions) {
   if (actions.abonnement) rendreAbonnement(corps, state, actions.abonnement);
   if (actions.github) rendreGithub(corps, state, actions.github);
   if (actions.ligne) rendreLigne(corps, state, actions.ligne);
+  rendreVoix(corps, r);
   if (actions.secrets) rendreSecrets(corps, state, actions.secrets);
   return corps;
 }
@@ -360,7 +400,7 @@ export function createReglagesActions({ state, api, render, voirConversation }) 
     if (!state.reglages) {
       state.reglages = {
         charge: false, erreur: "", message: "", travail: "", fournisseurs: [],
-        formulaire: null, cleDe: null, cleSaisie: "", aRetirer: null,
+        formulaire: null, cleDe: null, cleSaisie: "", aRetirer: null, voix: null, voixIllisible: false,
       };
     }
     return state.reglages;
@@ -379,6 +419,18 @@ export function createReglagesActions({ state, api, render, voirConversation }) 
     }
     etat.travail = "";
     etat.charge = true;
+    render();
+  }
+
+  async function lireLaVoix() {
+    const etat = r();
+    try {
+      etat.voix = await api.etatDeLaVoix();
+      etat.voixIllisible = false;
+    } catch {
+      etat.voix = null;
+      etat.voixIllisible = true;
+    }
     render();
   }
 
@@ -415,6 +467,7 @@ export function createReglagesActions({ state, api, render, voirConversation }) 
       github.charger();
       secrets.charger();
       ligne.charger();
+      lireLaVoix();
       return lire(false);
     },
     actualiser: async () => {
