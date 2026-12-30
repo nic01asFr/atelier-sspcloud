@@ -313,7 +313,10 @@ export function createVoix({
       micro,
       tenir,
       taire,
-      arreter: () => arreterLeTour(),
+      arreter() {
+        taire(); // l'agent peut mettre quelques secondes à s'arrêter
+        arreterLeTour();
+      },
       terminer() {
         fermer();
         garderDuDoubleClic();

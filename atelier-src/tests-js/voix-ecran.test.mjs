@@ -482,7 +482,7 @@ for (const [nom, montrer] of [
   });
 }
 
-test("« Arrêter le travail » arrête le tour, pas la voix", async () => {
+test("« Arrêter le travail » arrête le tour et fait taire la voix, sans fermer l'échange", async () => {
   const banc = await parler();
   banc.etat("reflechit");
   assert.equal(banc.boutonDit("Arrêter le travail"), undefined, "sans tour, rien à arrêter");
@@ -490,6 +490,7 @@ test("« Arrêter le travail » arrête le tour, pas la voix", async () => {
   banc.controleur.rendre();
   cliquer(banc.boutonDit("Arrêter le travail"));
   assert.deepEqual(banc.appels.at(-1), ["arreterLeTour"]);
+  assert.deepEqual(banc.voix.recus, [["couper"]], "sans attendre que l'agent se soit arrêté");
   banc.state.arretDemande = "general";
   banc.controleur.rendre();
   assert.ok(banc.boutonDit("Arrêt…"));

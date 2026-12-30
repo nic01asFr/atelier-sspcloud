@@ -1942,9 +1942,73 @@ def test_un_tour_arrete_a_l_ecran_ne_se_finit_pas_a_voix_haute() -> None:
     async def scenario(banc) -> None:
         await banc.dire("Où en est le toit ?")
         banc.atelier.ecrire("Il est posé. Reste la cour")
+        await laisser_faire()
         banc.atelier._interrompre()
         await laisser_faire()
         assert banc.dites == ["Il est posé."]
+
+    essai(scenario)
+
+
+class VoixRetenue(VoixDUneSeconde):
+    """Fabrique la première phrase et retient les suivantes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.porte = asyncio.Event()
+
+    async def dire(self, texte: str):
+        if self.demandees:
+            await self.porte.wait()
+        async for son in super().dire(texte):
+            yield son
+
+
+@pytest.mark.parametrize("attend", [False, True], ids=["seul", "un message attend"])
+def test_arreter_le_travail_a_l_ecran_fait_taire_la_voix(attend: bool) -> None:
+    voix = VoixRetenue()
+
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.ecrire("Il est posé. Reste la cour. Et le gar")
+        await laisser_faire()
+        await banc.jouer(True)
+        assert banc.dites == ["Il est posé."] and banc.etats[-1] == "parle"
+        if attend:
+            banc.atelier.ecrire_a_l_ecran("Et le mur ?")
+        banc.oublier()
+
+        banc.atelier._interrompre()
+        await laisser_faire()
+        voix.porte.set()
+        await banc.se_taire(1)
+        assert banc.recus("vider") == [{"generation": 1}]
+        assert banc.dites == [], "ni ce qui était en file, ni le début de phrase"
+        assert banc.etats[-1] == ("reflechit" if attend else "ecoute")
+
+        if not attend:
+            await banc.dire("Et le mur ?")
+        banc.atelier.repondre("Le mur est droit.")
+        await laisser_faire()
+        assert banc.dites == ["Le mur est droit."]
+
+    essai(scenario, voix=voix)
+
+
+def test_arreter_le_travail_oublie_ce_que_la_voix_retenait() -> None:
+    """La personne parlait : la suite attendait qu'elle se taise."""
+
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        await banc.parler(10)
+        banc.atelier.ecrire("Il est posé. Reste")
+        banc.atelier.demander_l_accord("WebSearch", query="tuiles")
+        await laisser_faire()
+        banc.oublier()
+        banc.atelier._interrompre()
+        await laisser_faire()
+        await banc.se_taire()
+        assert banc.dites == []
 
     essai(scenario)
 

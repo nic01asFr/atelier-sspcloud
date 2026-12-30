@@ -392,6 +392,8 @@ class Echange:
             self._repondre(phrase)
         if self._reponse.depassee:
             return
+        if ev.cause == "interrompu":
+            self._taire_le_travail()
         if ev.kind == "texte" and ev.raw_type in _TEXTE_A_LIRE and ev.text.strip():
             self._a_lire = True
         match ev.kind:
@@ -459,6 +461,13 @@ class Echange:
         self._outils.clear()
         self._accords.clear()
         self._calmer()
+
+    def _taire_le_travail(self) -> None:
+        """Arrêté à l'écran ou d'ailleurs : plus rien n'en est dit, ni la phrase en cours, ni ce qui attendait."""
+        self._reponse.taire()
+        self._retenues.clear()
+        if self._bouche.parle:
+            self._bouche.trancher("tout")  # sans attendre : la réponse suivante est peut-être déjà reçue
 
     def _demander_l_accord(self, ev: Evenement) -> None:
         if ev.tool_id in self._accords or ev.tool_id in self._endormies:

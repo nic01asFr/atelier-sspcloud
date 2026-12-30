@@ -1133,9 +1133,9 @@ comment l'Atelier le relaie, ce qu'il peut y faire et ce qui en a été mesuré.
 
 « Parler » n'apparaît que si le service est installé (`GET /v1/voix/etat`). On ne parle qu'à un Assistant : ailleurs, le bouton
 mène à celui du projet, ou à l'Assistant général, et le micro attend le clic suivant. Le brouillon reste intact sous la bande.
-Échap fait taire la voix sans quitter ; « Arrêter le travail » reste visible tant que l'agent travaille. Micro coupé, tenir la
-barre d'espace ou le bouton du micro permet de parler le temps de l'appui. Quitter la conversation, la page ou la session ferme
-le micro. Une ligne coupée se reprend trois fois (1, 2 et 4 s), puis la conversation continue par écrit.
+Échap fait taire la voix sans quitter ; « Arrêter le travail » la fait taire aussi, et reste visible tant que l'agent travaille.
+Micro coupé, tenir la barre d'espace ou le bouton du micro permet de parler le temps de l'appui. Quitter la conversation, la
+page ou la session ferme le micro. Une ligne coupée se reprend trois fois (1, 2 et 4 s), puis la conversation continue par écrit.
 
 « Dicter » écrit dans la zone de saisie, dans toute conversation et avant qu'elle existe ; il n'en crée aucune. Le texte provisoire
 est souligné. Taper, effacer ou déplacer le curseur gagne toujours : la suite s'écrit au curseur, une seconde après la dernière

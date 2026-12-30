@@ -129,6 +129,15 @@ class Bouche:
 
     async def couper(self, quoi: Literal["tout", "meublage"]) -> None:
         """Se tait : tout, ou seulement le meublage, sans toucher à la réponse dite ou à venir."""
+        vidage = self.trancher(quoi)
+        if vidage is not None:
+            await asyncio.wait([vidage])
+        await self._attendre_les_annulees()
+        if vidage is not None and not vidage.cancelled():
+            vidage.result()  # son échec revient à l'appelant
+
+    def trancher(self, quoi: Literal["tout", "meublage"]) -> asyncio.Task[None] | None:
+        """`couper` sans attendre : ce qui se dit ensuite n'est pas touché. Rend l'envoi de « vider », s'il part."""
         if quoi == "tout":
             self._jeter(lambda phrase: True)
             vider = True
@@ -149,11 +158,7 @@ class Bouche:
             # Son échec est lu même si l'appelant n'est plus là pour le recevoir.
             vidage.add_done_callback(lambda tache: tache.cancelled() or tache.exception())
         self._relancer()
-        if vidage is not None:
-            await asyncio.wait([vidage])
-        await self._attendre_les_annulees()
-        if vidage is not None and not vidage.cancelled():
-            vidage.result()  # son échec revient à l'appelant
+        return vidage
 
     async def fermer(self) -> None:
         """Jette tout, sans rien envoyer ; les phrases dites ensuite sont ignorées."""
