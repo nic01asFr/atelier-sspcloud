@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import shutil
 import subprocess
 import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -395,6 +397,8 @@ def _aligner_les_reglages_du_compte(commun: Path, du_compte: Path) -> None:
 
 # Une copie à la fois : deux tours qui finissent ensemble copiaient les mêmes fichiers en double.
 _VERROU_MIROIR = threading.Lock()
+# Un agent lancé pendant la copie du démarrage l'attend, au lieu de tout parcourir de nouveau.
+_VERROU_RESTAURATION = threading.Lock()
 _restaures: set[str] = set()
 
 
@@ -406,12 +410,34 @@ def preparer_claude_home(settings: AtelierSettings) -> None:
     mot de chaque tour. Les réglages, eux, se vérifient toujours.
     """
     cle = f"{durable_claude_dir(settings)}|{home_claude_dir()}"
-    if cle not in _restaures:
-        sync_claude_home(settings)
-        _restaures.add(cle)
-        return
+    with _VERROU_RESTAURATION:
+        if cle not in _restaures:
+            sync_claude_home(settings)
+            _restaures.add(cle)
+            return
     unifier_les_reglages(settings)
     partager_avec_le_compte_claude(settings)
+
+
+def restaurer_au_demarrage(settings: AtelierSettings) -> threading.Thread:
+    """La copie du volume dès le démarrage du service, sans le retenir.
+
+    Laissée au premier agent, elle se faisait pendant qu'une personne attendait :
+    32 secondes mesurées sur le pod le 30 décembre, pour 3,5 Go de conversations.
+    """
+
+    def travail() -> None:
+        debut = time.monotonic()
+        try:
+            preparer_claude_home(settings)
+        except Exception as exc:  # noqa: BLE001 — le premier agent la refera
+            log.warning("copie de ~/.claude au démarrage : %s", type(exc).__name__)
+        else:
+            log.info("copie de ~/.claude au démarrage : %.1f s", time.monotonic() - debut)
+
+    fil = threading.Thread(target=travail, name="atelier-restauration", daemon=True)
+    fil.start()
+    return fil
 
 
 def sync_claude_home(settings: AtelierSettings) -> dict[str, str]:
@@ -465,11 +491,33 @@ def _sync_file(src: Path, dst: Path) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not dst.is_file() or src.stat().st_mtime >= dst.stat().st_mtime:
-        shutil.copy2(src, dst)
+        _copier(src, dst)
+
+
+EN_COPIE = ".en-copie-atelier"
+
+
+def _copier(src: Path, dst: Path) -> None:
+    """Le fichier entier ou rien : arrêtée en route, une copie laisserait un morceau plus récent que l'original,
+    et la synchronisation suivante l'écrirait à sa place."""
+    dst = Path(os.path.realpath(dst))
+    morceau = dst.with_name(f"{dst.name}.{os.getpid()}{EN_COPIE}")
+    shutil.copy2(src, morceau)
+    os.replace(morceau, dst)
+
+
+def _oublier_un_vieux_morceau(morceau: Path) -> None:
+    """D'un service arrêté pendant sa copie. Un récent est peut-être celui d'un autre service, encore au travail."""
+    with contextlib.suppress(OSError):
+        if time.time() - morceau.stat().st_mtime > 3600:
+            morceau.unlink()
 
 
 def _sync_dir_recursive(src: Path, dst: Path) -> None:
     for path in src.rglob("*"):
+        if path.name.endswith(EN_COPIE):
+            _oublier_un_vieux_morceau(path)
+            continue
         rel = path.relative_to(src)
         target = dst / rel
         if path.is_dir():
@@ -483,9 +531,14 @@ def _sync_dir_recursive(src: Path, dst: Path) -> None:
         # deux fois.
         # À date égale, la plus longue : la copie se fait pendant que le CLI
         # écrit, et peut s'arrêter au milieu d'un fil qui grandit.
-        source = path.stat()
-        if target.is_file():
-            copie = target.stat()
-            if (source.st_mtime, source.st_size) <= (copie.st_mtime, copie.st_size):
-                continue
-        shutil.copy2(path, target)
+        try:
+            source = path.stat()
+            copie = target.stat() if target.is_file() else None
+        except FileNotFoundError:
+            continue
+        if copie is not None and (source.st_mtime, source.st_size) <= (copie.st_mtime, copie.st_size):
+            continue
+        try:
+            _copier(path, target)
+        except FileNotFoundError:
+            continue  # effacé pendant la copie, d'un côté ou de l'autre : les suivants comptent encore

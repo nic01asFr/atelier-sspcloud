@@ -96,6 +96,11 @@ class Bouche:
         """Une annonce attend, ou n'est peut-être pas finie."""
         return self._reste("annonce")
 
+    def annonces_a_finir(self) -> list[str]:
+        """Les annonces qui attendent, ou ne sont peut-être pas finies, dans l'ordre."""
+        restent = (*self._a_finir(), *self._file)
+        return list(dict.fromkeys(phrase.texte for phrase in restent if phrase.genre == "annonce"))
+
     def entendu(self) -> str | None:
         """La dernière phrase de la réponse sûrement entendue en entier : vide s'il n'y en a pas, None sans réponse."""
         reponses = [dite for dite in self.dit if dite.genre == "reponse"]

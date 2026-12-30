@@ -57,6 +57,7 @@ _TEXTE_A_LIRE = ("content_block_delta", "assistant", "result_text")
 NOTE = "C'est noté."
 ACCORD_A_L_ECRAN = "Votre accord se donne à l'écran."
 QUESTION = "J'ai une question pour vous, elle est à l'écran."
+DEMANDE = "J'ai besoin de votre accord, il est à l'écran : {}."
 A_L_ECRAN = "La réponse est à l'écran."
 INCOMPRISE = "Pardon, je n'ai pas compris."
 TARDE = "La réponse tarde un peu."
@@ -121,6 +122,7 @@ class Echange:
         self._accords: set[str] = set()  # les demandes qui tiennent ce tour, posées à l'écran
         # Celles d'un tour arrêté, posées jusqu'à leur réponse : ce qu'en montre la page.
         self._endormies: dict[str, dict[str, str]] = {}
+        self._demandes: dict[str, str] = {}  # par demande posée, la phrase qui l'annonce
         self._en_file: set[str] = set()  # les messages, de nous ou de l'écran, qui attendent qu'il les lise
         self._en_suspens: list[Evenement] | None = None  # ce qu'il fait tant qu'on ne sait pas s'il s'arrête
 
@@ -264,9 +266,24 @@ class Echange:
             self._coupee = True
             self._reponse.taire()
             self._jeter_les_reponses_retenues()
-            self._lancer(self._bouche.couper("tout"))
+            demandes = self._demandes_pas_entendues()
+            if bouton:
+                self._bouche.trancher("tout")  # sans attendre : les demandes se disent aussitôt
+                for phrase in demandes:
+                    self._dire(phrase, "annonce")
+            else:
+                self._retenues = [(phrase, "annonce") for phrase in demandes] + self._retenues
+                self._lancer(self._bouche.couper("tout"))
         elif self._bouche.parle:
             self._lancer(self._bouche.couper("tout" if self._bouche.annonce else "meublage"))
+
+    def _demandes_pas_entendues(self) -> list[str]:
+        """Celles qui suivaient la réponse qu'on coupe : au téléphone, rien d'autre ne les dira."""
+        posees = self._demandes_posees()
+        return [phrase for phrase in self._bouche.annonces_a_finir() if phrase in posees]
+
+    def _demandes_posees(self) -> set[str]:
+        return {phrase for cle, phrase in self._demandes.items() if cle in self._accords or cle in self._endormies}
 
     # -- ce qu'on envoie ----------------------------------------------------------------------------------------------
 
@@ -302,7 +319,7 @@ class Echange:
             if reunir:
                 debut_seul = debut_seul or self._debut_envoye
             self._debut_envoye = debut_seul
-            self._rendre_les_retenues()
+            redite = self._rendre_les_retenues()
             self._montrer_la_phrase(texte)
             self._envoye, self._a_nous = texte, False
             self._mesure = phrase.fin
@@ -311,7 +328,7 @@ class Echange:
                 # Avant l'envoi : les événements du tour peuvent arriver avant sa réponse.
                 self._tour = self._sans_reponse = True
                 self._patienter(phrase.fin, liaison=not endormi)
-                if endormi:  # la personne croit peut-être avoir donné son accord
+                if endormi and not redite:  # la personne croit peut-être avoir donné son accord
                     self._dire(ACCORD_A_L_ECRAN, "annonce")
             entendu, self._entendu = self._entendu, None
             self._actualiser()
@@ -344,8 +361,10 @@ class Echange:
                     self._calmer()
                     self._sans_reponse = False
                     self._mesure = None
-                    if not lu:
-                        self._dire(ACCORD_A_L_ECRAN if self._accords or self._endormies else NOTE, "annonce")
+                    if not lu and not (self._accords or self._endormies):
+                        self._dire(NOTE, "annonce")
+                    elif not lu and not redite:
+                        self._dire(ACCORD_A_L_ECRAN, "annonce")
             self._actualiser()
 
     async def _interrompre(self, agent: Agent) -> bool:
@@ -388,6 +407,7 @@ class Echange:
         if ev.kind == "decision_rendue":  # à l'écran, même quand l'agent vient d'être arrêté
             self._accords.discard(ev.tool_id)
             self._endormies.pop(ev.tool_id, None)
+            self._demandes.pop(ev.tool_id, None)
         for phrase in self._reponse.lire(ev):
             self._repondre(phrase)
         if self._reponse.depassee:
@@ -477,11 +497,9 @@ class Echange:
         self._calmer()
         question, objet = lire_la_demande(ev)
         self._montrer("accord_attendu", outil=ev.tool, objet=objet)
-        if question:
-            self._dire(QUESTION, "annonce")
-        else:
-            action = liaisons.action(ev.tool)
-            self._dire(f"J'ai besoin de votre accord, il est à l'écran : {action}.", "annonce")
+        phrase = QUESTION if question else DEMANDE.format(liaisons.action(ev.tool))
+        self._demandes[ev.tool_id] = phrase
+        self._dire(phrase, "annonce")
 
     # -- ce qu'on dit -------------------------------------------------------------------------------------------------
 
@@ -518,10 +536,18 @@ class Echange:
             self._derniere_dite = phrase
         self._reponse_neuve = False
 
-    def _rendre_les_retenues(self) -> None:
+    def _rendre_les_retenues(self) -> bool:
+        """Vrai si une demande d'accord en était : elle dit déjà où répondre. Réglée entre-temps, elle se tait."""
         retenues, self._retenues = self._retenues, []
+        posees = self._demandes_posees()
+        demande = False
         for phrase, genre in retenues:
+            est_une_demande = genre == "annonce" and _est_une_demande(phrase)
+            if est_une_demande and phrase not in posees:
+                continue
+            demande = demande or est_une_demande
             self._dire(phrase, genre)
+        return demande
 
     def _jeter_les_reponses_retenues(self) -> None:
         self._retenues = [(phrase, genre) for phrase, genre in self._retenues if genre != "reponse"]
@@ -628,6 +654,10 @@ class Echange:
             delais = f"délai médian {statistics.median(self._delais):.1f} s, le plus long {max(self._delais):.1f} s"
         duree = self._horloge() - self._debut
         journal.info("Échange fini : durée %.0f s, prises de parole : %d, %s", duree, self._prises, delais)
+
+
+def _est_une_demande(phrase: str) -> bool:
+    return phrase == QUESTION or phrase.startswith(DEMANDE.partition("{")[0])
 
 
 def _dernier_morceau(phrase: PhraseFinie | PhraseReprise) -> str:

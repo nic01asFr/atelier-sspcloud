@@ -28,7 +28,10 @@ Claude Code passait en silence à son modèle de secours. Le relais apprend les
 niveaux admis du message d'erreur et rejoue une fois (`avec_effort`). Un
 septième, mesuré le 23 décembre : comptée en caractères, une photo pesait
 jusqu'à 128 000 jetons au lieu de 2 000, et chaque image regardée déclenchait
-un résumé de plusieurs minutes (`jetons_d_une_image`).
+un résumé de plusieurs minutes (`jetons_d_une_image`). Un huitième, mesuré le
+30 décembre : à la voix, le raisonnement est un silence, de 2 à 50 secondes.
+La première requête après une phrase dite se fait sans lui (`sans_raisonner`) ;
+après un outil, et pour un message écrit, l'agent raisonne comme avant.
 
 Processus à part, pas route de l'Atelier : VS Code, le terminal et les agents
 de wikichat parlent au modèle par lui (`ANTHROPIC_BASE_URL`). Servi par
@@ -177,6 +180,42 @@ def avec_effort(corps: dict[str, Any], admis: list[str]) -> dict[str, Any] | Non
     if choisi is None or choisi == voulu:
         return None
     return {**corps, "output_config": {**corps["output_config"], "effort": choisi}}
+
+
+# Une phrase dite porte cette note en tête (`journal.avec_la_note`).
+_NOTE_VOIX = re.compile(r"\A<note-voix>\n.*?\n</note-voix>\n\n", re.S)
+_RAPPEL = "<system-reminder>"
+SANS_RAISONNER = "none"
+
+
+def ouvre_sur_une_phrase_dite(corps: dict[str, Any]) -> bool:
+    """La requête est-elle la première depuis une phrase dite ?
+
+    Dès qu'un outil a répondu, l'agent raisonne de nouveau : sans cela, il lisait mal ce qui lui était rendu. Le
+    30 décembre 2026, à une question demandant plusieurs recherches, 1 réponse juste sur 5, contre 4 sur 5 ainsi.
+
+    Le CLI réunit les messages qui se suivent : seul compte le dernier texte, hors de ses rappels. Un message tapé
+    après une phrase interrompue, ou la demande d'un résumé, gardent ainsi leur raisonnement.
+    """
+    messages = [m for m in corps.get("messages") or [] if isinstance(m, dict) and m.get("role") == "user"]
+    contenu = messages[-1].get("content") if messages else None
+    blocs = [{"type": "text", "text": contenu}] if isinstance(contenu, str) else contenu or []
+    blocs = [b for b in blocs if isinstance(b, dict)]
+    if any(b.get("type") == "tool_result" for b in blocs):
+        return False
+    textes = [str(b.get("text") or "") for b in blocs if b.get("type") == "text"]
+    textes = [t for t in textes if not t.lstrip().startswith(_RAPPEL)]
+    return bool(textes) and _NOTE_VOIX.match(textes[-1]) is not None
+
+
+def sans_raisonner(corps: dict[str, Any]) -> dict[str, Any]:
+    """La même requête, à répondre tout de suite.
+
+    Mesuré le 30 décembre 2026 sur qwen4-35b-moe : 0,6 à 0,9 s au lieu de 4 s pour une requête. Ni les autres
+    efforts, ni `thinking: disabled`, ni un budget de raisonnement n'y changent rien.
+    """
+    config = corps.get("output_config")
+    return {**corps, "output_config": {**(config if isinstance(config, dict) else {}), "effort": SANS_RAISONNER}}
 
 
 MENTION_IMAGE = "[image : jointe juste après ce résultat]"
@@ -508,6 +547,8 @@ class RelaisLLM:
         self._listes: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         # Les efforts admis, appris d'un refus, par modèle.
         self._efforts: dict[str, list[str]] = {}
+        # Les modèles qui refusent de répondre sans raisonner.
+        self._raisonnent_toujours: set[str] = set()
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -607,7 +648,22 @@ class RelaisLLM:
                 brut = json.dumps(corps, ensure_ascii=False).encode("utf-8")
 
         url = self.amont + chemin + (f"?{requete}" if requete else "")
-        reponse = await self._envoyer(scope, methode, url, brut, send)
+        reponse = None
+        refuse_sans_raisonner = False
+        if messages and modele not in self._raisonnent_toujours and ouvre_sur_une_phrase_dite(corps):
+            vite = json.dumps(sans_raisonner(corps), ensure_ascii=False).encode("utf-8")
+            reponse = await self._envoyer(scope, methode, url, vite, send)
+            if reponse is None:
+                return
+            if reponse.status_code in (400, 422):
+                await reponse.aclose()
+                reponse = None
+                refuse_sans_raisonner = True
+        if reponse is None:
+            reponse = await self._envoyer(scope, methode, url, brut, send)
+            if refuse_sans_raisonner and reponse is not None and reponse.status_code < 400:
+                log.info("%s raisonne toujours : une phrase dite y part comme les autres", modele)
+                self._raisonnent_toujours.add(modele)
         if reponse is None:
             return
         if messages and reponse.status_code == 400:
