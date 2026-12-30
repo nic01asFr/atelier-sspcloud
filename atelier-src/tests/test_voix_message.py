@@ -314,16 +314,28 @@ def test_une_phrase_dite_n_entre_pas_dans_un_tour_libre(vrai: Banc) -> None:
     assert causes.count("message_parti") == 2 and causes.count("success") >= 2
 
 
-def test_un_tour_passe_en_mode_libre_ne_prend_plus_de_phrase_dite(vrai: Banc) -> None:
+@pytest.mark.parametrize("quand", ["pendant", "après"])
+@pytest.mark.parametrize(
+    ("depart", "arrivee"),
+    [("acceptEdits", "bypassPermissions"), ("default", "bypassPermissions"), ("bypassPermissions", "default")],
+)
+def test_un_mode_change_en_vol_ne_rend_pas_libre_la_phrase_dite(
+    vrai: Banc, depart: str, arrivee: str, quand: str
+) -> None:
+    """Dite pendant le tour, elle attend le sien ; dite au repos, elle n'hérite pas du processus passé en mode libre."""
+    vrai.store.patch(vrai.sid, permission_mode=depart)
     flux = vrai.suivre()
     vrai.store.envoyer(vrai.sid, "dors 1.5")
     attendre(lambda: vrai.harnais.tour_en_cours(vrai.sid))
-    vrai.store.patch(vrai.sid, permission_mode="bypassPermissions")
+    vrai.store.patch(vrai.sid, permission_mode=arrivee)
+    if quand == "après":
+        vrai.libre()
     dite = vrai.dire("mode ?", note="").json()
     attendre(lambda: "mode:" in _reponses(flux), 20)
     vrai.libre()
-    assert "mode:default" in _reponses(flux) and not flux.de("message_suivant")
-    assert flux.de("message_parti")[-1]["tool_id"] == dite["message_id"]
+    assert "mode:default" in _reponses(flux) and "mode:bypass" not in _reponses(flux)
+    assert not flux.de("message_suivant")
+    assert dite["message_id"] in ("", flux.de("message_parti")[-1]["tool_id"])
 
 
 @pytest.mark.parametrize("ouvert_par", ["la voix", "l'écran"])
@@ -506,6 +518,33 @@ def test_la_demande_dite_garde_sa_marque_derriere_un_message_ecrit(
     assert _posees(vrai) == [question]
     _accorder(vrai, question, vrai.sid)
     assert modes == ["bypassPermissions", "default"]
+
+
+@pytest.mark.parametrize("issue", ["accordée", "refusée", "classée", "retirée"])
+def test_une_demande_dite_endormie_perd_sa_marque_des_qu_elle_est_reglee(vrai: Banc, issue: str) -> None:
+    question = _endormir_a_la_voix(vrai)
+    assert vrai.store.get(vrai.sid).demandes_dites == [question]
+    if issue == "retirée":
+        vrai.client.post(f"/v1/sessions/{vrai.sid}/interrupt", headers=vrai.cle)
+    else:
+        corps = {"decision": "allow" if issue == "accordée" else "deny", "reprendre": issue != "classée"}
+        vrai.client.post(f"/v1/decisions/{question}", headers=vrai.cle, json=corps)
+    assert vrai.store.get(vrai.sid).demandes_dites == []
+
+
+@pytest.mark.parametrize("issue", ["accordée", "refusée", "retirée"])
+def test_une_demande_dite_vive_perd_sa_marque_des_qu_elle_est_reglee(vrai: Banc, issue: str) -> None:
+    vrai.reglages.veille_apres_s = 60
+    vrai.dire("demande Bash rm -r dossier", note="")
+    question = attendre(lambda: vrai.store.get(vrai.sid).demandes_dites, 20)[0]
+    vrai.dire("dors 5", note="")  # le tour continue : la marque n'attend pas sa fin
+    if issue == "retirée":
+        vrai.interrompre()
+    else:
+        corps = {"decision": "allow" if issue == "accordée" else "deny"}
+        vrai.client.post(f"/v1/decisions/{question}", headers=vrai.cle, json=corps)
+    attendre(lambda: vrai.store.get(vrai.sid).demandes_dites == [], 3)
+    assert vrai.store.occupee(vrai.sid)
 
 
 def test_accorder_une_demande_de_l_ecran_suit_le_mode_choisi(vrai: Banc, monkeypatch: pytest.MonkeyPatch) -> None:

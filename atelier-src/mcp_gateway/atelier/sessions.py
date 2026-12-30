@@ -562,7 +562,9 @@ class _RelaisDuTour:
             self._fins.clear()
         elif ev.kind == "decision_attendue" or (ev.kind == "systeme" and ev.cause == "veille"):
             # Avant de la montrer : la réponse peut venir aussitôt.
-            self._store._noter_la_demande(self._session_id, ev.tool_id)
+            self._store.suivre_les_demandes_dites(self._session_id, ev.tool_id)
+        elif ev.kind == "decision_rendue":
+            self._store.suivre_les_demandes_dites(self._session_id)
         self._dire(ev)
 
     def _dire(self, ev: AtelierEvent, *, a_l_appelant: bool = True) -> None:
@@ -1828,14 +1830,17 @@ class SessionStore:
             rec.en_attente_de = ""
             self.save(rec)
 
-    def _noter_la_demande(self, session_id: str, request_id: str) -> None:
-        """Marque sur la fiche une demande née d'un tour où la voix est entrée ; oublie celles qui sont réglées."""
+    def suivre_les_demandes_dites(self, session_id: str, posee: str = "") -> None:
+        """Oublie sur la fiche celles qui sont réglées ; y marque `posee`, si la voix est entrée dans ce tour."""
         rec = self.get(session_id)
-        if rec is None or request_id in rec.demandes_dites or not self.harness.messages.dit(session_id):
+        if rec is None:
             return
-        posees = [d for d in rec.demandes_dites if self.harness.decisions.demande_tracee(d) is not None]
-        rec.demandes_dites = [*posees, request_id]
-        self.save(rec)
+        restent = [d for d in rec.demandes_dites if self.harness.decisions.demande_tracee(d) is not None]
+        if posee and posee not in restent and self.harness.messages.dit(session_id):
+            restent.append(posee)
+        if restent != rec.demandes_dites:
+            rec.demandes_dites = restent
+            self.save(rec)
 
     def demande_dite(self, session_id: str, request_id: str) -> bool:
         rec = self.get(session_id)
@@ -2453,11 +2458,13 @@ class SessionStore:
                     ),
                 )
         if tournait:
+            self.suivre_les_demandes_dites(session_id)
             return rec, True
         if rec.en_attente_de:
             self.harness.decisions.oublier_les_questions(session_id)
             self.abandonner_l_attente(session_id, "arrêté avec sa conversation")
             rec.en_attente_de = ""
+            rec.demandes_dites = []
         self.save(rec)
         return rec, False
 

@@ -2533,7 +2533,9 @@ def build_app(
         repris = harness.decisions.repondre(request_id, reponse) if vivante else False
         relance = False
         if not repris:
+            dite = store.demande_dite(demande.session_id, request_id)  # avant de la clore : la marque part avec elle
             harness.decisions.clore(request_id, issue="accordee" if choix == "allow" else "refusee")
+            store.suivre_les_demandes_dites(demande.session_id)
             # Plus personne n'attendait : le tour s'était endormi (veille) ou le
             # service a redémarré. La réponse ne se perd pas — elle relance le
             # travail, avec un message écrit par l'Atelier. Sans conversation
@@ -2551,7 +2553,7 @@ def build_app(
                     message_de_reprise(
                         demande, choix, motif=body.motif or "", reponses=body.reponses
                     ),
-                    jamais_libre=store.demande_dite(demande.session_id, request_id),
+                    jamais_libre=dite,
                 )
         # Les autres appareils : la notification de cette question se referme.
         notifieur.decision_prise(request_id, choix == "allow")
