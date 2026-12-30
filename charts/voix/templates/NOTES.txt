@@ -1,8 +1,13 @@
 {{- if eq (.Values.userPreferences.language | default "fr") "fr" }}
 ### Votre service voix
 
-Il n'a pas d'adresse publique : seuls les pods de l'Atelier le joignent, avec l'adresse et le jeton du Secret
-`atelier-voix-acces`.
+Les pods de l'Atelier le joignent avec l'adresse et le jeton du Secret `atelier-voix-acces`.
+{{- if .Values.telephone.hostname }}
+Le téléphone le joint à wss://{{ .Values.telephone.hostname }}/telephone, et rien d'autre n'y répond. Redémarrez l'Atelier,
+puis reliez le téléphone dans Réglages > Appels.
+{{- else }}
+Il n'a pas d'adresse publique.
+{{- end }}
 
 Le premier démarrage télécharge 1,6 Go de modèles sur son volume, puis les vérifie. Aucun son n'est gardé.
 
@@ -10,8 +15,13 @@ Voix : Pocket TTS de Kyutai (CC-BY-4.0). Reconnaissance : Nemotron (OpenMDW-1.1)
 {{- else }}
 ### Your voice service
 
-It has no public address: only the Atelier pods reach it, with the address and token held in the
-`atelier-voix-acces` Secret.
+The Atelier pods reach it with the address and token held in the `atelier-voix-acces` Secret.
+{{- if .Values.telephone.hostname }}
+The phone reaches it at wss://{{ .Values.telephone.hostname }}/telephone; nothing else answers there. Restart the Atelier,
+then link the phone under Réglages > Appels.
+{{- else }}
+It has no public address.
+{{- end }}
 
 The first start downloads 1.6 GB of models to its volume, then checks them. No audio is kept.
 

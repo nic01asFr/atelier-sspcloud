@@ -178,7 +178,7 @@ def test_l_atelier_lit_l_acces_au_service_voix_s_il_est_installe() -> None:
     assert rendu.returncode == 0, rendu.stderr
     (pod,) = [d for d in yaml.safe_load_all(rendu.stdout) if d and d["kind"] == "StatefulSet"]
     env = {v["name"]: v for v in pod["spec"]["template"]["spec"]["containers"][0]["env"]}
-    for variable, cle in (("ATELIER_VOIX_URL", "url"), ("ATELIER_VOIX_JETON", "jeton")):
+    for variable, cle in (("ATELIER_VOIX_URL", "url"), ("ATELIER_VOIX_JETON", "jeton"), ("ATELIER_VOIX_TELEPHONE", "telephone")):
         assert env[variable]["valueFrom"] == {
             "secretKeyRef": {"name": "atelier-voix-acces", "key": cle, "optional": True}
         }
