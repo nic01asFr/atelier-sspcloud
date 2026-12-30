@@ -140,8 +140,8 @@ class Monde:
             assert code_de_fermeture(ws) == 1000
 
 
-def ouvrir(ws, mode: str = "conversation") -> None:
-    ws.send_text(json.dumps({"type": "ouvrir", "mode": mode, "canal": "page", "cadence_sortie": 24000}))
+def ouvrir(ws, mode: str = "conversation", canal: str = "page", cadence: int = 24000) -> None:
+    ws.send_text(json.dumps({"type": "ouvrir", "mode": mode, "canal": canal, "cadence_sortie": cadence}))
 
 
 def envoyer(ws, donnee: str | bytes) -> None:
@@ -271,6 +271,16 @@ def test_le_son_sorti_porte_sa_generation(monde: Monde) -> None:
     with monde.echange() as ws:
         ws.send_bytes(b"\x01\x02")
         assert ws.receive_bytes() == b"\x00\x00\x00\x00\x01\x02"
+
+
+def test_au_telephone_le_son_sort_a_16_khz(monde: Monde) -> None:
+    with monde.connecter() as ws:
+        ouvrir(ws, canal="telephone", cadence=16000)
+        pret(ws)
+        for _ in range(3):
+            ws.send_bytes(b"\x00\x10" * 480)  # la fausse séance le rend comme un son à 24 kHz
+            trame = ws.receive_bytes()
+            assert trame[:4] == bytes(4) and len(trame) == 4 + 2 * 320
 
 
 def test_messages_inconnus_ou_trop_grands(monde: Monde) -> None:

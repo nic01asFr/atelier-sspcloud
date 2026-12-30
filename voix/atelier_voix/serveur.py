@@ -21,6 +21,7 @@ from fastapi import FastAPI, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from atelier_voix import __version__, contrat
+from atelier_voix.cadence import Vers16k
 from atelier_voix.place import Place
 
 journal = logging.getLogger("atelier_voix.serveur")
@@ -41,7 +42,10 @@ FERME_OCCUPE = 4409
 
 
 class Sortie(Protocol):
-    """Ce que la séance envoie au client. Après la fin de l'échange, les envois sont ignorés."""
+    """Ce que la séance envoie au client. Après la fin de l'échange, les envois sont ignorés.
+
+    Le son est donné à 24 kHz (`CADENCE_VOIX`) ; il part à la cadence que le client a demandée à l'ouverture.
+    """
 
     async def message(self, type: str, **champs: Any) -> None: ...
 
@@ -114,6 +118,8 @@ def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
             if not acces:
                 await sortie.refuser(FERME_SANS_ACCES, "acces_manquant", "La conversation n'est pas accessible.")
                 return
+
+        sortie.cadence(ouverture.cadence_sortie)
 
         if not place.prendre():
             await sortie.refuser(FERME_OCCUPE, "occupe", "La voix est déjà utilisée ailleurs")
@@ -277,6 +283,11 @@ class _SortieWebSocket:
         self._verrou = asyncio.Lock()  # la séance envoie depuis plusieurs tâches
         self._fermee = False
         self.fin_demandee = asyncio.Event()
+        self._vers_16k: Vers16k | None = None
+        self._generation = 0  # celle du son que tient le filtre
+
+    def cadence(self, cadence: int) -> None:
+        self._vers_16k = Vers16k() if cadence == 16000 else None
 
     async def terminer(self) -> None:
         # Un signal seulement : attendre la fermeture bloquerait la séance qui attend elle-même cette tâche.
@@ -286,6 +297,13 @@ class _SortieWebSocket:
         await self._envoyer(self._websocket.send_text, contrat.ecrire(type, **champs))
 
     async def son(self, generation: int, pcm: bytes) -> None:
+        if self._vers_16k is not None:
+            if generation != self._generation:  # ce qui précédait a été jeté chez le client
+                self._vers_16k = Vers16k()
+                self._generation = generation
+            pcm = self._vers_16k.passer(pcm)
+            if not pcm:
+                return
         await self._envoyer(self._websocket.send_bytes, contrat.trame(generation, pcm))
 
     async def _envoyer(self, envoi: Callable[[Any], Awaitable[None]], donnee: str | bytes) -> None:
