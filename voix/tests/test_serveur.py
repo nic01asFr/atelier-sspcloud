@@ -49,9 +49,11 @@ class FausseSeance:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
                 self.son_annule = True
+                while self.consignes.ignorer_l_annulation:
+                    await asyncio.sleep(0.005)
                 raise
         if self.consignes.echec_son:
-            raise RuntimeError("phrase secrète entendue")
+            raise self.consignes.echec_son
         self.blocs.append(pcm)
         if self.consignes.terminer_au_son:
             await self.sortie.terminer()
@@ -76,10 +78,11 @@ class Fabrique:
     def __init__(self) -> None:
         self.seances: list[FausseSeance] = []
         self.echec_fabrique = False
-        self.echec_son = False
+        self.echec_son: BaseException | None = None
         self.echec_fermeture: BaseException | None = None
         self.retenir_fermeture = False
         self.bloquer_son = False
+        self.ignorer_l_annulation = False
         self.terminer_d_emblee = False
         self.terminer_au_son = False
 
@@ -191,6 +194,16 @@ def test_sans_jeton_du_service_la_connexion_est_refusee(monde: Monde, autorisati
 def test_un_jeton_vide_est_refuse_au_demarrage() -> None:
     with pytest.raises(ValueError):
         serveur.creer(Fabrique(), "")
+
+
+def test_les_blancs_autour_du_jeton_configure_ne_comptent_pas() -> None:
+    """Un secret monté depuis un fichier finit souvent par un retour à la ligne."""
+    fabrique = Fabrique()
+    with TestClient(serveur.creer(fabrique, f" {JETON}\n")) as client:
+        with Monde(client, fabrique).echange():
+            assert len(fabrique.seances) == 1
+    with pytest.raises(ValueError):
+        serveur.creer(fabrique, " \n")
 
 
 def test_la_fabrique_recoit_l_ouverture_et_l_acces(monde: Monde) -> None:
@@ -386,9 +399,13 @@ def test_la_place_n_est_rendue_qu_apres_fermer(monde: Monde) -> None:
 # --- quoi qu'il arrive ---
 
 
-def test_la_seance_qui_echoue_est_fermee_une_fois(monde: Monde, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("echec", [RuntimeError("phrase secrète"), asyncio.CancelledError("phrase secrète")])
+def test_la_seance_qui_echoue_est_fermee_une_fois(
+    monde: Monde, caplog: pytest.LogCaptureFixture, echec: BaseException
+) -> None:
+    """Une annulation venue de la séance est un échec aussi, pas une fin normale."""
     caplog.set_level(logging.DEBUG)
-    monde.fabrique.echec_son = True
+    monde.fabrique.echec_son = echec
     with monde.echange() as ws:
         ws.send_bytes(b"\x00\x00")
         erreur, code = refus(ws)
@@ -497,7 +514,25 @@ def test_terminer_pendant_que_le_son_est_bloque(monde: Monde) -> None:
     assert seance.son_annule_avant_fermeture, "la séance ne doit pas être fermée pendant qu'elle reçoit"
 
 
-def jouer_sans_ceder(app, *trames: bytes) -> list[dict]:
+def test_une_seance_sourde_a_l_annulation_ne_retient_pas_la_place(
+    monde: Monde, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serveur, "DELAI_ANNULATION_S", 0.05)
+    monde.fabrique.bloquer_son = monde.fabrique.ignorer_l_annulation = True
+    with monde.echange() as ws:
+        ws.send_bytes(b"\x00\x00")
+        seance = monde.fabrique.seances[0]
+        assert seance.son_bloque.wait(2)
+        monde.client.portal.call(seance.sortie.terminer)
+        try:
+            monde.seance_fermee()
+            assert code_de_fermeture(ws) == 1000
+        finally:
+            monde.fabrique.ignorer_l_annulation = False
+    assert seance.fermetures == 1
+
+
+def jouer_sans_ceder(app, *trames: bytes, envoi_bloque: bool = False) -> list[dict]:
     """Un échange au niveau ASGI, tout déjà en file : `receive` rend sans céder la main, comme sous uvicorn.
 
     Le client d'essai, lui, la cède à chaque lecture et laisserait la fin arriver à temps de toute façon.
@@ -522,10 +557,30 @@ def jouer_sans_ceder(app, *trames: bytes) -> list[dict]:
         return arrivees.pop(0)
 
     async def send(message: dict) -> None:
+        if envoi_bloque and message["type"] == "websocket.send":
+            await asyncio.Event().wait()
         envoyes.append(message)
 
     async def jouer() -> None:
-        await asyncio.wait_for(app(scope, receive, send), 2)
+        if not envoi_bloque:
+            await asyncio.wait_for(app(scope, receive, send), 2)
+            return
+        echange = asyncio.create_task(app(scope, receive, send))
+        try:
+            for _ in range(200):
+                if app.state.place.occupee:
+                    break
+                await asyncio.sleep(0)
+            else:
+                raise AssertionError("l'échange n'a pas pris la place")
+            for _ in range(400):
+                if not app.state.place.occupee:
+                    return
+                await asyncio.sleep(0.001)
+            raise AssertionError("la place n'a pas été rendue")
+        finally:
+            echange.cancel()
+            await asyncio.wait([echange])
 
     asyncio.run(jouer())
     return envoyes
@@ -549,6 +604,15 @@ def test_apres_terminer_rien_n_est_plus_remis_a_la_seance(consigne: str, remis: 
     assert seance.blocs == remis
     assert seance.fermetures == 1
     assert not app.state.place.occupee
+
+
+@pytest.mark.parametrize("echec", [RuntimeError("panne"), contrat.Refus("refuse", "Refusé.")])
+def test_un_client_qui_ne_lit_plus_ne_retient_pas_la_place(echec: Exception) -> None:
+    """L'erreur à lui dire reste bloquée : la séance est fermée et la place rendue sans l'attendre."""
+    fabrique = Fabrique()
+    fabrique.echec_son = echec
+    jouer_sans_ceder(serveur.creer(fabrique, JETON), b"\x01\x00", envoi_bloque=True)
+    assert fabrique.seances[0].fermetures == 1
 
 
 # --- santé ---

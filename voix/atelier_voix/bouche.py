@@ -48,7 +48,7 @@ class Bouche:
         self._joue = False  # ce que dit le client
         # Ce qui est parti et que le client n'a pas fini de jouer : du meublage (vrai), autre chose (faux).
         self._chez_le_client: set[bool] = set()
-        self._vidage: asyncio.Task[None] | None = None  # le dernier « vider », que le son attend
+        self._vidages: set[asyncio.Task[None]] = set()  # les « vider » en route, que le son attend
         self._annulees: set[asyncio.Task[None]] = set()  # celles qui n'ont pas encore cédé
         self._fermee = False
 
@@ -86,7 +86,9 @@ class Bouche:
             self._chez_le_client.clear()
             # Une tâche à part : un appelant annulé n'annule pas « vider ». L'envoi l'attend avant tout son.
             envoi = self._sortie.message("vider", generation=self._generation)
-            vidage = self._vidage = asyncio.get_running_loop().create_task(envoi)
+            vidage = asyncio.get_running_loop().create_task(envoi)
+            self._vidages.add(vidage)
+            vidage.add_done_callback(self._vidages.discard)
             # Son échec est lu même si l'appelant n'est plus là pour le recevoir.
             vidage.add_done_callback(lambda tache: tache.cancelled() or tache.exception())
         self._relancer()
@@ -103,9 +105,10 @@ class Bouche:
         self._joue = False
         self._chez_le_client.clear()
         self.dit.clear()
-        if self._vidage is not None and not self._vidage.done():
-            self._vidage.cancel()
-            await asyncio.wait([self._vidage])
+        for vidage in self._vidages:
+            vidage.cancel()
+        if self._vidages:
+            await asyncio.wait(set(self._vidages))
         await self._attendre_les_annulees()
 
     # -- la file ------------------------------------------------------------------------------------------------------
@@ -147,8 +150,8 @@ class Bouche:
             phrase = self._file[0]
             a_noter = not phrase.meublage
             while (son := await phrase.sons.get()) is not None:
-                while self._vidage is not None and not self._vidage.done():
-                    await asyncio.wait([self._vidage])  # « vider » part avant tout son de sa génération
+                while self._vidages:
+                    await asyncio.wait(set(self._vidages))  # « vider » part avant tout son de sa génération
                 self._chez_le_client.add(phrase.meublage)
                 await self._sortie.son(self._generation, son)
                 if a_noter:

@@ -29,6 +29,8 @@ DELAI_OUVERTURE_S = 10.0
 DELAI_FERMETURE_S = 10.0
 # À quel rythme on regarde si la durée de l'échange est atteinte.
 PAS_VEILLE_S = 1.0
+# Ce qu'on laisse à la séance pour céder quand on annule ce qu'elle recevait.
+DELAI_ANNULATION_S = 2.0
 
 FERME_NORMAL = 1000
 FERME_ERREUR_INTERNE = 1011
@@ -77,6 +79,7 @@ Fabrique = Callable[[contrat.Ouvrir, str, Sortie], Seance]
 
 def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
     """L'application. `app.state.place` est la place unique."""
+    jeton = jeton.strip()  # lu dans un fichier, il finit souvent par un retour à la ligne
     if not jeton:
         raise ValueError("le jeton du service est vide")
     app = FastAPI(title="Service voix", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -118,23 +121,26 @@ def creer(fabrique: Fabrique, jeton: str) -> FastAPI:
 
         seance: Seance | None = None
         code = FERME_NORMAL
+        erreur: tuple[str, str] | None = None
         try:
             seance = fabrique(ouverture, acces, sortie)
             if not await _tenir(websocket, seance, place, sortie.fin_demandee):
-                await sortie.message(
-                    "erreur", code="duree_depassee", phrase="L'échange a atteint sa durée maximale."
-                )
+                erreur = ("duree_depassee", "L'échange a atteint sa durée maximale.")
         except contrat.Refus as refus:
             code = FERME_MESSAGE_REFUSE
-            await sortie.message("erreur", code=refus.code, phrase=refus.phrase)
+            erreur = (refus.code, refus.phrase)
         except Exception as exc:
             _noter_echec("l'échange", exc)
             code = FERME_ERREUR_INTERNE
-            await sortie.message("erreur", code="interne", phrase="La voix a rencontré une erreur.")
+            erreur = ("interne", "La voix a rencontré une erreur.")
         finally:
-            # La place est rendue avant que le client n'apprenne la fermeture : il peut revenir aussitôt.
+            # La place est rendue avant tout envoi : un client qui ne lit plus ne la retient pas,
+            # et celui qui apprend la fermeture peut revenir aussitôt.
             await _clore(seance, place)
-            await sortie.fermer(code)
+            if erreur is not None:
+                await sortie.refuser(code, *erreur)
+            else:
+                await sortie.fermer(code)
 
     return app
 
@@ -210,13 +216,24 @@ async def _tenir(websocket: WebSocket, seance: Seance, place: Place, fin: asynci
     try:
         await asyncio.wait(taches, return_when=asyncio.FIRST_COMPLETED)
         if lecture.done():
+            if lecture.cancelled():  # personne ici ne l'a encore annulée
+                raise RuntimeError("la séance a laissé échapper une annulation")
             lecture.result()
             return True
         return fin.is_set()
     finally:
         for tache in taches:
             tache.cancel()
-        await asyncio.gather(*taches, return_exceptions=True)
+            tache.add_done_callback(_lire_l_echec)
+        _, sourdes = await asyncio.wait(taches, timeout=DELAI_ANNULATION_S)
+        if sourdes:
+            journal.error("La séance n'a pas cédé à temps ce qu'elle recevait.")
+
+
+def _lire_l_echec(tache: asyncio.Task[None]) -> None:
+    """Sans cela, asyncio écrirait lui-même au journal une exception que personne n'attend plus."""
+    if not tache.cancelled():
+        tache.exception()
 
 
 # Les fermetures en cours, pour que la boucle ne les perde pas si la connexion est annulée.

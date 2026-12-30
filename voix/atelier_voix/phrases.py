@@ -36,6 +36,7 @@ _MARQUE_INCOMPLETE = re.compile(r"`{1,2}|~{1,2}|#{1,6}|>+|[-*+_]+|\d{1,3}[.)]?")
 
 # Une ponctuation suivie d'un blanc puis d'autre chose : sans ce « autre chose », on ne sait pas encore.
 _FIN = re.compile(r"""[.!?…]+[*_~`"'”)\]]*(?:\s?»)?(?=\s+([^\s»]))""")
+_NUMERO = re.compile(r"[*_]*\d+(?:\.\d+)*")  # celui d'un titre, seul devant son point
 _VIRGULE = re.compile(r",(?=\s)")
 # Un point qui les suit ne finit pas la phrase.
 _ABREVIATIONS = frozenset("M MM Mme Mlle Dr Pr St Ste p pp n cf av bd env art fig ex tél".split())
@@ -218,6 +219,9 @@ class Phrases:
             suite = texte[fin:].lstrip()
             texte, limite = suite, limite - (len(texte) - len(suite))
         if not entier:
+            # Un mot de plus que ce qui se dit suffit : la suite s'annonce sans attendre la fin de sa phrase.
+            if self._comptees >= self._max and re.search(r"[^\W_]", texte[:limite]):
+                self._non_dit()
             return texte
         self._phrase(texte, True)
         return ""
@@ -283,9 +287,11 @@ def _coupe(texte: str, premiere: bool) -> tuple[int, bool] | None:
 
 
 def _finit_la_phrase(texte: str, signe: re.Match[str]) -> bool:
-    """Un point suivi d'une minuscule, ou après une abréviation ou une initiale, ne finit rien."""
+    """Un point suivi d'une minuscule, ou après une abréviation, une initiale ou un numéro en tête, ne finit rien."""
     if signe[0][0] not in ".…":
         return True
+    if _NUMERO.fullmatch(texte, 0, signe.start()):
+        return False
     if signe[1].islower():
         return False
     if signe[0] != ".":

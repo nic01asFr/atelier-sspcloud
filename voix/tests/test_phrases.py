@@ -116,7 +116,19 @@ def test_trois_phrases_puis_la_suite_a_l_ecran() -> None:
 
 @pytest.mark.parametrize(
     "apres",
-    ["Quatre. Puis", "Quatre\n", "```\n", "> ```\n", "| a |", "- quatre", "1. quatre", "- a\n- b\n- c\n- d\n"],
+    [
+        "Quatre. Puis",
+        "Quatre\n",
+        "Q",
+        "**Qu",
+        "## Q",
+        "```\n",
+        "> ```\n",
+        "| a |",
+        "- quatre",
+        "1. quatre",
+        "- a\n- b\n- c\n- d\n",
+    ],
 )
 def test_la_suite_se_dit_des_que_le_non_dit_est_sur(apres: str) -> None:
     phrases = Phrases()
@@ -125,7 +137,20 @@ def test_la_suite_se_dit_des_que_le_non_dit_est_sur(apres: str) -> None:
     assert phrases.finir() == []
 
 
-@pytest.mark.parametrize("apres", ["Quatre", "Quatre.", "```"])
+def test_la_suite_se_dit_des_le_premier_mot_de_la_quatrieme_phrase() -> None:
+    phrases = Phrases()
+    assert phrases.ajouter("Un. Deux. Trois. ") == ["Un.", "Deux."]
+    assert phrases.ajouter("Q") == ["Trois.", SUITE]
+    assert phrases.ajouter("uatre. Cinq.") + phrases.finir() == []
+
+
+@pytest.mark.parametrize("apres", ["__", "![](https://exemple.fr/i.png", "![](https://exemple.fr/i.png)"])
+def test_ce_qui_peut_ne_rien_donner_a_dire_n_annonce_pas_de_suite(apres: str) -> None:
+    phrases = Phrases()
+    assert phrases.ajouter(f"Un. Deux. Trois.\n{apres}") == ["Un.", "Deux.", "Trois."]
+
+
+@pytest.mark.parametrize("apres", ["```", "[Quatre"])
 def test_un_non_dit_qui_n_apparait_qu_a_la_fin_est_annonce_par_finir(apres: str) -> None:
     phrases = Phrases()
     assert phrases.ajouter(f"Un. Deux. Trois.\n{apres}") == ["Un.", "Deux.", "Trois."]
@@ -212,9 +237,22 @@ def test_du_code_ou_un_tableau_derriere_une_marque_ne_se_lit_pas(texte: str, dit
 
 
 def test_des_titres_numerotes_ne_font_pas_une_liste() -> None:
-    dites = dire("## 1. Pose\n## 2. Toit\n## 3. Murs\n## 4. Cour\n", max_dites=20)
-    assert LISTE not in dites
-    assert [dite for dite in dites if not dite[0].isdigit()] == ["Pose", "Toit", "Murs", "Cour"]
+    dites = a_tous_les_decoupages("## 1. Pose\n## 2. Toit\n## 3. Murs\n## 4. Cour\n")
+    assert dites == ["1. Pose", "2. Toit", "3. Murs", "4. Cour"]
+
+
+@pytest.mark.parametrize(
+    ("ecrit", "dits"),
+    [
+        ("## 1. Pose. Ensuite\n", ["1. Pose.", "Ensuite"]),
+        ("### 1.2. Pose\n", ["1.2. Pose"]),
+        ("## **1.** Pose\n", ["1. Pose"]),
+        ("**1. Pose**\n", ["1. Pose"]),
+        ("Il en reste 3. Puis deux.", ["Il en reste 3.", "Puis deux."]),
+    ],
+)
+def test_un_nombre_seul_en_tete_ne_finit_rien(ecrit: str, dits: list[str]) -> None:
+    assert a_tous_les_decoupages(ecrit) == dits
 
 
 def test_du_code_en_ligne_en_tete_de_ligne_se_dit_sans_attendre() -> None:

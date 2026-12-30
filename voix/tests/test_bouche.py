@@ -342,6 +342,44 @@ def test_fermer_attend_ce_qu_une_coupe_annulee_a_laisse() -> None:
     essai(scenario, VoixDuTexte(bloquees={"Deux."}, lenteur_s=0.02))
 
 
+def test_fermer_attend_tous_les_vider_de_coupes_rapprochees() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        au_depart = asyncio.all_tasks()
+        sortie.porte_message.clear()
+        coupes = [asyncio.create_task(bouche.couper("tout")) for _ in range(2)]
+        await laisser_faire()
+        for coupe in coupes:
+            coupe.cancel()
+        await asyncio.wait(coupes)
+        await bouche.fermer()
+        assert asyncio.all_tasks() == au_depart
+
+    essai(scenario)
+
+
+def test_le_son_attend_tous_les_vider_de_coupes_rapprochees() -> None:
+    async def scenario(bouche, voix, sortie) -> None:
+        portes = [asyncio.Event(), asyncio.Event()]
+
+        async def message(type: str, **champs) -> None:
+            await portes[champs["generation"] - 1].wait()
+            sortie.envois.append((type, champs["generation"]))
+
+        sortie.message = message
+        coupes = [asyncio.create_task(bouche.couper("tout")) for _ in range(2)]
+        await laisser_faire()
+        bouche.dire("Un.", "reponse")
+        portes[1].set()
+        await laisser_faire()
+        assert sortie.envois == [("vider", 2)]
+        portes[0].set()
+        await asyncio.wait(coupes)
+        await laisser_faire()
+        assert sortie.envois == [("vider", 2), ("vider", 1), son(2, "Un."), son(2, "Un.")]
+
+    essai(scenario)
+
+
 def test_chaque_coupe_de_tout_ouvre_une_generation() -> None:
     async def scenario(bouche, voix, sortie) -> None:
         await bouche.couper("tout")
