@@ -3,7 +3,9 @@
 Le temps se compte en son reçu, par blocs de 32 ms, et non à l'horloge : un à-coup du réseau ne coupe
 pas une phrase. L'horloge ne date que la dernière parole (`fin`), pour mesurer les délais.
 
-Une seule tâche traite les blocs dans l'ordre ; les moteurs, synchrones et lourds, tournent dans un fil à part.
+Une seule tâche traite les blocs dans l'ordre et émet les événements ; les moteurs, synchrones et lourds, tournent
+dans un fil à part. La relecture en a un second : elle se fait en même temps que la question de la fin de tour, et chaque
+moteur n'est appelé qu'une fois à la fois.
 Aucun son n'est gardé après la phrase.
 """
 
@@ -34,7 +36,7 @@ PHRASE_MAX_S = 30.0  # au-delà, la phrase est conclue et l'écoute enchaîne
 PERDUE_S = 0.9  # silence après lequel, sans voix nette, on annonce la voix perdue
 COURTE_S = 1.2  # en dessous de cette durée de parole, une relecture ratée est retentée
 SILENCES_AUTOUR_S = (0.5, 1.0)  # silence ajouté de part et d'autre pour ces nouvelles relectures
-SILENCE_VIDAGE_S = 0.6  # silence qui pousse hors du flux les derniers mots
+SILENCE_VIDAGE_S = 0.6  # silence qui pousse hors du flux les derniers mots, quand la relecture ne suffit pas
 
 T = TypeVar("T")
 
@@ -111,6 +113,9 @@ class _Phrase:
     nette: bool = False
     perdue: bool = False  # `VoixPerdue` a été dite, et la voix n'est pas devenue nette depuis
     provisoire: str = ""
+    relu: str | None = None  # ce que la relecture a lu
+    relu_a: int = 0  # `dernier` quand elle l'a lu : mêmes mots, pas de nouvelle relecture
+    repechee: bool = False  # les relectures d'un mot court raté sont faites, ou le moteur est en panne
 
 
 class Oreille:
@@ -142,6 +147,7 @@ class Oreille:
         self._repos.set()
         self._tache: asyncio.Task[None] | None = None
         self._fil = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oreille")
+        self._fil_relecture = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oreille-relecture")
         self._fermee = False
 
         self._avant: collections.deque[bytes] = collections.deque(
@@ -186,8 +192,12 @@ class Oreille:
         if self._tache is not None:
             await asyncio.wait([self._tache])
             self._tache = None
-        await asyncio.to_thread(self._fil.shutdown, wait=True, cancel_futures=True)
+        await asyncio.to_thread(self._arreter_les_fils)
         self._repos.set()
+
+    def _arreter_les_fils(self) -> None:
+        for fil in (self._fil, self._fil_relecture):
+            fil.shutdown(wait=True, cancel_futures=True)
 
     # -- la file ------------------------------------------------------------------------------------------------------
 
@@ -291,12 +301,60 @@ class Oreille:
             await self._emettre(Provisoire(texte))
 
     async def _tour_fini(self, phrase: _Phrase) -> bool:
-        probabilite = await self._dans_le_fil(self._moteurs.fin_de_tour.probabilite, b"".join(phrase.blocs))
+        """Smart Turn et la relecture en même temps : la phrase est finie s'il le dit et que son texte ne pend pas."""
+        probabilite, _ = await asyncio.gather(self._juger_le_tour(b"".join(phrase.blocs)), self._relire(phrase))
         if probabilite <= self._reglages.seuil_tour:
-            return False
-        # Le flux a du retard sur la parole : sans ce silence, « parce que » pourrait manquer encore.
-        await self._transcrire(phrase, _silence(SILENCE_VIDAGE_S))
-        return not francais.reste_en_suspens(phrase.provisoire)
+            return False  # la relecture ne sert pas : la personne continue
+        if _a_repecher(phrase):
+            # Le flux a du retard sur la parole : sans ce silence, ses derniers mots pourraient manquer.
+            await self._transcrire(phrase, _silence(SILENCE_VIDAGE_S))
+        return not francais.reste_en_suspens(await self._texte(phrase))
+
+    async def _juger_le_tour(self, son: bytes) -> float:
+        try:
+            return await self._dans_le_fil(self._moteurs.fin_de_tour.probabilite, son)
+        except Exception as erreur:
+            self._noter_echec("la fin de tour", erreur)
+            return 0.0  # le silence long conclura
+
+    async def _relire(self, phrase: _Phrase) -> None:
+        """La relecture de la phrase, une seule fois pour les mêmes mots."""
+        if phrase.relu is not None and phrase.relu_a == phrase.dernier:
+            return
+        dernier, repechee = phrase.dernier, False
+        try:
+            relu = await self._lire(b"".join(phrase.blocs))
+        except Exception as erreur:
+            self._noter_echec("la relecture", erreur)
+            relu, repechee = "", True  # le texte au fil de la parole suffira
+        phrase.relu, phrase.relu_a, phrase.repechee = relu, dernier, repechee
+
+    async def _repecher(self, phrase: _Phrase) -> None:
+        """Un mot court raté se relit entouré de silence."""
+        phrase.repechee = True
+        son = b"".join(phrase.blocs)
+        try:
+            for duree in SILENCES_AUTOUR_S:
+                if phrase.relu and francais.est_plausible(phrase.relu):
+                    break
+                bord = _silence(duree)
+                essai = await self._lire(bord + son + bord)
+                if essai and (not phrase.relu or francais.est_plausible(essai)):
+                    phrase.relu = essai
+        except Exception as erreur:
+            self._noter_echec("la relecture", erreur)
+
+    async def _texte(self, phrase: _Phrase) -> str:
+        """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu.
+
+        Pour un mot court, un provisoire français vaut aussi mieux qu'une relecture étrangère.
+        """
+        if _a_repecher(phrase) and _courte(phrase) and not phrase.repechee:
+            await self._repecher(phrase)
+        texte, provisoire = phrase.relu or "", _mots(phrase.provisoire)
+        if _courte(phrase) and provisoire and francais.est_plausible(provisoire) and not francais.est_plausible(texte):
+            texte = provisoire
+        return texte or provisoire
 
     async def _conclure_a_la_demande(self) -> None:
         if self._phrase is not None:
@@ -306,7 +364,11 @@ class Oreille:
         self._precedente = None
 
     async def _conclure(self, phrase: _Phrase) -> None:
-        texte = await self._texte_final(phrase)
+        await self._relire(phrase)
+        if _a_repecher(phrase):
+            # La relecture ne suffit pas : le flux, clos, rend peut-être ses derniers mots.
+            phrase.provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or phrase.provisoire
+        texte = await self._texte(phrase)
         reprend, dernier, fin = phrase.reprend, phrase.dernier, phrase.fin
         self._oublier_le_son()
         if not texte:
@@ -315,33 +377,14 @@ class Oreille:
             self._precedente = None
             await self._emettre(PhraseIncomprise())
         elif reprend is None:
+            texte = francais.mot_seul(texte)
             self._precedente = (texte, dernier)
             await self._emettre(PhraseFinie(texte, fin))
         else:
             reuni = reunir(reprend, texte)
             self._precedente = (reuni, dernier)
-            await self._emettre(PhraseReprise(reuni, fin, suite=texte))
-
-    async def _texte_final(self, phrase: _Phrase) -> str:
-        """Le texte de la relecture, à défaut le provisoire ; vide si personne n'a rien reconnu.
-
-        Pour un mot court, un provisoire français vaut aussi mieux qu'une relecture étrangère.
-        """
-        provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or _mots(phrase.provisoire)
-        relire = self._moteurs.relecteur.relire
-        son = b"".join(phrase.blocs)
-        texte = _mots(await self._dans_le_fil(relire, son))
-        if phrase.voix * DUREE_BLOC_S < COURTE_S:
-            for duree in SILENCES_AUTOUR_S:
-                if texte and francais.est_plausible(texte):
-                    break
-                bord = _silence(duree)
-                essai = _mots(await self._dans_le_fil(relire, bord + son + bord))
-                if essai and (not texte or francais.est_plausible(essai)):
-                    texte = essai
-            if provisoire and francais.est_plausible(provisoire) and not francais.est_plausible(texte):
-                texte = provisoire
-        return texte or provisoire
+            # Réuni, c'est une phrase de plusieurs mots ; le dernier morceau seul peut être un mot mal lu.
+            await self._emettre(PhraseReprise(reuni, fin, suite=francais.mot_seul(texte)))
 
     async def _abandonner(self) -> None:
         phrase = self._phrase
@@ -377,6 +420,10 @@ class Oreille:
     async def _dans_le_fil(self, fonction: Callable[..., T], *arguments: Any) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._fil, fonction, *arguments)
 
+    async def _lire(self, son: bytes) -> str:
+        boucle = asyncio.get_running_loop()
+        return _mots(await boucle.run_in_executor(self._fil_relecture, self._moteurs.relecteur.relire, son))
+
     async def _emettre(self, evenement: Evenement) -> None:
         try:
             await self._sortie(evenement)
@@ -387,6 +434,15 @@ class Oreille:
 def reunir(debut: str, suite: str) -> str:
     """Deux morceaux d'une même phrase : la ponctuation qui les séparait n'était qu'une pause."""
     return f"{debut.rstrip(' .…,;:')} {suite}"
+
+
+def _courte(phrase: _Phrase) -> bool:
+    return phrase.voix * DUREE_BLOC_S < COURTE_S
+
+
+def _a_repecher(phrase: _Phrase) -> bool:
+    """La relecture est vide, ou le mot est court et elle l'a lu dans une autre langue."""
+    return not phrase.relu or (_courte(phrase) and not francais.est_plausible(phrase.relu))
 
 
 def _blocs(duree_s: float) -> int:

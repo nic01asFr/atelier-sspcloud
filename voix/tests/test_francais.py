@@ -91,3 +91,16 @@ def test_une_hesitation(texte: str) -> None:
 @pytest.mark.parametrize("texte", ["Oui.", "Euh oui.", "Hume.", "Ah.", "eu", "M.", "Mm, non", "eux", ""])
 def test_ce_qui_n_est_pas_une_hesitation(texte: str) -> None:
     assert not francais.est_une_hesitation(texte)
+
+
+@pytest.mark.parametrize(
+    "lu, dit",
+    [("we", "Oui."), ("Way.", "Oui."), ("What?", "Oui."), ("No", "Non."), (" no… ", "Non."), ("Top !", "Stop.")],
+)
+def test_mot_seul(lu: str, dit: str) -> None:
+    assert francais.mot_seul(lu) == dit
+
+
+@pytest.mark.parametrize("texte", ["Oui.", "stop", "No, attends.", "What time", "Au top", "Topo.", "", "..."])
+def test_mot_seul_ne_touche_a_rien_d_autre(texte: str) -> None:
+    assert francais.mot_seul(texte) == texte

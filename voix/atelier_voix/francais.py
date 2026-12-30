@@ -35,6 +35,19 @@ _MOTS_ETRANGERS = frozenset(
 )
 
 
+# La relecture ne se règle pas sur une langue : dit seul, un mot français lui paraît parfois anglais.
+_MOTS_SEULS = {"we": "Oui.", "way": "Oui.", "what": "Oui.", "no": "Non.", "top": "Stop."}
+
+
+def mot_seul(texte: str) -> str:
+    """Le mot français quand la phrase entière est l'un de ces mots mal lus ; sinon le texte tel quel.
+
+    Une phrase dite ne donne aucun accord : se tromper dans l'autre sens est sans danger.
+    """
+    mots = re.findall(r"\w+", texte)
+    return _MOTS_SEULS.get(mots[0].lower(), texte) if len(mots) == 1 else texte
+
+
 def est_plausible(texte: str) -> bool:
     """Faux seulement sans doute : une écriture non latine, ou une phrase toute en mots d'une autre langue."""
     normal = unicodedata.normalize("NFKC", texte).lower()

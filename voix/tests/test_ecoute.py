@@ -10,6 +10,7 @@ import asyncio
 import collections
 import logging
 import threading
+import time
 
 import pytest
 
@@ -55,7 +56,7 @@ class Banc:
         self.detecteur = moteurs.get("detecteur") or FauxDetecteur()
         self.transcripteur = moteurs.get("transcripteur") or FauxTranscripteur(*flux)
         self.relecteur = moteurs.get("relecteur") or FauxRelecteur(*relecture)
-        self.tour = FauxFinDeTour(*tour, defaut=tour_defaut)
+        self.tour = moteurs.get("fin_de_tour") or FauxFinDeTour(*tour, defaut=tour_defaut)
         self.numero = 0
         self.evenements: list = []
         self.oreille = Oreille(
@@ -134,29 +135,61 @@ def test_fin_de_phrase_en_suspens_attend_le_silence_long():
     essai(scenario)
 
 
-class FluxEnRetard(FauxFlux):
-    """Ne rend les derniers mots qu'une fois poussé par du silence, comme un moteur en flux."""
+class FluxCompte(FauxFlux):
+    """Un flux qui compte ses clôtures."""
 
-    def ajouter(self, pcm: bytes) -> str:
-        super().ajouter(pcm)
-        if len(pcm) > 4 * OCTETS_BLOC and not any(pcm):
-            self.texte = "Je pars parce que"
-        return self.texte
+    clos = 0
+
+    def finir(self) -> str:
+        self.clos += 1
+        return super().finir()
 
 
-class TranscripteurEnRetard(FauxTranscripteur):
+class TranscripteurCompte(FauxTranscripteur):
+    def __init__(self, provisoires=(), final="") -> None:
+        super().__init__()
+        self.scenario = (provisoires, final)
+
     def flux(self) -> FauxFlux:
-        self.ouverts.append(FluxEnRetard(["Je pars"]))
+        self.ouverts.append(FluxCompte(*self.scenario))
         return self.ouverts[-1]
 
 
-def test_les_derniers_mots_sont_pousses_avant_de_juger_le_suspens():
+def test_le_suspens_se_juge_sur_le_texte_relu():
     async def scenario(creer):
-        banc = creer(transcripteur=TranscripteurEnRetard(), relecture=["Je pars parce que"])
+        # Le texte au fil de la parole a du retard : « parce que » ne se lit que dans la relecture.
+        banc = creer(transcripteur=TranscripteurCompte(["Je pars"]), relecture=["Je pars parce que"])
         await banc.parler()
         await banc.taire(10)
         assert banc.phrases() == []
-        assert banc.de(Provisoire)[-1] == Provisoire("Je pars parce que")
+        await banc.taire(UNE_SECONDE_DEUX - 10)
+        assert [p.texte for p in banc.phrases()] == ["Je pars parce que"]
+        assert len(banc.relecteur.recus) == 1
+
+    essai(scenario)
+
+
+def test_une_bonne_relecture_ne_vide_ni_ne_clot_le_flux():
+    async def scenario(creer):
+        banc = creer(transcripteur=TranscripteurCompte(["ouvre"]), relecture=["Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire()
+        flux = banc.transcripteur.ouverts[0]
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
+        assert (len(flux.recu), flux.clos) == (30 * OCTETS_BLOC, 0)
+
+    essai(scenario)
+
+
+@pytest.mark.parametrize("relectures", [[""], ["Стоп", "Стоп", "Стоп"]])
+def test_une_relecture_vide_ou_etrangere_et_courte_vide_le_flux(relectures):
+    async def scenario(creer):
+        banc = creer(transcripteur=TranscripteurCompte(["ouvre"], "ouvre la porte"), relecture=relectures)
+        await banc.parler(12)
+        await banc.taire()
+        flux = banc.transcripteur.ouverts[0]
+        assert banc.phrases() == [PhraseFinie("ouvre la porte", 12.0)]
+        assert (len(flux.recu), flux.clos) == (22 * OCTETS_BLOC + 19200, 1)
 
     essai(scenario)
 
@@ -894,3 +927,229 @@ def test_une_sortie_en_panne_n_arrete_pas_l_ecoute(caplog):
     with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
         essai(scenario)
     assert "secret" not in caplog.text
+
+
+# --- La fin de tour et la relecture, en même temps -------------------------------------------------------------------
+
+
+class RelecteurLent(FauxRelecteur):
+    def relire(self, pcm: bytes) -> str:
+        time.sleep(0.5)
+        return super().relire(pcm)
+
+
+class TourLent(FauxFinDeTour):
+    def probabilite(self, pcm: bytes) -> float:
+        time.sleep(0.5)
+        return super().probabilite(pcm)
+
+
+def test_la_fin_de_tour_et_la_relecture_se_recouvrent():
+    async def scenario(creer):
+        banc = creer(relecteur=RelecteurLent("Ouvre le fichier."), fin_de_tour=TourLent())
+        await banc.parler()
+        await banc.taire(9)
+        depart = time.monotonic()
+        await banc.taire(1)
+        duree = time.monotonic() - depart
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
+        assert 0.5 <= duree < 0.8, "le temps du plus lent, pas la somme des deux"
+
+    essai(scenario)
+
+
+def test_tour_non_fini_la_relecture_est_jetee_et_l_ecoute_continue():
+    async def scenario(creer):
+        banc = creer(tour=[0.0], relecture=["Ouvre le", "Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire()
+        assert banc.phrases() == []
+        await banc.parler()
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 50.0)]
+        premier, second = (numeros(pcm) for pcm in banc.relecteur.recus)
+        assert (premier, second) == (list(range(1, 31)), list(range(1, 61)))
+
+    essai(scenario)
+
+
+def test_une_meme_pause_ne_fait_qu_une_relecture():
+    async def scenario(creer):
+        banc = creer(tour=[0.0, 0.0], relecture=["Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire(30)
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
+        assert (len(banc.tour.recus), len(banc.relecteur.recus)) == (3, 1)
+
+    essai(scenario)
+
+
+def test_le_bouton_reprend_la_relecture_deja_faite():
+    async def scenario(creer):
+        banc = creer(tour_defaut=0.0, relecture=["Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire(12)
+        await banc.oreille.conclure()
+        await banc.oreille.attendre()
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
+        assert len(banc.relecteur.recus) == 1
+
+    essai(scenario)
+
+
+class Retenue:
+    """Un moteur qui ne répond qu'une fois la porte ouverte."""
+
+    def __init__(self, porte: threading.Event) -> None:
+        self.entre = threading.Event()
+        self.porte = porte
+
+    def attendre(self) -> None:
+        self.entre.set()
+        assert self.porte.wait(10), "le moteur n'a pas été relâché"
+
+
+class RelecteurRetenu(FauxRelecteur):
+    def __init__(self, porte: threading.Event, *textes: str) -> None:
+        super().__init__(*textes)
+        self.retenue = Retenue(porte)
+
+    def relire(self, pcm: bytes) -> str:
+        self.retenue.attendre()
+        return super().relire(pcm)
+
+
+class TourRetenu(FauxFinDeTour):
+    def __init__(self, porte: threading.Event) -> None:
+        super().__init__()
+        self.retenue = Retenue(porte)
+
+    def probabilite(self, pcm: bytes) -> float:
+        self.retenue.attendre()
+        return super().probabilite(pcm)
+
+
+async def jusqu_aux_deux_moteurs(creer, *textes: str):
+    """Un banc arrêté au silence de 0,3 s, la fin de tour et la relecture en cours toutes les deux."""
+    porte = threading.Event()
+    relecteur, tour = RelecteurRetenu(porte, *textes), TourRetenu(porte)
+    banc = creer(relecteur=relecteur, fin_de_tour=tour)
+    await banc.parler()
+    await banc.taire(9)
+    banc.numero += 1
+    banc.detecteur.probabilites.append(SILENCE)
+    await banc.oreille.ajouter(son(banc.numero))
+    for moteur in (tour, relecteur):
+        assert await asyncio.to_thread(moteur.retenue.entre.wait, 5), "les deux ne travaillent pas en même temps"
+    return banc, porte
+
+
+def test_fermer_pendant_la_fin_de_tour_et_la_relecture():
+    async def scenario(creer):
+        au_depart = asyncio.all_tasks()  # avant Python 3.12, le harnais en ajoute une à la tâche courante
+        banc, porte = await jusqu_aux_deux_moteurs(creer, "Ouvre le fichier.")
+        fermeture = asyncio.create_task(banc.oreille.fermer())
+        await asyncio.sleep(0.02)
+        assert not fermeture.done(), "les fils tiennent encore du son"
+        porte.set()
+        await fermeture
+        assert banc.phrases() == []
+        assert sons_gardes(banc.oreille) == []
+        assert not [f for f in threading.enumerate() if f.name.startswith("oreille")]
+        assert asyncio.all_tasks() == au_depart
+
+    essai(scenario)
+
+
+def test_le_bouton_et_le_son_arrives_pendant_l_attente_se_traitent_apres():
+    async def scenario(creer):
+        banc, porte = await jusqu_aux_deux_moteurs(creer, "Ouvre le fichier.", "Ferme la porte.")
+        for numero in range(31, 41):
+            banc.detecteur.probabilites.append(PAROLE)
+            await banc.oreille.ajouter(son(numero))
+        await banc.oreille.conclure()
+        porte.set()
+        await banc.oreille.attendre()
+        assert [type(p) for p in banc.phrases()] == [PhraseFinie, PhraseReprise]
+        assert [numeros(pcm)[-1] for pcm in banc.relecteur.recus] == [30, 40]
+
+    essai(scenario)
+
+
+class TourEnPanne(FauxFinDeTour):
+    def probabilite(self, pcm: bytes) -> float:
+        raise RuntimeError("un secret dicté")
+
+
+class RelecteurToujoursEnPanne(FauxRelecteur):
+    def relire(self, pcm: bytes) -> str:
+        self.recus.append(pcm)
+        raise RuntimeError("un secret dicté")
+
+
+def test_sans_fin_de_tour_la_relecture_conclut_au_silence_long(caplog):
+    async def scenario(creer):
+        banc = creer(fin_de_tour=TourEnPanne(), relecture=["Ouvre le fichier."])
+        await banc.parler()
+        await banc.taire(UNE_SECONDE_DEUX - 1)
+        assert banc.phrases() == []
+        await banc.taire(1)
+        assert banc.phrases() == [PhraseFinie("Ouvre le fichier.", 20.0)]
+        assert len(banc.relecteur.recus) == 1
+
+    with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
+        essai(scenario)
+    assert len(caplog.records) == 1
+    assert "secret" not in caplog.text
+
+
+def test_sans_relecture_le_texte_au_fil_de_la_parole_suffit(caplog):
+    async def scenario(creer):
+        banc = creer(flux=[(["ouvre le fichier"], "ouvre le fichier")], relecteur=RelecteurToujoursEnPanne())
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie("ouvre le fichier", 12.0)]
+        assert len(banc.relecteur.recus) == 1, "un moteur en panne n'est pas relancé sur les mêmes mots"
+
+    with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
+        essai(scenario)
+    assert len(caplog.records) == 1
+    assert "secret" not in caplog.text
+
+
+def test_les_deux_en_panne_la_voix_est_perdue_et_rien_ne_reste(caplog):
+    async def scenario(creer):
+        banc = creer(fin_de_tour=TourEnPanne(), relecteur=RelecteurToujoursEnPanne())
+        await banc.parler()
+        await banc.taire(UNE_SECONDE_DEUX)
+        assert voix(banc) == [VoixPresente(), VoixNette(), VoixPerdue()]
+        assert sons_gardes(banc.oreille) == []
+
+    with caplog.at_level(logging.ERROR, logger="atelier_voix.ecoute"):
+        essai(scenario)
+
+
+# --- Les mots seuls --------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("lu, dit", [("We", "Oui."), ("What?", "Oui."), ("No.", "Non."), ("Top.", "Stop.")])
+def test_un_mot_seul_mal_lu_est_rendu_en_francais(lu, dit):
+    async def scenario(creer):
+        banc = creer(relecture=[lu])
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie(dit, 12.0)]
+
+    essai(scenario)
+
+
+def test_dans_une_phrase_reprise_seul_le_dernier_morceau_est_corrige():
+    async def scenario(creer):
+        banc = creer(relecture=["Ouvre le fichier.", "top"])
+        await banc.parler()
+        await banc.taire(20)
+        await banc.parler()
+        await banc.taire()
+        assert banc.phrases()[1] == PhraseReprise("Ouvre le fichier top", 60.0, "Stop.")
+
+    essai(scenario)
