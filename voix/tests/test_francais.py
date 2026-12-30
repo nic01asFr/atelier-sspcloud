@@ -48,6 +48,17 @@ def test_texte_etranger(texte):
     assert not francais.est_plausible(texte)
 
 
+@pytest.mark.parametrize("texte", ["What?", "what", " What… "])
+def test_what_seul_est_incompris(texte: str) -> None:
+    """« Quoi ? » mal lu : un « Oui. » à sa place répondrait à la question de l'agent."""
+    assert not francais.est_plausible(texte)
+
+
+@pytest.mark.parametrize("texte", ["we", "Way.", "What time", "Oui, what?"])
+def test_les_autres_mots_restent_entendus(texte: str) -> None:
+    assert francais.est_plausible(texte)
+
+
 @pytest.mark.parametrize(
     "texte",
     [
@@ -95,12 +106,12 @@ def test_ce_qui_n_est_pas_une_hesitation(texte: str) -> None:
 
 @pytest.mark.parametrize(
     "lu, dit",
-    [("we", "Oui."), ("Way.", "Oui."), ("What?", "Oui."), ("No", "Non."), (" no… ", "Non."), ("Top !", "Stop.")],
+    [("we", "Oui."), ("Way.", "Oui."), ("No", "Non."), (" no… ", "Non."), ("Top !", "Stop.")],
 )
 def test_mot_seul(lu: str, dit: str) -> None:
     assert francais.mot_seul(lu) == dit
 
 
-@pytest.mark.parametrize("texte", ["Oui.", "stop", "No, attends.", "What time", "Au top", "Topo.", "", "..."])
+@pytest.mark.parametrize("texte", ["Oui.", "stop", "No, attends.", "What?", "What time", "Au top", "Topo.", "", "..."])
 def test_mot_seul_ne_touche_a_rien_d_autre(texte: str) -> None:
     assert francais.mot_seul(texte) == texte

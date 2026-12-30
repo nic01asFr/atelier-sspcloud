@@ -1105,13 +1105,33 @@ def test_les_deux_en_panne_la_voix_est_perdue_et_rien_ne_reste(caplog):
 # --- Les mots seuls --------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("lu, dit", [("We", "Oui."), ("What?", "Oui."), ("No.", "Non."), ("Top.", "Stop.")])
+@pytest.mark.parametrize("lu, dit", [("We", "Oui."), ("Way.", "Oui."), ("No.", "Non."), ("Top.", "Stop.")])
 def test_un_mot_seul_mal_lu_est_rendu_en_francais(lu, dit):
     async def scenario(creer):
         banc = creer(relecture=[lu])
         await banc.parler(12)
         await banc.taire()
         assert banc.phrases() == [PhraseFinie(dit, 12.0)]
+
+    essai(scenario)
+
+
+def test_what_seul_n_est_pas_compris():
+    async def scenario(creer):
+        banc = creer(relecture=["What?", "What?", "What?"])
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseIncomprise()]
+
+    essai(scenario)
+
+
+def test_what_seul_relu_entoure_de_silence_peut_rendre_quoi():
+    async def scenario(creer):
+        banc = creer(relecture=["What?", "Quoi ?"])
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie("Quoi ?", 12.0)]
 
     essai(scenario)
 

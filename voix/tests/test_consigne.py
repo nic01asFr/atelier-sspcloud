@@ -14,7 +14,8 @@ def test_la_note_donne_l_heure_de_paris_et_la_consigne_orale() -> None:
     assert note.startswith("Nous sommes le mardi 6 janvier 2026, il est 0 h 04 à Paris.")
     assert "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant." in note
     assert "WebFetch" in note and "Grep" in note
-    assert "entendu" not in note
+    assert "Un mot seul peut avoir été mal entendu : avant une action qui ne se défait pas, fais-le confirmer." in note
+    assert "la personne" not in note.lower()
 
 
 def test_la_note_suit_l_heure_d_ete() -> None:

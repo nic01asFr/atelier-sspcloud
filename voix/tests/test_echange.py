@@ -1028,7 +1028,7 @@ def test_la_note_ne_dit_rien_quand_c_est_une_annonce_qu_on_a_coupee() -> None:
         assert banc.dites == ["C'est noté."]
         await banc.dire("Et la cour ?")
         assert banc.recus("vider")[-1] == {"generation": 2}
-        assert "entendu" not in banc.atelier.notes[1]
+        assert "la personne" not in banc.atelier.notes[1].lower()
 
     essai(scenario)
 

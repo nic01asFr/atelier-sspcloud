@@ -1183,8 +1183,10 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
   sa voix attend derrière.
 - **La parole qui coupe** : le son baisse après 0,1 s et se tait après environ 0,6 s (0,8 à 1 s à 6 processeurs). Elle n'est
   reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas.
-- **Mots courts** : la relecture se trompe parfois. Dits seuls, « we », « way » et « what » sont rendus « Oui. », « no »
-  « Non. » et « top » « Stop. » ; d'autres erreurs restent (« Oui. » lu « We're not. », « Stop. » lu « T. »).
+- **Mots courts** : la relecture se trompe parfois. Dits seuls, « we » et « way » sont rendus « Oui. », « no »
+  « Non. » et « top » « Stop. » ; « what » n'est pas compris, car ce peut être un « Quoi ? » ; d'autres erreurs restent
+  (« Oui. » lu « We're not. », « Stop. » lu « T. »). La consigne orale demande à l'agent de faire confirmer un mot seul avant
+  une action qui ne se défait pas.
 - **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en fait presque toujours une
   (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
   « Yeah. ».

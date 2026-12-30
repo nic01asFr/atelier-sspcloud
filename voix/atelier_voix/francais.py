@@ -36,26 +36,31 @@ _MOTS_ETRANGERS = frozenset(
 
 
 # La relecture ne se règle pas sur une langue : dit seul, un mot français lui paraît parfois anglais.
-_MOTS_SEULS = {"we": "Oui.", "way": "Oui.", "what": "Oui.", "no": "Non.", "top": "Stop."}
+_MOTS_SEULS = {"we": "Oui.", "way": "Oui.", "no": "Non.", "top": "Stop."}
+# « What » peut être un « quoi ? » mal lu : un « Oui. » à sa place répondrait à la question de l'agent.
+_INCOMPRIS = ["what"]
 
 
 def mot_seul(texte: str) -> str:
     """Le mot français quand la phrase entière est l'un de ces mots mal lus ; sinon le texte tel quel.
 
-    Une phrase dite ne donne aucun accord : se tromper dans l'autre sens est sans danger.
+    Se tromper est sans danger pour les accords de l'Atelier, qui se donnent à l'écran, mais pas pour une question
+    posée par l'agent : la consigne orale lui demande de faire confirmer avant une action qui ne se défait pas.
     """
     mots = re.findall(r"\w+", texte)
     return _MOTS_SEULS.get(mots[0].lower(), texte) if len(mots) == 1 else texte
 
 
 def est_plausible(texte: str) -> bool:
-    """Faux seulement sans doute : une écriture non latine, ou une phrase toute en mots d'une autre langue."""
+    """Faux seulement sans doute : une écriture non latine, une phrase toute en mots d'une autre langue, ou « what »."""
     normal = unicodedata.normalize("NFKC", texte).lower()
     lettres = [c for c in normal if c.isalpha()]
     etrangeres = sum(not unicodedata.name(c, "").startswith("LATIN") for c in lettres)
     if lettres and 2 * etrangeres >= len(lettres):
         return False
     mots = re.findall(r"[^\W\d_]+", normal)
+    if mots == _INCOMPRIS:
+        return False
     if len(mots) < 4 or any(mot in _MOTS_FRANCAIS for mot in mots):
         return True
     return sum(mot in _MOTS_ETRANGERS for mot in mots) < 2

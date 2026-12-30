@@ -15,7 +15,8 @@ _MOIS = (
 _ORAL = (
     "Reçu à la voix : réponds en une à trois phrases, sans liste ni code, en vouvoyant. "
     "Tes outils habituels restent là : lire et chercher dans les fichiers (Read, Grep, Glob), lire une page web "
-    "(WebFetch), et ceux de tes connecteurs. Regarde-les avant de dire que tu ne peux pas."
+    "(WebFetch), et ceux de tes connecteurs. Regarde-les avant de dire que tu ne peux pas. "
+    "Un mot seul peut avoir été mal entendu : avant une action qui ne se défait pas, fais-le confirmer."
 )
 
 
