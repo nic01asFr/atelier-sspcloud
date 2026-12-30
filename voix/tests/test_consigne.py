@@ -18,6 +18,15 @@ def test_la_note_donne_l_heure_de_paris_et_la_consigne_orale() -> None:
     assert "la personne" not in note.lower()
 
 
+def test_la_note_dit_comment_repondre_quand_on_demande_une_liste() -> None:
+    """« Sans liste » et « liste les projets » se contredisaient : l'agent a pesé 9 s, puis lu dix-huit noms."""
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None)
+    assert (
+        "Si on te demande une liste, dis combien il y en a, cites-en trois et propose la suite : c'est la réponse "
+        "attendue, même si on demande tout." in note
+    )
+
+
 def test_la_note_dit_que_seul_le_debut_a_ete_entendu() -> None:
     note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None, debut="Trois points.")
     assert note.endswith(
