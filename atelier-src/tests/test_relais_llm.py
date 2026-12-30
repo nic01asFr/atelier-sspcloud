@@ -586,13 +586,9 @@ RESULTAT = {"type": "tool_result", "tool_use_id": "t1", "content": "contenu"}
         [{"role": "user", "content": DITE}],
         [_dit("user", "<system-reminder>rappel</system-reminder>", DITE)],
         [_dit("user", "écrit avant"), _dit("assistant", "oui"), _dit("user", DITE)],
-        # La suite du même travail : la personne attend toujours.
-        [_dit("user", DITE), _dit("assistant", APPEL), _dit("user", RESULTAT)],
-        [_dit("user", DITE), _dit("assistant", APPEL), _dit("user", RESULTAT, "<system-reminder>r</system-reminder>")],
-        # Dite pendant qu'il travaillait à un message écrit.
-        [_dit("user", "écrit"), _dit("assistant", APPEL), _dit("user", RESULTAT, DITE)],
+        [_dit("user", "lis"), _dit("assistant", APPEL), _dit("user", RESULTAT), _dit("assistant", "lu"), _dit("user", DITE)],
     ],
-    ids=["texte", "blocs", "après un écrit", "après un outil", "outil et rappel", "en plein travail"],
+    ids=["texte", "blocs", "après un écrit", "après un travail"],
 )
 def test_une_phrase_dite_part_sans_raisonnement(
     relais: str, amont: Amont, monkeypatch: pytest.MonkeyPatch, messages: list[dict[str, Any]]
@@ -610,10 +606,14 @@ def test_une_phrase_dite_part_sans_raisonnement(
         [_dit("user", DITE), _dit("assistant", "ok"), _dit("user", "lis"), _dit("assistant", APPEL), _dit("user", RESULTAT)],
         [_dit("user", "que veut dire <note-voix> ?")],
         [_dit("user", "lis"), _dit("assistant", APPEL), _dit("user", {**RESULTAT, "content": DITE})],
+        # Dès qu'un outil a répondu : sans raisonner, l'agent lisait mal ce qu'il rend, et l'inventait.
+        [_dit("user", DITE), _dit("assistant", APPEL), _dit("user", RESULTAT)],
+        [_dit("user", "écrit"), _dit("assistant", APPEL), _dit("user", RESULTAT, DITE)],
     ],
-    ids=["écrit", "écrit après une phrase dite", "outil d'un message écrit", "balise citée", "balise dans un fichier"],
+    ids=["écrit", "écrit après une phrase dite", "outil d'un message écrit", "balise citée", "balise dans un fichier",
+         "phrase dite, après un outil", "phrase dite en plein travail"],
 )
-def test_un_message_ecrit_garde_son_raisonnement(relais: str, amont: Amont, messages: list[dict[str, Any]]) -> None:
+def test_ailleurs_l_agent_garde_son_raisonnement(relais: str, amont: Amont, messages: list[dict[str, Any]]) -> None:
     assert httpx.post(f"{relais}/v1/messages", json=_demande(*messages)).status_code == 200
     assert _efforts_recus(amont) == ["low"]
 

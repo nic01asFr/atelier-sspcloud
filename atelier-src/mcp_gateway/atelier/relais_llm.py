@@ -30,8 +30,8 @@ septième, mesuré le 23 décembre : comptée en caractères, une photo pesait
 jusqu'à 128 000 jetons au lieu de 2 000, et chaque image regardée déclenchait
 un résumé de plusieurs minutes (`jetons_d_une_image`). Un huitième, mesuré le
 30 décembre : à la voix, le raisonnement est un silence, de 2 à 50 secondes.
-La réponse à une phrase dite se demande sans lui (`sans_raisonner`), et un
-message écrit garde le sien.
+La première requête après une phrase dite se fait sans lui (`sans_raisonner`) ;
+après un outil, et pour un message écrit, l'agent raisonne comme avant.
 
 Processus à part, pas route de l'Atelier : VS Code, le terminal et les agents
 de wikichat parlent au modèle par lui (`ANTHROPIC_BASE_URL`). Servi par
@@ -187,29 +187,25 @@ _NOTE_VOIX = re.compile(r"<note-voix>\n.*?\n</note-voix>\n\n", re.S)
 SANS_RAISONNER = "none"
 
 
-def repond_a_la_voix(corps: dict[str, Any]) -> bool:
-    """Le travail en cours répond-il à une phrase dite ?
+def ouvre_sur_une_phrase_dite(corps: dict[str, Any]) -> bool:
+    """La requête est-elle la première depuis une phrase dite ?
 
-    On remonte jusqu'au message de la personne : les résultats d'outils et les rappels qui le suivent sont la suite
-    du même travail. Ce que rend un outil ne compte pas : un fichier peut citer la note.
+    Dès qu'un outil a répondu, l'agent raisonne de nouveau : sans cela, il lisait mal ce qui lui était rendu. Le
+    30 décembre 2026, à une question demandant plusieurs recherches, 1 réponse juste sur 5, contre 4 sur 5 ainsi.
     """
-    for message in reversed(corps.get("messages") or []):
-        if not isinstance(message, dict) or message.get("role") != "user":
-            continue
-        contenu = message.get("content")
-        blocs = [{"type": "text", "text": contenu}] if isinstance(contenu, str) else contenu or []
-        blocs = [b for b in blocs if isinstance(b, dict)]
-        if any(b.get("type") == "text" and _NOTE_VOIX.search(str(b.get("text") or "")) for b in blocs):
-            return True
-        if not any(b.get("type") == "tool_result" for b in blocs):
-            return False
-    return False
+    messages = [m for m in corps.get("messages") or [] if isinstance(m, dict) and m.get("role") == "user"]
+    contenu = messages[-1].get("content") if messages else None
+    blocs = [{"type": "text", "text": contenu}] if isinstance(contenu, str) else contenu or []
+    blocs = [b for b in blocs if isinstance(b, dict)]
+    if any(b.get("type") == "tool_result" for b in blocs):
+        return False
+    return any(b.get("type") == "text" and _NOTE_VOIX.search(str(b.get("text") or "")) for b in blocs)
 
 
 def sans_raisonner(corps: dict[str, Any]) -> dict[str, Any]:
     """La même requête, à répondre tout de suite.
 
-    Mesuré le 30 décembre 2026 sur qwen4-35b-moe : 0,6 à 0,9 s au lieu de 4 s, et jusqu'à 50 s au pire. Ni les autres
+    Mesuré le 30 décembre 2026 sur qwen4-35b-moe : 0,6 à 0,9 s au lieu de 4 s pour une requête. Ni les autres
     efforts, ni `thinking: disabled`, ni un budget de raisonnement n'y changent rien.
     """
     config = corps.get("output_config")
@@ -647,7 +643,7 @@ class RelaisLLM:
 
         url = self.amont + chemin + (f"?{requete}" if requete else "")
         reponse = None
-        if messages and modele not in self._raisonnent_toujours and repond_a_la_voix(corps):
+        if messages and modele not in self._raisonnent_toujours and ouvre_sur_une_phrase_dite(corps):
             vite = json.dumps(sans_raisonner(corps), ensure_ascii=False).encode("utf-8")
             reponse = await self._envoyer(scope, methode, url, vite, send)
             if reponse is None:
