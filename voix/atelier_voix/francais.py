@@ -27,6 +27,7 @@ _MOTS_FRANCAIS = frozenset(
 # Anglais, polonais, allemand, espagnol, italien, portugais : sans les mots que le français écrit aussi.
 _MOTS_ETRANGERS = frozenset(
     """the and is are you of to it that this what with for not have can be we my your how was
+    she he they there here in at but by so don isn
     nie się jest że czy jak tak co na to już tylko bardzo jestem mam
     das ist und ich nicht ein eine für auf wir wie kann auch
     el los por para una está pero como qué yo muy lo del no
@@ -39,6 +40,13 @@ _MOTS_ETRANGERS = frozenset(
 _MOTS_SEULS = {"we": "Oui.", "way": "Oui.", "no": "Non.", "top": "Stop."}
 # « What » peut être un « quoi ? » mal lu : un « Oui. » à sa place répondrait à la question de l'agent.
 _INCOMPRIS = ["what"]
+# « Stop. » est parfois lu « T. » : réécouté d'abord, puis tenu pour un « stop ».
+_STOP_RATE = "t"
+# Ce qu'un bruit a collé à une phrase sans point, relevé à la voix. Rien d'autre : « Joue la chanson Let It Be ».
+_BRUITS_COLLES = frozenset({"so she"})
+_BRUIT_MAX = 2  # en mots, après un point : au-delà, la personne a pu citer de l'anglais
+_CONTRACTION = re.compile(r"(?<=\w)['’](?:s|t|re|ve|ll|m|d)\b")  # « there's », « don't »
+_MOT = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 
 
 def mot_seul(texte: str) -> str:
@@ -48,22 +56,55 @@ def mot_seul(texte: str) -> str:
     posée par l'agent : la consigne orale lui demande de faire confirmer avant une action qui ne se défait pas.
     """
     mots = re.findall(r"\w+", texte)
-    return _MOTS_SEULS.get(mots[0].lower(), texte) if len(mots) == 1 else texte
+    if len(mots) != 1:
+        return texte
+    return "Stop." if mots[0].lower() == _STOP_RATE else _MOTS_SEULS.get(mots[0].lower(), texte)
 
 
 def est_plausible(texte: str) -> bool:
-    """Faux seulement sans doute : une écriture non latine, une phrase toute en mots d'une autre langue, ou « what »."""
+    """Faux seulement sans doute : une écriture non latine, une phrase en mots d'une autre langue, « what », « T ».
+
+    Un bruit se lit souvent « So. » ou « There's » : il est refusé quand tous ses mots sont d'une autre langue. Un mot
+    court refusé à tort n'est pas perdu : l'oreille le relit, puis se rabat sur ce qu'elle entendait au fil de la parole.
+    """
     normal = unicodedata.normalize("NFKC", texte).lower()
     lettres = [c for c in normal if c.isalpha()]
     etrangeres = sum(not unicodedata.name(c, "").startswith("LATIN") for c in lettres)
     if lettres and 2 * etrangeres >= len(lettres):
         return False
     mots = re.findall(r"[^\W\d_]+", normal)
-    if mots == _INCOMPRIS:
+    if mots in (_INCOMPRIS, [_STOP_RATE]):
+        return False
+    if mots and all(mot in _MOTS_SEULS for mot in mots):  # « No, no. » est un « non, non »
+        return True
+    if mots and _tout_etranger(normal):
         return False
     if len(mots) < 4 or any(mot in _MOTS_FRANCAIS for mot in mots):
         return True
     return sum(mot in _MOTS_ETRANGERS for mot in mots) < 2
+
+
+def _tout_etranger(texte: str) -> bool:
+    return all(mot in _MOTS_ETRANGERS for mot in re.findall(r"\w+", _CONTRACTION.sub("", texte.lower())))
+
+
+def sans_bruit_final(texte: str) -> str:
+    """La phrase sans le bout d'anglais qu'un bruit lui a collé : « On fait le point ? There's ».
+
+    Ce qui peut venir de la personne reste : un « No » (un « non » mal lu), un titre, une phrase à traduire.
+    """
+    debut, mots = None, 0
+    for rang, mot in enumerate(reversed(list(_MOT.finditer(texte))), start=1):
+        if not _tout_etranger(mot[0]) or mot[0].lower() in _MOTS_SEULS:
+            break
+        if mot[0][0].isupper() and not mot[0].isupper():  # « IT » est un sigle
+            debut, mots = mot.start(), rang
+    if debut is None:
+        return texte
+    phrase, bout = texte[:debut].rstrip(), " ".join(re.findall(r"\w+", texte[debut:].lower()))
+    if phrase.endswith((".", "?", "!", "…")):
+        return phrase if mots <= _BRUIT_MAX else texte
+    return phrase if phrase and bout in _BRUITS_COLLES else texte
 
 
 def est_une_hesitation(texte: str) -> bool:

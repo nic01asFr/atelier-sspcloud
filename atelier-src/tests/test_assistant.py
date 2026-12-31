@@ -114,6 +114,12 @@ def test_un_claude_md_etranger_est_mis_de_cote_pas_ecrase(reglages: AtelierSetti
     assert A.MARQUE in _lire(reglages.assistant_root / "CLAUDE.md")
 
 
+def test_le_mode_d_emploi_dit_ou_lire_ce_qui_a_ete_fait() -> None:
+    """« Je n'ai pas d'historique », a répondu un Assistant qui n'avait rien consulté."""
+    ligne = next(l for l in A.texte_des_outils().splitlines() if "derniers temps" in l)
+    assert "atelier_journal" in ligne and "atelier_conversations" in ligne
+
+
 def test_la_consigne_forte_et_le_mode_d_emploi_des_meta_outils(reglages: AtelierSettings) -> None:
     outils = A.texte_des_outils()
     assert "Ne conclus JAMAIS qu'une capacité manque sans avoir cherché" in outils

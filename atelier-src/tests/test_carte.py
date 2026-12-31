@@ -541,6 +541,45 @@ def test_la_forme_synthetique_tient_dans_le_budget_pour_26_projets() -> None:
     assert "Dormants (" in texte and "Autres dossiers connus de wikichat (13)" in texte
 
 
+def test_la_tete_dit_un_seul_nombre_de_projets_actifs() -> None:
+    """« 18 actifs » puis, plus bas, « 20 actives » pour les tâches : l'Assistant a annoncé vingt projets actifs."""
+    couche, wikichat = _couche_realiste(26)
+    carte = assembler(couche, wikichat)
+    texte = vue_synthetique(carte)
+    r = carte["resume"]
+    dormants = r["projets"] - r["projets_actifs"]
+    assert texte.startswith(f"Atelier — {r['projets']} projets : {r['projets_actifs']} actifs sur 14 j et {dormants} dormants")
+    assert f"Dormants ({dormants})" in texte
+    assert "actives" not in texte
+
+
+def test_la_tete_dit_les_derniers_travaux() -> None:
+    """« Ce qu'on a fait ces derniers temps » : sans cette ligne, l'Assistant l'inventait ou disait n'en rien savoir."""
+    maintenant = 1_800_000_000.0
+    projets = [{"slug": s, "titre": s, "kind": "code", "range": s == "grange", "chemin": f"/p/{s}", "systeme": s == "memoire",
+                "cree_le": None, "maj": datetime_iso(maintenant - 7200), "connecteurs": {}, "structure": {}}
+               for s in ("toit", "memoire", "mur", "cour", "puits", "grange")]
+    kinds = {"Bonjour": "assistant", "Assistant Toit": "assistant_projet"}
+    conversations = [
+        {"id": f"c{i}", "projet": p, "kind": kinds.get(t, "code"), "titre": t, "etat": "idle", "en_cours": False, "tours": 1,
+         "maj": datetime_iso(maintenant - 3600 * h)}
+        for i, (p, t, h) in enumerate([
+            ("puits", "vieille", 90), ("toit", "Pose des tuiles", 2), ("toit", "Pose des tuiles", 3), ("mur", "Bonjour", 1),
+            ("toit", "Assistant Toit", 1), ("memoire", "Note de routine", 1), ("grange", "rangée", 1),
+            ("toit", "Relevé", 30), ("toit", "troisième", 31), ("mur", "a", 40), ("mur", "b", 41), ("cour", "c", 42),
+            ("cour", "d", 43)])
+    ]
+    texte = vue_synthetique(assembler(Couche(projets=projets, conversations=conversations), None), maintenant_s=maintenant)
+    ligne = next(l for l in texte.splitlines() if l.startswith("Derniers travaux"))
+    assert ligne.startswith("Derniers travaux, le plus récent d'abord : toit « Pose des tuiles » (2 h) ; toit « Relevé » (1 j)")
+    assert ligne.count("Pose des tuiles") == 1, "un même travail ne se dit qu'une fois"
+    for absent in ("Bonjour", "Assistant Toit"):
+        assert absent not in ligne, "parler à un Assistant n'est pas un travail"
+    assert "Note de routine" not in ligne and "rangée" not in ligne
+    assert "troisième" not in ligne, "deux par projet : un seul projet ne prend pas toute la place"
+    assert "vieille" not in ligne and ligne.count(";") == 5
+
+
 def test_au_dela_du_budget_les_projets_se_replient_en_dormants() -> None:
     couche, wikichat = _couche_realiste(200, tous_actifs=True)
     texte = vue_synthetique(assembler(couche, wikichat))
@@ -548,7 +587,7 @@ def test_au_dela_du_budget_les_projets_se_replient_en_dormants() -> None:
     assert len(texte) / CARACTERES_PAR_UNITE < PLAFOND_UNITES
     montres = sum(1 for l in texte.splitlines() if l.startswith("- projet-exemple"))
     assert 0 < montres < 185, montres
-    assert "Dormants (" in texte, "ce qui ne tient pas est replié, pas perdu"
+    assert "Moins récents (" in texte, "ce qui ne tient pas est replié, pas perdu"
     # Les plus récents restent en ligne.
     assert "- projet-exemple-numero-000" in texte
 

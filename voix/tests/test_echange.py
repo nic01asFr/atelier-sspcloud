@@ -999,9 +999,9 @@ def test_couper_une_annonce_ne_tait_pas_la_reponse_a_venir(annonce, bouton: bool
 
 def test_une_etape_attend_la_fin_d_une_annonce() -> None:
     async def scenario(banc) -> None:
-        await dit_ne_pas_comprendre(banc)
+        await dit_que_c_est_note(banc)
         dites = list(banc.dites)
-        banc.atelier.outil("Read")
+        banc.atelier.outil("Read", "outil-9")
         await laisser_faire()
         assert banc.dites == dites
         assert banc.recus("etape") == [{"texte": "Je lis un fichier."}]
@@ -1974,6 +1974,41 @@ def test_phrase_incomprise() -> None:
         await banc.dire("Я не понимаю")
         assert banc.dites == ["Pardon, je n'ai pas compris."]
         assert banc.atelier.actions == []
+
+    essai(scenario)
+
+
+def test_des_bruits_repetes_ne_font_pas_repeter_la_voix() -> None:
+    async def scenario(banc) -> None:
+        for _ in range(4):
+            await banc.dire("Я не понимаю")
+        assert banc.dites == ["Pardon, je n'ai pas compris."] * 2
+        await banc.dire("Où en est le toit ?")
+        banc.atelier.repondre("Il est posé.")
+        await laisser_faire()
+        await banc.dire("Я не понимаю")
+        assert banc.dites[-1] == "Pardon, je n'ai pas compris."
+
+    essai(scenario)
+
+
+def test_un_bruit_ne_dit_rien_quand_une_question_attend_derriere_une_reponse_coupee() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        banc.echange._coupee = True
+        banc.echange._en_file.add("message-1")
+        await banc.dire("Я не понимаю")
+        assert "Pardon, je n'ai pas compris." not in banc.dites
+
+    essai(scenario)
+
+
+def test_un_bruit_pendant_que_l_agent_travaille_ne_dit_rien() -> None:
+    async def scenario(banc) -> None:
+        await banc.dire("Où en est le toit ?")
+        await banc.dire("Я не понимаю")
+        assert "Pardon, je n'ai pas compris." not in banc.dites
+        assert banc.atelier.messages == ["Où en est le toit ?"]
 
     essai(scenario)
 

@@ -292,7 +292,7 @@ unites_estimees, plafond_unites: 2400}}`. Le texte fait au plus 8 000 caractère
 (âge, conversations, créations, connecteurs, `ETAT.md`, déploiement, alertes, à valider, santé
 sous 50, trois liens), puis dormants, dossiers hors Atelier, tâches wikichat sans budget, alertes
 graves, décompte des autres, « À valider ». Au-delà du budget, les actifs les moins récents se
-replient en dormants, puis les listes de noms raccourcissent. Sans wikichat, le texte le dit et ne
+replient en une liste de noms, puis les listes de noms raccourcissent. Sans wikichat, le texte le dit et ne
 prétend rien sur `ETAT.md`.
 
 **Mesuré sur le pod** (26/09, lecture seule : le module chargé en mémoire dans le noyau du

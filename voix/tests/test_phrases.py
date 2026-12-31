@@ -382,6 +382,92 @@ def test_apres_un_point_trop_long_la_liste_reste_comptee() -> None:
     assert "deux" not in dites
 
 
+# --- Une longue énumération dans une phrase --------------------------------------------------------------------------
+
+DORMANTS = (
+    "D'après la carte de 23 h 19, vingt et un projets sont dormants : « carnet-de-bord », « herbier », « herbier-photo », "
+    "« lecteur-de-notices », « plans-de-jardin », « catalogue-des-outils-en-bois », « petit-atlas », "
+    "« releve-meteo », « boite-a-sons ». Je peux vous donner le détail d'un projet."
+)
+
+
+def test_une_longue_enumeration_s_arrete_a_trois() -> None:
+    """Relevé à la voix : vingt et un noms lus, jusqu'à ce que la personne coupe."""
+    assert " ".join(dire(DORMANTS)) == (
+        "D'après la carte de 23 h 19, vingt et un projets sont dormants : « carnet-de-bord », « herbier », "
+        "« herbier-photo », et d'autres. La liste est à l'écran. Je peux vous donner le détail d'un projet."
+    )
+
+
+def test_une_enumeration_sans_deux_points_s_arrete_aussi() -> None:
+    assert dire("Je vois atlas, grist, le toit, la cour, le puits, la cave et le mur. Lequel ?") == [
+        "Je vois atlas, grist, le toit, et d'autres.",
+        LISTE,
+        "Lequel ?",
+    ]
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "J'ai corrigé le toit, relancé les tests, poussé la branche, prévenu Paul, fermé la cour, et la mise en ligne a échoué.",
+        "Demain, à 10 heures, à Lyon, salle B, avec Paul, vous avez rendez-vous.",
+        "Ouvrez le panneau, cliquez sur Réglages, choisissez Voix, activez le micro, enregistrez, puis rechargez la page.",
+        "Oui, bien sûr, monsieur, sans problème, dès demain, je relance le toit.",
+        "Les mesures du mois : 12, 15, 18, 20, 22, 25.",
+        "Il y a cinq pièces : la cour, le puits, la cave, le mur et le toit.",
+        "Deux sont actifs : « Verger » (12 conversations, une décision, un plan, une note, deux essais) et « Cour ».",
+        "Le toit, posé hier, tient ; la cour, elle, attend ; le mur, enfin, est fini.",
+        "Le toit est posé, la cour est balayée, le puits est couvert, et il reste, je crois, deux jours, si tout va bien.",
+        "Le relevé compte 3,5 m, 4,2 m, 5,1 m et 6 m.",
+    ],
+)
+def test_une_enumeration_courte_se_dit_en_entier(texte: str) -> None:
+    assert " ".join(dire(texte)) == texte
+
+
+def test_une_enumeration_dont_plus_de_trois_noms_sont_deja_dits_s_arrete_la() -> None:
+    texte = "Voici les projets que je trouve dans la carte de ce soir : un, deux, trois, quatre, cinq, six, sept. Voilà."
+    dites = dire(*texte)
+    assert dites == dire(texte)
+    assert dites[-2:] == [LISTE, "Voilà."]
+    assert "sept" not in " ".join(dites)
+
+
+@pytest.mark.parametrize("texte", [DORMANTS, "Je vois " + "« un nom assez long pour compter », " * 9 + "et la fin. Voilà."])
+def test_une_enumeration_se_coupe_pareil_a_tous_les_decoupages(texte: str) -> None:
+    attendu = dire(texte)
+    assert dire(*texte) == attendu
+    for coupe in range(len(texte)):
+        assert dire(texte[:coupe], texte[coupe:]) == attendu, f"coupé à {coupe}"
+
+
+@pytest.mark.parametrize(
+    ("texte", "suite"),
+    [
+        ("a1, a2, a3, a4, a5, a6 et a7, mais seul a2 est urgent : il fuit.", ["mais seul a2 est urgent : il fuit."]),
+        ("a1, a2, a3, a4, a5, et a6 a échoué.", ["et a6 a échoué."]),
+        ("a1, a2, a3, a4, a5, a6 ; actifs : le toit et le mur.", ["actifs : le toit et le mur."]),
+        ("a1, a2, a3, a4, a5, a6 et le bloc B. Lequel voulez-vous ?", ["Lequel voulez-vous ?"]),
+        ("a1, a2, a3, a4, a5, A et B. Lequel voulez-vous ?", ["Lequel voulez-vous ?"]),
+        ("a1, a2, a3, a4, a5, a6 et a7. atlas est en panne.", ["atlas est en panne."]),
+        ("a1, a2, a3, « a, b. c », **a5**, `a6` (12 h, une note), a7. Voilà.", ["Voilà."]),
+        ("a1, a2, a3, a4, a5, a6 : les voici.", ["a6 : les voici."]),
+    ],
+)
+def test_apres_une_longue_enumeration_seuls_des_noms_sont_tus(texte: str, suite: list[str]) -> None:
+    texte = "Je vois " + texte
+    attendu = ["Je vois a1, a2, a3, et d'autres.", LISTE, *suite]
+    assert dire(texte) == dire(*texte) == attendu
+    for coupe in range(len(texte)):
+        assert dire(texte[:coupe], texte[coupe:]) == attendu, f"coupé à {coupe}"
+
+
+def test_une_enumeration_ne_deborde_pas_sur_la_ligne_suivante() -> None:
+    dites = dire("Je vois a1, a2, a3, a4, a5, a6, a7\nEt voilà.")
+    assert dites == ["Je vois a1, a2, a3, et d'autres.", LISTE, "Et voilà."]
+
+
 # --- Les fragments ---------------------------------------------------------------------------------------------------
 
 MELANGE = (

@@ -376,7 +376,7 @@ class Oreille:
         texte, provisoire = phrase.relu or "", _mots(phrase.provisoire)
         if _courte(phrase) and provisoire and francais.est_plausible(provisoire) and not francais.est_plausible(texte):
             texte = provisoire
-        return texte or provisoire
+        return francais.sans_bruit_final(texte or provisoire)
 
     async def _conclure_a_la_demande(self) -> None:
         if self._phrase is not None:
@@ -392,22 +392,22 @@ class Oreille:
             with self._compter("transcription", 1):
                 phrase.provisoire = _mots(await self._dans_le_fil(phrase.flux.finir)) or phrase.provisoire
         texte = await self._texte(phrase)
+        seul = francais.mot_seul(texte)
         reprend, dernier, fin = phrase.reprend, phrase.dernier, phrase.fin
         self._oublier_le_son()
         if not texte:
             await self._dire_perdue(phrase)
-        elif not francais.est_plausible(texte):
+        elif not francais.est_plausible(seul):
             self._precedente = None
             await self._emettre(PhraseIncomprise())
         elif reprend is None:
-            texte = francais.mot_seul(texte)
-            self._precedente = (texte, dernier)
-            await self._emettre(PhraseFinie(texte, fin))
+            self._precedente = (seul, dernier)
+            await self._emettre(PhraseFinie(seul, fin))
         else:
             reuni = reunir(reprend, texte)
             self._precedente = (reuni, dernier)
             # Réuni, c'est une phrase de plusieurs mots ; le dernier morceau seul peut être un mot mal lu.
-            await self._emettre(PhraseReprise(reuni, fin, suite=francais.mot_seul(texte)))
+            await self._emettre(PhraseReprise(reuni, fin, suite=seul))
 
     async def _abandonner(self) -> None:
         phrase = self._phrase
