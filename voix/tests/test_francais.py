@@ -125,3 +125,55 @@ def test_un_allo(texte: str) -> None:
 @pytest.mark.parametrize("texte", ["Oui.", "Allô, où en est le toit ?", "Allons", "", "?", "Allô non"])
 def test_ce_qui_n_est_pas_un_allo(texte: str) -> None:
     assert not francais.est_un_allo(texte)
+
+
+@pytest.mark.parametrize("texte", ["So she", "There's", "We're not.", "So.", "Okay, shoes in that.", "T."])
+def test_un_bruit_lu_en_anglais_n_est_pas_une_phrase(texte: str) -> None:
+    """Relevés à la voix : rien que des mots-outils étrangers, ou une lettre seule (« Stop. » est lu « T. »)."""
+    assert not francais.est_plausible(texte)
+
+
+@pytest.mark.parametrize(
+    "texte", ["Okay.", "Oui oui.", "Go !", "Stop.", "No.", "Way", "A.", "La B", "C.", "L'Atelier.", "C'est ça.", "Full Throttle", "3"]
+    + ["No, no.", "No. No. No.", "We, we.", "No, no, no, no.", "Y.", "X", "Bloc T"]
+)
+def test_une_reponse_courte_reste_entendue(texte: str) -> None:
+    assert francais.est_plausible(texte)
+
+
+@pytest.mark.parametrize(
+    ("lu", "dit"),
+    [
+        ("Ok, on fait le point sur les projets So she", "Ok, on fait le point sur les projets"),
+        ("Tu me conseilles quoi pour ces projets? There's", "Tu me conseilles quoi pour ces projets?"),
+        ("Va voir. So.", "Va voir."),
+    ],
+)
+def test_un_bout_d_anglais_colle_a_la_fin_est_ote(lu: str, dit: str) -> None:
+    assert francais.sans_bruit_final(lu) == dit
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Ouvre le projet Full Throttle",
+        "Ouvre le projet The Witcher",
+        "C'est quoi le what",  # sans majuscule, la personne l'a dit
+        "Tu connais les Who",
+        "Demande au service IT",
+        "Supprime le projet toit. No.",  # « non » mal lu : la personne se reprend
+        "On garde le toit ? No, no.",
+        "Tu es sûr ? We.",
+        "Traduis la phrase How are you?",
+        "Traduis cette phrase. How are you?",
+        "Joue la chanson Let It Be",
+        "Regarde le film This Is It",
+        "Ouvre le projet So",
+        "So she",
+        "Bonjour.",
+        "Dis à Paul de venir. OK ?",
+        "",
+    ],
+)
+def test_ce_qui_finit_une_phrase_y_reste(texte: str) -> None:
+    assert francais.sans_bruit_final(texte) == texte

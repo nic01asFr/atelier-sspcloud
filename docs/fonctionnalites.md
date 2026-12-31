@@ -1157,6 +1157,14 @@ message dit alors qu'une demande s'est endormie, la voix répond « Votre accord
 message dit sans qu'un mot de sa réponse ait pu être lu, elle dit « La réponse est à l'écran. ». Couper une réponse ne fait
 pas perdre la demande d'accord qui la suivait : la voix la redit une fois, sauf si elle a été réglée entre-temps.
 
+Un bruit se lit souvent en anglais. Une phrase courte dont tous les mots sont des mots-outils étrangers est réécoutée, puis
+refusée ; « No, no. » reste un « non, non », et « T. », s'il se relit pareil, un « stop ». Un ou deux de ces mots après un
+point sont ôtés, comme le « So she » relevé à la voix ; un titre ou une phrase anglaise que la personne cite reste. À une
+phrase refusée, la voix répond « Pardon, je n'ai pas compris. », deux fois de suite au plus, et rien si une réponse est
+attendue. Une longue énumération de noms dans une phrase (cinq virgules au moins) s'arrête au troisième (« et d'autres »), puis « La liste
+est à l'écran. » et la suite de la phrase : seuls se taisent les noms entre guillemets, en gras, en code ou d'un seul mot. La
+consigne le demande aussi à l'agent, qui récite encore la liste environ une fois sur trois.
+
 **L'agent répond à une phrase dite sans raisonner d'abord** : à la voix, le raisonnement est un silence. Le relais
 (`relais_llm.py`) reconnaît la note jointe à la phrase et demande la première réponse avec l'effort `none`. Dès qu'un outil a
 répondu, l'agent raisonne de nouveau : sans cela, il se trompait en lisant ce qu'il venait de chercher. Un message écrit garde
@@ -1315,7 +1323,7 @@ en guise de micro. Médianes ; la machine était partagée et chargée. Le rése
   reconnue qu'après 0,3 s de voix nette, voulu pour qu'un bruit ne coupe pas.
 - **Mots courts** : la relecture se trompe parfois. Dits seuls, « we » et « way » sont rendus « Oui. », « no »
   « Non. » et « top » « Stop. » ; « what » n'est pas compris, car ce peut être un « Quoi ? » ; d'autres erreurs restent
-  (« Oui. » lu « We're not. », « Stop. » lu « T. »). La consigne orale demande à l'agent de faire confirmer un mot seul avant
+  (« Oui. » lu « We're not. », « Stop. » lu « T. » : ces deux-là sont désormais réécoutés). La consigne orale demande à l'agent de faire confirmer un mot seul avant
   une action qui ne se défait pas.
 - **Bruits imités** : clics, clavier et toux ne font pas une phrase ; un raclement de gorge en fait presque toujours une
   (« Oh. », « So »). Relus seuls par Parakeet, hors de la détection de parole, une toux ou des clics donnent parfois
@@ -1341,13 +1349,17 @@ raisonnement de ce modèle.
 **Premier essai avec une vraie voix**, le même jour, dans la page, avant ces deux corrections : une dictée et deux questions
 comprises et répondues ; 34,8 s d'attente pour la première (la copie), environ 10,8 s pour la seconde (le raisonnement).
 
+**Second essai avec une vraie voix**, le 31 décembre, après ces deux corrections : quatre échanges, 17 prises de parole. De la
+fin de la phrase au premier son : 1,7 à 2,2 s en médiane par échange, 2,9 s au pire. Il a montré les bruits pris pour des
+phrases, une liste de 21 noms lue en entier et un « je n'ai pas d'historique » faux, corrigés depuis et pas réessayés à la voix.
+
 ### Ce qui n'est pas vérifié
 
 Le relais et le réveil ne sont essayés que sur un poste, avec le vrai serveur du service, une séance de carton et un faux
 CLI ; l'écran, dans Chrome seulement, avec un micro factice. L'essai
-avec une vraie voix tient en deux questions. Restent : l'écho d'un haut-parleur, couper la parole avec une vraie voix, une
-demande d'accord en pleine conversation orale ; un téléphone, Safari, Firefox, un lecteur d'écran ; les délais réels après ces
-corrections. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
+avec une vraie voix tient en deux essais, d'une vingtaine de prises de parole en tout. Restent : une voix en français dans la pièce,
+que rien ne distingue de celle de la personne ; l'écho d'un haut-parleur, couper la parole avec une vraie voix, une
+demande d'accord en pleine conversation orale ; un téléphone, Safari, Firefox, un lecteur d'écran. Les pannes de l'écoute et de la voix n'ont été provoquées qu'avec de faux
 moteurs et un faux programme ; l'effet des notes sur un vrai agent n'a pas été essayé.
 
 À part, un projet du pod sert aussi un STT (faster-whisper) et un TTS (Kokoro) auto-hébergés avec un serveur MCP

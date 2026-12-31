@@ -27,6 +27,20 @@ def test_la_note_dit_comment_repondre_quand_on_demande_une_liste() -> None:
     )
 
 
+def test_la_note_demande_de_chercher_ce_qui_a_ete_fait() -> None:
+    """« Je n'ai pas d'historique », a-t-il répondu à la voix, sans rien consulter."""
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None)
+    assert "atelier_conversations" in note
+    assert "atelier_journal" not in note, "l'Assistant d'un projet ne l'a pas"
+
+
+def test_la_note_dit_quoi_faire_d_une_phrase_sans_rapport() -> None:
+    """Une voix captée dans la pièce : l'agent y répondait en redisant tout ce qu'il venait de dire."""
+    note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None)
+    assert "dis seulement que tu n'as pas compris, sans rien répéter" in note
+    assert "n'a pas de sens" in note, "changer de sujet n'est pas un bruit"
+
+
 def test_la_note_dit_que_seul_le_debut_a_ete_entendu() -> None:
     note = consigne.note(datetime(2026, 1, 5, tzinfo=UTC), None, debut="Trois points.")
     assert note.endswith(

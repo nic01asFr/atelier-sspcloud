@@ -1190,13 +1190,33 @@ def test_les_deux_en_panne_la_voix_est_perdue_et_rien_ne_reste(caplog):
 # --- Les mots seuls --------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("lu, dit", [("We", "Oui."), ("Way.", "Oui."), ("No.", "Non."), ("Top.", "Stop.")])
+@pytest.mark.parametrize("lu, dit", [("We", "Oui."), ("Way.", "Oui."), ("No.", "Non."), ("Top.", "Stop."), ("T.", "Stop.")])
 def test_un_mot_seul_mal_lu_est_rendu_en_francais(lu, dit):
     async def scenario(creer):
         banc = creer(relecture=[lu])
         await banc.parler(12)
         await banc.taire()
         assert banc.phrases() == [PhraseFinie(dit, 12.0)]
+
+    essai(scenario)
+
+
+def test_un_stop_lu_en_une_lettre_est_repeche():
+    async def scenario(creer):
+        banc = creer(relecture=["T.", "Stop."])
+        await banc.parler(12)
+        await banc.taire()
+        assert banc.phrases() == [PhraseFinie("Stop.", 12.0)]
+
+    essai(scenario)
+
+
+def test_un_bout_d_anglais_en_fin_de_phrase_n_est_pas_transmis():
+    async def scenario(creer):
+        banc = creer(relecture=["On fait le point sur les projets. So she"])
+        await banc.parler(60)
+        await banc.taire()
+        assert [phrase.texte for phrase in banc.phrases()] == ["On fait le point sur les projets."]
 
     essai(scenario)
 

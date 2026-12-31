@@ -17,11 +17,16 @@ Les dates sont celles de l'intégration dans le dépôt, en 2026.
   prend la place de la zone de saisie, dit si la voix écoute, réfléchit ou parle, et permet de couper le micro, de la faire
   taire, d'arrêter le travail ou de terminer. La réponse s'écrit dans la conversation, et un accord se donne toujours à l'écran.
   Un travail demandé à la voix ne tourne jamais en mode libre. Dans une conversation de code, le bouton mène à l'Assistant du
-  projet. *Essayé dans la page avec une vraie voix, sur deux questions ; pas encore sur un téléphone.*
+  projet. *Essayé dans la page avec une vraie voix, à deux reprises ; pas encore sur un téléphone.*
 - **Des réponses plus rapides à la voix** : l'agent répond à une phrase dite sans raisonner, tant qu'il n'a rien à chercher
   (premier mot en 0,4 s au lieu de 4 s avec Qwen 4 ; une question à plusieurs recherches reste longue). La copie des
   conversations (32 s) se fait dès le démarrage de l'Atelier, et n'attend plus la première question. À une demande de liste,
   il dit combien il y en a et en cite trois. Couper une réponse ne fait plus perdre la demande d'accord qui la suivait. *Mesuré avec le vrai agent et des questions écrites ; pas encore à la voix.*
+- **À la voix, moins de bruits pris pour des phrases** : les bouts d'anglais qu'un bruit fait lire (« So she », « There's ») ne partent
+  plus à l'agent, ni seuls ni collés à la fin de votre phrase, et un « stop » lu « T. » est réécouté. La voix dit « Pardon, je n'ai
+  pas compris. » deux fois de suite au plus. Une longue énumération de noms s'arrête au troisième, le reste est à
+  l'écran. L'Assistant a sous les yeux les derniers travaux, et un seul nombre de projets actifs. *Écrit d'après un essai à
+  vraie voix et rejoué sur ses phrases ; pas encore réessayé à la voix. Une voix en français dans la pièce passe toujours.*
 - **Appeler l'Assistant depuis un vrai téléphone** : reliez le téléphone dédié dans Réglages, « Appels », puis appuyez sur « Appeler
   l'Assistant ». Il décroche dans les deux minutes, dit qu'il est une intelligence artificielle, et vous parlez à l'Assistant.
   Une coupure du réseau de 10 s ne met pas fin à l'appel, et rien ne s'accorde au téléphone. Coupé au départ : il

@@ -58,6 +58,8 @@ FORMES = (FORME_SYNTHETIQUE, FORME_COMPLETE, FORME_PROJET)
 CARACTERES_PAR_UNITE = 3.4
 PLAFOND_UNITES = 2400
 BUDGET_SYNTHETIQUE = 8000
+DERNIERS_TRAVAUX = 6  # dans la forme synthétique
+TRAVAUX_PAR_PROJET = 2
 
 # Un projet est actif s'il a bougé depuis ce délai, ou s'il a une conversation
 # en cours, une création en marche, une alerte ou une proposition.
@@ -736,6 +738,30 @@ def _ligne_projet(n: dict[str, Any], carte: dict[str, Any], maintenant_s: float,
     return " | ".join(morceaux)
 
 
+def _derniers_travaux(carte: dict[str, Any], maintenant_s: float) -> list[str]:
+    """Les dernières conversations, deux par projet et chacune une fois.
+
+    Sans celles tenues avec un Assistant, ni celles des projets système (la mémoire y écrit toute seule) ou rangés.
+    """
+    fiches = {n["id"]: n.get("atelier") or {} for n in _projets(carte)}
+    tus = {slug for slug, fiche in fiches.items() if fiche.get("systeme") or fiche.get("range")}
+    datees = sorted(
+        ((instant(c.get("maj")) or 0.0, str(c.get("projet")), _court(c.get("titre"), 60) or "sans titre")
+         for c in carte["noeuds"]
+         if c.get("type") == "conversation" and c.get("projet") not in tus
+         and c.get("kind") not in ("assistant", "assistant_projet")),
+        reverse=True,
+    )
+    par_projet: dict[str, list[str]] = {}
+    travaux: list[str] = []
+    for quand, projet, titre in datees:
+        vus = par_projet.setdefault(projet, [])
+        if quand and titre not in vus and len(vus) < TRAVAUX_PAR_PROJET:
+            vus.append(titre)
+            travaux.append(f"{projet} « {titre} » ({age(maintenant_s - quand)})")
+    return travaux[:DERNIERS_TRAVAUX]
+
+
 def _liste(noms: list[str], maximum: int) -> str:
     if len(noms) <= maximum:
         return ", ".join(noms)
@@ -747,8 +773,8 @@ def vue_synthetique(
 ) -> str:
     """Le texte que l'Assistant garde en contexte : une ligne par projet actif, le reste en décompte.
 
-    Au-delà du budget, les projets actifs les moins récents se replient en
-    dormants, puis les listes de noms raccourcissent ; le texte ne dépasse
+    Au-delà du budget, les projets actifs les moins récents se replient en une
+    liste de noms, puis les listes de noms raccourcissent ; le texte ne dépasse
     jamais `budget` caractères.
     """
     maintenant_s = maintenant_s if maintenant_s is not None else time.time()
@@ -765,10 +791,9 @@ def vue_synthetique(
     hors = sorted(n["id"] for n in _projets(carte) if not n.get("atelier"))
 
     tete = [
-        f"Atelier — {r['projets']} projets ({r['projets_actifs']} actif{'s' if r['projets_actifs'] > 1 else ''} "
-        f"sur {ACTIF_JOURS} j"
-        + (f", {r['projets_ranges']} rangés" if r["projets_ranges"] else "")
-        + f"), {r['connecteurs']} connecteurs, {r['creations']} créations ({r['creations_en_marche']} en marche), "
+        f"Atelier — {r['projets']} projets : {r['projets_actifs']} actif{'s' if r['projets_actifs'] > 1 else ''} "
+        f"sur {ACTIF_JOURS} j et {len(dormants_de_base)} dormant{'s' if len(dormants_de_base) > 1 else ''}"
+        + f". {r['connecteurs']} connecteurs, {r['creations']} créations ({r['creations_en_marche']} en marche), "
         f"{r['conversations']} conversations ({r['conversations_en_cours']} en cours)."
     ]
     etat_lignes = []
@@ -777,7 +802,7 @@ def vue_synthetique(
     else:
         a = r["automates"]
         etat_lignes.append(
-            f"Tâches automatiques : {a.get('actif', 0)} actives, {a.get('sans_declaration', 0)} sans budget "
+            f"Tâches automatiques : {a.get('actif', 0)} en service, {a.get('sans_declaration', 0)} sans budget "
             f"ni déclaration, {a.get('coupe', 0)} coupées."
         )
     alertes_txt = (
@@ -795,16 +820,23 @@ def vue_synthetique(
     )
     etat_lignes.append(f"Carte du {_date_courte(carte['calcule_le'])} UTC. Couche projets (wikichat) : {couche}.")
 
+    travaux = _derniers_travaux(carte, maintenant_s)
+    if travaux:
+        etat_lignes.append(f"Derniers travaux, le plus récent d'abord : {' ; '.join(travaux)}.")
+
     lignes_actifs = [_ligne_projet(n, carte, maintenant_s, wikichat=wk.get("etat") == "ok") for n in actifs]
 
     def queue(max_noms: int, replies: list[str]) -> list[str]:
         sortie: list[str] = []
-        dormants = sorted(dormants_de_base + replies)
-        if dormants:
-            sortie.append(
-                f"Dormants ({len(dormants)}) : {_liste(dormants, max_noms)}. "
-                "Détail d'un projet : atelier_carte avec forme=projet."
-            )
+        # À part : comptés parmi les dormants, ils contrediraient la première ligne.
+        if replies:
+            sortie.append(f"Moins récents ({len(replies)}), actifs aussi : {_liste(sorted(replies), max_noms)}.")
+        if dormants_de_base:
+            sortie.append(f"Dormants ({len(dormants_de_base)}) : {_liste(dormants_de_base, max_noms)}.")
+        if r["projets_ranges"]:
+            sortie.append(f"Rangés, en plus de ces projets : {r['projets_ranges']}.")
+        if replies or dormants_de_base:
+            sortie.append("Détail d'un projet : atelier_carte avec forme=projet.")
         if hors:
             sortie.append(f"Autres dossiers connus de wikichat ({len(hors)}) : {_liste(hors, min(max_noms, 8))}.")
         sans = [n for n in carte["noeuds"] if n.get("type") == "automate" and n.get("etat") == "sans_declaration"

@@ -62,6 +62,7 @@ QUESTION = "J'ai une question pour vous, elle est à l'écran."
 DEMANDE = "J'ai besoin de votre accord, il est à l'écran : {}."
 A_L_ECRAN = "La réponse est à l'écran."
 INCOMPRISE = "Pardon, je n'ai pas compris."
+INCOMPRISES_DITES = 2  # d'affilée : au-delà, c'est la pièce qui fait du bruit
 TARDE = "La réponse tarde un peu."
 TARDE_ENCORE = "La réponse tarde encore. Elle s'affichera aussi à l'écran."
 ERREUR = "La réponse s'est arrêtée sur une erreur, elle est à l'écran."
@@ -118,6 +119,7 @@ class Echange:
         self._nette = False  # elle parle sûrement
         self._provisoire = False  # un texte provisoire est affiché
         self._retenues: list[tuple[str, Genre]] = []  # ce qu'on ne dit pas pendant qu'elle parle
+        self._incomprises = 0  # dites depuis sa dernière phrase comprise
 
         # L'agent.
         self._pret = self._agent is None  # son flux est ouvert
@@ -228,8 +230,7 @@ class Echange:
                 self._parole_sans_suite()
             case PhraseIncomprise():
                 self._parole_sans_suite()
-                if self._agent is not None:
-                    self._dire(INCOMPRISE, "annonce")
+                self._dire_l_incomprise()
             case PhraseFinie() | PhraseReprise():
                 self._entendre_une_phrase(ev)
             case EcouteEnPanne():
@@ -247,6 +248,7 @@ class Echange:
             self._redire_l_accueil()
             return
         self._accueil_a_redire = False
+        self._incomprises = 0
         self._prises += 1
         self._couper_la_parole()  # un mot très court n'a pas donné de voix nette
         self._parole_finie()
@@ -254,6 +256,14 @@ class Echange:
             self._montrer_la_phrase(texte)
         else:
             self._a_envoyer.put_nowait(phrase)  # ce qui est retenu attend de savoir si l'on interrompt
+
+    def _dire_l_incomprise(self) -> None:
+        """Rien si une réponse va venir : un bruit ne doit pas la retarder."""
+        attendue = self._tour and not self._accords and (not self._coupee or bool(self._en_file))
+        if self._agent is None or attendue or self._incomprises >= INCOMPRISES_DITES:
+            return
+        self._incomprises += 1
+        self._dire(INCOMPRISE, "annonce")
 
     def _redire_l_accueil(self) -> None:
         """Une seule fois, et pas s'il était retenu ou se dit encore."""
